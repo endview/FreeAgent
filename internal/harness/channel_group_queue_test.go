@@ -37,6 +37,10 @@ func TestChannelReplyGroupRollsBackAllMembersAndEnqueueClaims(t *testing.T) {
 	if err := tasks.core.Store.db.QueryRowContext(t.Context(), `SELECT count(*) FROM fa.meta WHERE document->>'group'=$1 OR key LIKE $2`, group, "channel/send/"+result.Run.ID+"/%").Scan(&count); err != nil || count != 0 {
 		t.Fatal("failed enqueue leaked members/claims", count, err)
 	}
+	persisted, err := tasks.core.Store.GetRun(t.Context(), result.Run.ID)
+	if err != nil || persisted.Status != "completed" || persisted.Output != result.Answer {
+		t.Fatalf("reply enqueue rollback changed the committed Run: status=%s err=%v", persisted.Status, err)
+	}
 	if _, err := tasks.core.Store.db.ExecContext(t.Context(), `DELETE FROM fa.meta WHERE key=$1`, key); err != nil {
 		t.Fatal(err)
 	}
