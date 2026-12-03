@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="508" viewBox="0 0 1200 508" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
   <title id="title">FreeAgent M1 委派：发起、收件、本地执行</title>
-  <desc id="desc">同一管理员在 A 的无渠道本地会话中确认外发材料与受众，稍后在原会话收到带证据的卡片。B 的专用空间区分执行中和已结束但仍待回报；后者不占执行位，仍受删除保护。三幅为不同时刻的静态草图。</desc>
+  <desc id="desc">管理员在 A 的本地会话确认发给 B 的材料，在原会话收到带证据的结果。B 区分执行中与已结束但结果待发送；待发结果独立保存，不依赖原会话。三幅为不同时刻的静态草图。</desc>
   <style>
     text{font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#272f3c;font-size:15px}
     .title{font-size:23px;font-weight:700}.sub{font-size:19px;font-weight:700}.strong{font-weight:600}
@@ -18,8 +18,8 @@
     <text x="18" y="60" class="sub">发给 Core B 之前</text>
     <path class="line" d="M0 78H368"/>
     <text x="18" y="105" class="small">接单方</text><text x="103" y="105" class="strong">Core B · 发布报告</text>
-    <text x="18" y="132" class="small">模型来源</text><text x="103" y="132">官方</text>
-    <text x="18" y="159" class="small">允许受众</text><text x="103" y="159">A 的本地会话、B 的受限会话</text>
+    <text x="18" y="132" class="small">模型来源</text><text x="103" y="132">官方（B 最近声明）</text>
+    <text x="18" y="159" class="small">收件人</text><text x="103" y="159">本人管理的 Core B</text>
     <text x="18" y="196" class="strong">本次实际发出的材料</text>
     <rect x="18" y="207" width="332" height="93" rx="4" class="inset"/>
     <text x="30" y="231" class="small">验收条件 · v3　／　摘录</text>
@@ -63,9 +63,9 @@
     <text x="18" y="241" class="ink">打开受限会话</text>
     <text x="346" y="241" text-anchor="end" class="stop">本机停止…</text>
     <path class="line" d="M18 262H350"/>
-    <text x="18" y="292" class="warn">已结束 · 待回报</text>
+    <text x="18" y="292" class="warn">已结束 · 结果待发送</text>
     <text x="18" y="320" class="strong">核对昨日失败项</text>
-    <text x="18" y="345" class="small">不占执行位；回报收妥前不可删除。</text>
+    <text x="18" y="345" class="small">结果已独立保存，不占执行位。</text>
     <path class="line" d="M0 367H368"/>
     <text x="18" y="397" class="small">关闭接单不会停止正在运行的任务。</text>
   </g>
