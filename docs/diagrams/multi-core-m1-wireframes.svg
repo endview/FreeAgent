@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="508" viewBox="0 0 1200 508" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
+  <title id="title">FreeAgent M1 委派：发起、收件、本地执行</title>
+  <desc id="desc">同一管理员在 A 的无渠道本地会话中确认外发材料与受众，稍后在原会话收到带证据的卡片。B 的专用空间区分执行中和已结束但仍待回报；后者不占执行位，仍受删除保护。三幅为不同时刻的静态草图。</desc>
+  <style>
+    text{font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#272f3c;font-size:15px}
+    .title{font-size:23px;font-weight:700}.sub{font-size:19px;font-weight:700}.strong{font-weight:600}
+    .small{font-size:13px;fill:#596577}.tag{font-size:13px;font-weight:600;fill:#4054b6}
+    .ink{fill:#4054b6;font-weight:600}.inv{fill:#fff;font-weight:600}.warn{fill:#805617}.stop{fill:#a24040}
+    .panel{fill:#fff;stroke:#d9dfe7}.line{stroke:#e4e8ef}.inset{fill:#f5f6f8}.accent{fill:#4d61c5}
+  </style>
+  <rect width="1200" height="508" fill="#f5f6f8"/>
+  <text x="24" y="37" class="title">FreeAgent · 一份报告如何交给另一个 Core</text>
+  <text x="1176" y="36" text-anchor="end" class="small">M1 交互草图　／　示例取自不同操作时刻</text>
+
+  <g id="preview" transform="translate(24 65)">
+    <rect class="panel" width="368" height="419" rx="8"/>
+    <text x="18" y="28" class="tag">01　Core A ／ 本地会话 · 发布复核</text>
+    <text x="18" y="60" class="sub">发给 Core B 之前</text>
+    <path class="line" d="M0 78H368"/>
+    <text x="18" y="105" class="small">接单方</text><text x="103" y="105" class="strong">Core B · 发布报告</text>
+    <text x="18" y="132" class="small">模型来源</text><text x="103" y="132">官方</text>
+    <text x="18" y="159" class="small">允许受众</text><text x="103" y="159">A 的本地会话、B 的受限会话</text>
+    <text x="18" y="196" class="strong">本次实际发出的材料</text>
+    <rect x="18" y="207" width="332" height="93" rx="4" class="inset"/>
+    <text x="30" y="231" class="small">验收条件 · v3　／　摘录</text>
+    <text x="30" y="258">核对最新冒烟报告，列出失败用例。</text>
+    <text x="30" y="284" class="ink">查看完整外发文本</text>
+    <text x="18" y="330" class="small">B 只读它已获准的“发布报告”目录。</text>
+    <path class="line" d="M0 352H368"/>
+    <text x="32" y="392">返回编辑</text>
+    <rect x="191" y="364" width="159" height="44" rx="5" class="accent"/>
+    <text x="271" y="392" text-anchor="middle" class="inv">确认并发给 B</text>
+  </g>
+
+  <g id="receipt" transform="translate(416 65)">
+    <rect class="panel" width="368" height="419" rx="8"/>
+    <text x="18" y="28" class="tag">02　Core A ／ 原本地会话</text>
+    <text x="18" y="60" class="sub">Core B 已返回结果</text>
+    <path class="line" d="M0 78H368"/>
+    <text x="18" y="105" class="small">执行已结束　·　结果已收件　·　14:36</text>
+    <text x="18" y="147" class="strong">1 项失败：恢复回收站时超时</text>
+    <rect x="18" y="169" width="332" height="89" rx="4" class="inset"/>
+    <text x="30" y="193" class="small">证据 1 ／ smoke.txt　第 42 行</text>
+    <text x="30" y="221">FAIL restore_from_trash: timeout</text>
+    <text x="30" y="245" class="small">本次读取的版本：91ac…e12f</text>
+    <text x="18" y="302" class="small">已保存在此会话；A 尚未汇总。</text>
+    <path class="line" d="M0 352H368"/>
+    <text x="32" y="392" class="ink">查看证据</text>
+    <rect x="201" y="364" width="149" height="44" rx="5" class="accent"/>
+    <text x="275" y="392" text-anchor="middle" class="inv">让 A 汇总</text>
+  </g>
+
+  <g id="executor" transform="translate(808 65)">
+    <rect class="panel" width="368" height="419" rx="8"/>
+    <text x="18" y="28" class="tag">03　Core B ／ 专用空间“发布报告”</text>
+    <text x="18" y="60" class="sub">来自其他 Core 的任务</text>
+    <path class="line" d="M0 78H368"/>
+    <text x="18" y="105" class="small">接收新任务</text><text x="251" y="105" class="strong">已开启</text>
+    <rect x="306" y="87" width="43" height="23" rx="12" class="accent"/><circle cx="338" cy="98.5" r="8" fill="#fff"/>
+    <text x="18" y="150" class="tag">执行中 · 1 / 1</text>
+    <text x="18" y="180" class="strong">核对冒烟报告</text>
+    <text x="18" y="205" class="small">来自 Core A　·　只读资料集：发布报告</text>
+    <text x="18" y="241" class="ink">打开受限会话</text>
+    <text x="346" y="241" text-anchor="end" class="stop">本机停止…</text>
+    <path class="line" d="M18 262H350"/>
+    <text x="18" y="292" class="warn">已结束 · 待回报</text>
+    <text x="18" y="320" class="strong">核对昨日失败项</text>
+    <text x="18" y="345" class="small">不占执行位；回报收妥前不可删除。</text>
+    <path class="line" d="M0 367H368"/>
+    <text x="18" y="397" class="small">关闭接单不会停止正在运行的任务。</text>
+  </g>
+</svg>
