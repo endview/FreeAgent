@@ -81,6 +81,25 @@ func (tasks *TaskService) channelSettingAgainst(ctx context.Context, run Run, ki
 			return &controlFlowNotice{"本群当前没有已准入的设置确认人员，请到认证管理页面办理；设置未修改。"}
 		}
 	}
+	// Discovery checks the same origin, admission and confirmer policy as a
+	// proposal, without inventing a no-op target for OneOption. Actual arguments
+	// are still checked below and again when the original card is decided.
+	if kind == ControlSetConversationCapabilities && len(arguments) == 0 {
+		selection, err := tasks.SelectedCapabilities(ctx, run.ConversationID)
+		if err != nil {
+			return err
+		}
+		var snapshot runSnapshot
+		if json.Unmarshal([]byte(run.ConfigJSON), &snapshot) != nil || snapshot.Capabilities == nil {
+			return unsupported
+		}
+		for _, id := range selection.Extensions {
+			if tasks.Config().Extensions.Enabled[id] && slices.Contains(snapshot.Capabilities.Extensions, id) {
+				return nil
+			}
+		}
+		return unsupported
+	}
 	var args struct {
 		Conversation string              `json:"conversation_id"`
 		Model        string              `json:"model_id"`

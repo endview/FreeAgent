@@ -61,11 +61,15 @@ export function approvalHTML(confirmation, options = {}) {
   const body = items.length
     ? `<div class="approval-items">${approvalItemsHTML(items)}</div>`
     : `<pre class="approval-raw">${esc(confirmation?.preview || "")}</pre>`;
+  const decision =
+    confirmation?.required_entry === "telegram_requester"
+      ? "<p>请由原请求人在 Telegram 原卡确认。本机可以停止本轮。</p>"
+      : `<button class="text-action" data-action="reject">拒绝</button><button class="primary" data-action="approve">${esc(approveLabel)}</button>`;
   return `<section class="approval-card" aria-labelledby="approval-card-title">
     <header tabindex="-1"><div><h3 id="approval-card-title">${esc(title)}</h3><span>${esc(target)}</span></div><span class="approval-action">需要确认</span></header>
     <div class="approval-tabs"><span class="selected">变更</span><button type="button" class="text-action" data-action="approval-raw">原文</button></div>
     <div class="approval-body">${body}</div>
-    <footer><button class="text-action" data-action="reject">拒绝</button><button class="primary" data-action="approve">${esc(approveLabel)}</button></footer>
+    <footer>${decision}</footer>
   </section>`;
 }
 

@@ -78,6 +78,8 @@ export interface Activity {
   failure?: { category?: string; retryable?: boolean };
 }
 export interface Confirmation {
+  /** Presentation only; the host independently validates the callback actor. */
+  required_entry?: "telegram_requester";
   run_id: string;
   attempt_id: string;
   digest: string;

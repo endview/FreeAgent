@@ -125,6 +125,9 @@ func runConfirm(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		if current.Digest != strings.TrimSpace(*digest) {
 			return changed(harness.ErrApprovalChanged)
 		}
+		if current.RequiredEntry == "telegram_requester" {
+			return harness.ErrChannelRequesterConfirmation
+		}
 		if err := codeOnlyForControl(current); err != nil {
 			return err
 		}
@@ -160,6 +163,9 @@ func runConfirm(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	}
 	if current.Digest != strings.TrimSpace(*digest) {
 		return changed(harness.ErrApprovalChanged)
+	}
+	if current.RequiredEntry == "telegram_requester" {
+		return harness.ErrChannelRequesterConfirmation
 	}
 	if err := codeOnlyForControl(current); err != nil {
 		return err

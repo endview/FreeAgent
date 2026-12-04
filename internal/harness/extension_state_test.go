@@ -51,6 +51,10 @@ func TestExtensionStateProcessHelper(t *testing.T) {
 			_ = file.Close()
 			raw := mustJSON(map[string]any{"found": true, "operation_id": p.OperationID, "digest": p.Digest, "revision": 2})
 			_ = os.WriteFile(filepath.Join(root, "result.json"), raw, 0600)
+			if os.Getenv("FREEAGENT_STATE_TEST_ACK") == "1" {
+				result = json.RawMessage(raw)
+				break
+			}
 			os.Exit(0)
 		case "state.result":
 			raw, err := os.ReadFile(filepath.Join(root, "result.json"))
@@ -82,7 +86,7 @@ func installStateTest(t *testing.T, core *Service) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest := ExtensionManifest{Protocol: extensionProtocol, ID: id, Name: "state test", Version: "1.0.0", State: true, StateVersion: 2, StateOperations: map[string]ExtensionStateOperation{"set_label": {Scope: "actor", Model: true, InputSchema: json.RawMessage(`{"type":"object","properties":{"label":{"type":"string","maxLength":128}},"required":["label"],"additionalProperties":false}`)}}, Run: ExtensionRun{Command: binary, Args: []string{"-test.run=^TestExtensionStateProcessHelper$"}}, Env: []string{"FREEAGENT_STATE_TEST_ROOT"}}
+	manifest := ExtensionManifest{Protocol: extensionProtocol, ID: id, Name: "state test", Version: "1.0.0", State: true, StateVersion: 2, StateOperations: map[string]ExtensionStateOperation{"set_label": {Scope: "actor", Model: true, InputSchema: json.RawMessage(`{"type":"object","properties":{"label":{"type":"string","maxLength":128}},"required":["label"],"additionalProperties":false}`)}}, Run: ExtensionRun{Command: binary, Args: []string{"-test.run=^TestExtensionStateProcessHelper$"}}, Env: []string{"FREEAGENT_STATE_TEST_ROOT", "FREEAGENT_STATE_TEST_ACK"}}
 	if err = os.WriteFile(filepath.Join(directory, "extension.json"), mustJSON(manifest), 0600); err != nil {
 		t.Fatal(err)
 	}

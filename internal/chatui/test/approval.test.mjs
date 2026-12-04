@@ -7,6 +7,14 @@ test('patch approval retains both exact hashes and line counts', () => {
 });
 import { diffLines, approvalItemsHTML, approvalHTML, formatControlCode } from '../frontend/lib/presentation/approval.mjs';
 
+test('Telegram tool approvals explain their original entry and expose no local decision buttons', () => {
+  const html = approvalHTML({tool:'file_create',required_entry:'telegram_requester',preview:'synthetic file'});
+  assert.match(html, /原请求人在 Telegram 原卡确认/);
+  assert.match(html, /本机可以停止本轮/);
+  assert.doesNotMatch(html, /data-action="(?:approve|reject)"/);
+  assert.match(approvalHTML({tool:'file_create',preview:'local file'}), /data-action="approve"/);
+});
+
 test('line diff marks removals, additions and unchanged lines', () => {
   const result = diffLines('one\ntwo\nthree', 'one\nnew\nthree');
   assert.equal(result.bounded, false);

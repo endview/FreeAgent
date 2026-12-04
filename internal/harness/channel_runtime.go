@@ -645,7 +645,7 @@ func (s *channelSession) callback(ctx context.Context, e channelEvent) error {
 		return err
 	}
 	call := func(ctx context.Context) (RunResult, error) {
-		return s.tasks.Confirm(ctx, item.Confirmation.RunID, item.Confirmation, item.Approved)
+		return s.tasks.confirmChannelTool(ctx, e.Target, e.Person, item.Confirmation, item.Approved)
 	}
 	call = s.withFeedback(e, call)
 	s.mu.Lock()

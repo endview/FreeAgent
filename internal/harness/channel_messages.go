@@ -433,8 +433,8 @@ func (tasks *TaskService) ChannelRun(ctx context.Context, runID string) (Run, *C
 }
 
 // ChannelRunAction checks actual event identity, frozen target and the current
-// two grants. A callback is not transferable authority. Local callers retain
-// the existing direct TaskService methods.
+// two grants. A callback is not transferable authority; local administrator
+// access does not authorize ordinary Telegram tool approvals.
 func (tasks *TaskService) CheckChannelRunAction(ctx context.Context, target ChannelTarget, personID, runID, action string) (Run, error) {
 	run, origin, err := tasks.ChannelRun(ctx, runID)
 	if err != nil || origin == nil || origin.ChannelTarget != target {

@@ -20,6 +20,9 @@ export function ApprovalView({
   onRetry?: () => void;
   onEnd?: () => void;
 }) {
+  const channelDecision =
+    preview?.required_entry === "telegram_requester" &&
+    !preview?.control_operation_id;
   return (
     <section className="approval-card" aria-label="待确认操作">
       <div className="approval-heading">
@@ -32,7 +35,11 @@ export function ApprovalView({
               ? "确认产品设置变更"
               : "确认本次工具操作"}
           </strong>
-          <p>批准仅绑定下方内容与当前版本</p>
+          <p>
+            {channelDecision
+              ? "请由原请求人在 Telegram 原卡确认。本机可以停止本轮。"
+              : "批准仅绑定下方内容与当前版本"}
+          </p>
         </div>
         <span className="risk-label">
           {preview?.tool || (error ? "预览未就绪" : "等待预览")}
@@ -79,24 +86,28 @@ export function ApprovalView({
             重新读取预览
           </Button>
         )}
-        {error && onEnd && (
+        {(error || channelDecision) && onEnd && (
           <Button variant="ghost" disabled={busy} onClick={onEnd}>
             结束任务
           </Button>
         )}
-        <Button
-          variant="ghost"
-          disabled={busy || !preview}
-          onClick={() => onDecide(false)}
-        >
-          拒绝
-        </Button>
-        <Button
-          disabled={busy || !preview || !ready}
-          onClick={() => onDecide(true)}
-        >
-          批准并继续
-        </Button>
+        {!channelDecision && (
+          <Button
+            variant="ghost"
+            disabled={busy || !preview}
+            onClick={() => onDecide(false)}
+          >
+            拒绝
+          </Button>
+        )}
+        {!channelDecision && (
+          <Button
+            disabled={busy || !preview || !ready}
+            onClick={() => onDecide(true)}
+          >
+            批准并继续
+          </Button>
+        )}
       </div>
     </section>
   );

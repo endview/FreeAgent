@@ -88,7 +88,7 @@ func (tools *controlTools) readState(ctx context.Context, query controlStateQuer
 		if scope := tools.service.controlProposalScope; scope != nil {
 			allowed := []string{}
 			if scope(ctx, run, ControlSetConversationModel, mustJSON(map[string]string{"model_id": run.ModelID})) == nil {
-				allowed = []string{ControlSetConversationModel, ControlSetConversationCapabilities}
+				allowed = append(allowed, ControlSetConversationModel)
 				choices := []map[string]string{}
 				for id := range tools.service.currentConfig().Models {
 					if _, e := tools.service.newBinding(tools.service.currentConfig(), id); e == nil {
@@ -96,6 +96,14 @@ func (tools *controlTools) readState(ctx context.Context, query controlStateQuer
 					}
 				}
 				output["conversation_model_choices"] = choices
+			}
+			if scope(ctx, run, ControlSetConversationCapabilities, nil) == nil {
+				selection, err := NewTaskService(tools.service).SelectedCapabilities(ctx, run.ConversationID)
+				if err != nil {
+					return ToolResult{}, err
+				}
+				allowed = append(allowed, ControlSetConversationCapabilities)
+				output["conversation_capabilities"] = selection
 			}
 			global := []string{}
 			for _, operation := range ControlOperationCatalog() {

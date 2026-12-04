@@ -281,12 +281,22 @@ func TestChannelExpressionAlternateReactionRequiresExactConfirmation(t *testing.
 	if err != nil || !strings.Contains(decision.Preview, selected) {
 		t.Fatal(decision, err)
 	}
+	space, err := tasks.ChannelSpace(t.Context(), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tasks.SetSpacePermission(t.Context(), space.ID, PermissionAsk, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := tasks.SetPersonPermission(t.Context(), "telegram:user:7", "Requester", PermissionAsk, false); err != nil {
+		t.Fatal(err)
+	}
 	modified := decision
 	modified.Digest = "other"
-	if _, err := tasks.Confirm(t.Context(), result.Run.ID, modified, true); !errors.Is(err, ErrApprovalChanged) {
+	if _, err := tasks.confirmChannelTool(t.Context(), target, "telegram:user:7", modified, true); !errors.Is(err, ErrApprovalChanged) {
 		t.Fatal("accepted modified target approval", err)
 	}
-	if _, err := tasks.Confirm(t.Context(), result.Run.ID, decision, true); err != nil {
+	if _, err := tasks.confirmChannelTool(t.Context(), target, "telegram:user:7", decision, true); err != nil {
 		t.Fatal(err)
 	}
 	ops, err := b.Outbox(t.Context(), "tg")

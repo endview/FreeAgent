@@ -220,6 +220,9 @@ func attachedApproval(ctx context.Context, client *handoff.Client, dataDir strin
 	if confirmation.ControlOperationID != "" {
 		return attachedControlDecision(ctx, dataDir, run, confirmation, "", true, read, stderr)
 	}
+	if confirmation.RequiredEntry == "telegram_requester" {
+		return harness.RunResult{Run: run}, harness.ErrChannelRequesterConfirmation
+	}
 	_, _ = fmt.Fprintf(stderr, "\nApprove %s?\n%s\n[y/N] ", confirmation.Tool, confirmation.Preview)
 	answer, err := read(ctx)
 	if err != nil {

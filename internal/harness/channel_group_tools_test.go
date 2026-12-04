@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -89,6 +90,22 @@ func TestTelegramGroupToolsShareCoreAndRequireOriginalApproval(t *testing.T) {
 	run, err := tasks.Latest(ctx, chat)
 	if err != nil || run.Status != "waiting_confirmation" || calls != 2 {
 		t.Fatal(run.Status, calls, err)
+	}
+	preview, err := tasks.Preview(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both local Web and attached CLI use this public service entry. Possessing
+	// its exact preview must not turn a local administrator into the requester.
+	if preview.RequiredEntry != "telegram_requester" {
+		t.Fatal("local preview offers channel approval")
+	}
+	preview.RequiredEntry = "" // Display metadata is never the authorization.
+	if _, err := tasks.Confirm(ctx, run.ID, preview, true); !errors.Is(err, ErrPermissionDenied) {
+		t.Fatal("local service approved channel request", err)
+	}
+	if _, err := os.Stat(filepath.Join(workspace, "group-approved.txt")); !os.IsNotExist(err) {
+		t.Fatal("denied local decision wrote file", err)
 	}
 	ready, err := b.Outbox(ctx, "tg")
 	if err != nil {

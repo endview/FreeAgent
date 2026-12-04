@@ -1283,6 +1283,7 @@ type Confirmation struct {
 	Preview            string         `json:"preview"`
 	Items              []ApprovalItem `json:"items,omitempty"`
 	ControlOperationID string         `json:"control_operation_id,omitempty"`
+	RequiredEntry      string         `json:"required_entry,omitempty"`
 }
 
 func confirmationFor(runID, attemptID string, call ToolCall, prepared PreparedTool) Confirmation {
@@ -1363,6 +1364,9 @@ func previewConfirmation(ctx context.Context, core *Service, runID string) (Conf
 		}
 		if prepared.controlProposal || core.needsApproval(prepared) || extensionAsk {
 			decision := confirmationFor(runID, attempt.ID, call, prepared)
+			if origin := channelOriginFromJSON(run.ConfigJSON); origin != nil && origin.Source == SpaceSourceTelegram && !prepared.controlProposal {
+				decision.RequiredEntry = "telegram_requester"
+			}
 			core.bindPublicConfirmation(ctx, &decision)
 			return decision, nil
 		}
@@ -1375,9 +1379,21 @@ func (tasks *TaskService) Confirm(ctx context.Context, runID string, decision Co
 	if err := tasks.core.validatePublicConfirmation(ctx, decision); err != nil {
 		return RunResult{}, err
 	}
+	// Reject a wrong entry before acquiring an execution lease or pausing its
+	// queue. A failed local approval must not change the channel's Run state.
+	run, err := tasks.core.Store.GetRun(ctx, runID)
+	if err != nil {
+		return RunResult{}, err
+	}
+	if err := tasks.validateChannelToolDecision(ctx, run); err != nil {
+		return RunResult{}, err
+	}
 	return tasks.executeRun(ctx, runID, func(ctx context.Context, core *Service) (RunResult, error) {
 		run, err := core.Store.GetRun(ctx, runID)
 		if err != nil {
+			return RunResult{}, err
+		}
+		if err := tasks.validateChannelToolDecision(ctx, run); err != nil {
 			return RunResult{}, err
 		}
 		actual, err := previewConfirmation(ctx, core, runID)

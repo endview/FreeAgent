@@ -1031,7 +1031,8 @@ func (service *ControlService) PlanControlChange(ctx context.Context, request Co
 			return ControlOperation{}, err
 		}
 	}
-	if record.Operation.Risk == ControlRiskIrreversible {
+	entry, _ := catalogEntry(record.Operation.Kind)
+	if !entry.Reversible || record.Operation.Risk == ControlRiskIrreversible {
 		record.Operation.RevertClass = "none"
 	} else if record.Operation.RevertClass == "" {
 		record.Operation.RevertClass = "exact_snapshot"
@@ -1793,7 +1794,8 @@ func (service *ControlService) PlanRevertControlChange(ctx context.Context, oper
 	if !ok {
 		return ControlOperation{}, ErrControlOperationNotFound
 	}
-	if original.Operation.Status != ControlApplied || original.Operation.RevertClass == "none" {
+	entry, reversible := catalogEntry(original.Operation.Kind)
+	if !reversible || !entry.Reversible || original.Operation.Status != ControlApplied || original.Operation.RevertClass == "none" {
 		return ControlOperation{}, ErrControlIrreversible
 	}
 	if len(original.Before) == 0 {
@@ -3570,13 +3572,9 @@ func setConfigResource(config *Config, resource string, raw json.RawMessage) err
 	}
 	switch resource {
 	case "config.providers":
-		if err := json.Unmarshal(raw, &config.Providers); err != nil {
-			return err
-		}
+		return decodeAndAssign(raw, &config.Providers)
 	case "config.delivery":
-		if err := json.Unmarshal(raw, &config.Delivery); err != nil {
-			return err
-		}
+		return decodeAndAssign(raw, &config.Delivery)
 	case "config.attachments":
 		if err := json.Unmarshal(raw, &config.Attachments); err != nil {
 			return err
@@ -3790,10 +3788,12 @@ func setConfigResource(config *Config, resource string, raw json.RawMessage) err
 	return config.Validate()
 }
 
-func decodeAndAssign(raw []byte, target any) error {
-	if err := json.Unmarshal(raw, target); err != nil {
+func decodeAndAssign[T any](raw []byte, target *T) error {
+	var restored T
+	if err := json.Unmarshal(raw, &restored); err != nil {
 		return err
 	}
+	*target = restored
 	return nil
 }
 
