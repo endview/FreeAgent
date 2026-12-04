@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/endview/freeagent/internal/coord"
 	"github.com/endview/freeagent/internal/harness"
 )
 
@@ -38,6 +39,22 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		return true
 	}
 	switch {
+	case path == "coordination" && request.Method == http.MethodPost:
+		if !server.isInteractiveAttachRequest(request) {
+			server.writeError(writer, http.StatusForbidden, "user_interaction_required", "Local interaction required.")
+			return true
+		}
+		var body coord.Command
+		if !server.readBody(writer, request, &body) {
+			return true
+		}
+		result, err := server.tasks.CoordinationCommand(request.Context(), body)
+		if err != nil {
+			server.fail(writer, err)
+		} else {
+			server.writeJSON(writer, http.StatusOK, result)
+		}
+		return true
 	case path == "mailbox" && request.Method == http.MethodPost:
 		var body harness.MailboxCommand
 		if !server.readBody(writer, request, &body) {

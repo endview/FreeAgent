@@ -12,9 +12,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/endview/freeagent/internal/apppaths"
+	"github.com/endview/freeagent/internal/coord"
 	"github.com/endview/freeagent/internal/harness"
 	"github.com/endview/freeagent/internal/mailbox"
 	"github.com/endview/freeagent/internal/postgres"
@@ -36,6 +38,9 @@ func runCoord(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	flags.SetOutput(stderr)
 	instance := flags.String("instance", "", "member instance name")
 	source := flags.String("model-source", "local", "local, official or relay; informational only")
+	listen := flags.String("listen", "127.0.0.1:0", "loopback backend listener behind HTTPS proxy")
+	coreID := flags.String("core-id", "", "remote member Core ID")
+	tokenOut := flags.String("token-out", "", "new private credential file; never print token")
 	if err = flags.Parse(args[2:]); err != nil {
 		return err
 	}
@@ -51,8 +56,50 @@ func runCoord(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		if e != nil {
 			return e
 		}
+		store, e := mailbox.Open(ctx, data)
+		if e != nil {
+			return e
+		}
+		defer store.Close()
+		if e = coord.Install(ctx, data); e != nil {
+			return e
+		}
 		return writeJSON(stdout, map[string]string{"coord_id": id, "data_dir": data})
+	case "upgrade":
+		store, e := mailbox.Open(ctx, data)
+		if e != nil {
+			return e
+		}
+		defer store.Close()
+		return coord.Install(ctx, data)
+	case "configure":
+		host, _, e := net.SplitHostPort(*listen)
+		if e != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
+			return errors.New("coord: backend must listen on a numeric loopback address; terminate HTTPS at the proxy")
+		}
+		return writeCoordConfig(data, *listen)
+	case "issue":
+		if *coreID == "" || *tokenOut == "" || strings.ContainsAny(*coreID, "/\x00\r\n") {
+			return usageErr("coord issue NAME --core-id ID --token-out NEW_PRIVATE_FILE")
+		}
+		token := postgres.ID() + postgres.ID()
+		f, e := os.OpenFile(*tokenOut, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if e != nil {
+			return e
+		}
+		_, e = f.WriteString(token)
+		e = errors.Join(e, f.Sync(), f.Close())
+		if e != nil {
+			return e
+		}
+		if e = mailbox.RegisterMember(ctx, data, *coreID, token, *source, false); e != nil {
+			return e
+		}
+		return writeJSON(stdout, map[string]string{"core_id": *coreID, "credential_file": *tokenOut})
 	case "pair", "revoke", "unpair":
+		if action == "revoke" && *coreID != "" {
+			return mailbox.RevokeMember(ctx, data, *coreID)
+		}
 		if err = registerExistingDefault(); err != nil {
 			return err
 		}
@@ -114,7 +161,21 @@ func serveCoord(ctx context.Context, data string, stdout io.Writer) error {
 		return err
 	}
 	defer store.Close()
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	listen := "127.0.0.1:0"
+	if raw, e := os.ReadFile(filepath.Join(data, "coord-listener.json")); e == nil {
+		var v struct{ Listen string }
+		if json.Unmarshal(raw, &v) != nil {
+			return errors.New("coord: invalid listener configuration")
+		}
+		listen = v.Listen
+	} else if !errors.Is(e, os.ErrNotExist) {
+		return e
+	}
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
+		return errors.New("coord: invalid loopback listener")
+	}
+	listener, err := net.Listen("tcp", listen)
 	if err != nil {
 		return err
 	}
@@ -125,13 +186,19 @@ func serveCoord(ctx context.Context, data string, stdout io.Writer) error {
 		return err
 	}
 	defer os.Remove(filepath.Join(data, "mailbox-discovery.json"))
-	server := &http.Server{Handler: store, ReadHeaderTimeout: 3 * time.Second, IdleTimeout: 30 * time.Second}
+	coordination := &coord.Server{Mailbox: store}
+	mux := http.NewServeMux()
+	mux.Handle("/coordination", coordination)
+	mux.Handle("/", store)
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 3 * time.Second, IdleTimeout: 30 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	_, _ = fmt.Fprintf(stdout, "mailbox ready: %s %s\n", info.CoordID, info.Origin)
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	maintenance := time.NewTicker(time.Minute)
+	scheduling := time.NewTicker(time.Second)
+	defer scheduling.Stop()
 	defer maintenance.Stop()
 	defer func() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -142,6 +209,8 @@ func serveCoord(ctx context.Context, data string, stdout io.Writer) error {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-scheduling.C:
+			_ = coordination.Tick(ctx)
 		case <-maintenance.C:
 			if err := store.Maintain(ctx); err != nil {
 				_, _ = fmt.Fprintln(stdout, "mailbox: retention maintenance failed")
@@ -158,4 +227,19 @@ func serveCoord(ctx context.Context, data string, stdout io.Writer) error {
 			}
 		}
 	}
+}
+
+func writeCoordConfig(data, listen string) error {
+	raw, _ := json.Marshal(map[string]string{"Listen": listen})
+	f, err := os.CreateTemp(data, ".coord-listener-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(raw)
+	err = errors.Join(err, f.Sync(), f.Close())
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), filepath.Join(data, "coord-listener.json"))
 }

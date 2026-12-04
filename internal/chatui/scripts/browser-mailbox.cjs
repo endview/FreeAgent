@@ -20,6 +20,10 @@ if (!root) throw new Error('Use scripts/test-frontend.py with an isolated Core.'
     if (input.action === 'redelegate') return route.fulfill({ json: { target: 'fixture-core-b', model_source: 'local', hash: 'fixture-hash', task: { request_key: 'new-request', instructions: '核对测试报告中的失败用例', materials: '人工选中的材料', version: '1' } } });
     return route.fulfill({ json: { saved: true } });
   });
+  await page.route('**/api/attach/coordination',route=>{
+    const input=route.request().postDataJSON();
+    return route.fulfill({json:input.action==='settings'?{revision:0,enabled:true,rooms:false,writes:false,space_id:''}:input.action==='document.list'?[{id:'shared-report',owner:'fixture-core-b',revision:1,body:{title:'已发布的测试报告',text:'case 12: FAILED'}}]:[]});
+  });
   try {
     await page.goto(info.origin + '/#key=' + key);
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('Mailbox UI fixture');
@@ -31,6 +35,10 @@ if (!root) throw new Error('Use scripts/test-frontend.py with an isolated Core.'
     if (calls.includes('send') || calls.includes('summarize')) throw new Error('Preview dispatched work');
     await page.screenshot({ path: path.join(process.env.FREEAGENT_UI_ARTIFACTS, 'mailbox-preview-desktop.png') });
     await page.keyboard.press('Escape');
+    await page.getByText('共享资料、自动调度与讨论室',{exact:true}).click();
+    await page.getByText('已发布的测试报告',{exact:true}).waitFor();
+    await page.locator('.coordination-panel').screenshot({path:path.join(process.env.FREEAGENT_UI_ARTIFACTS,'coordination-panel.png')});
+    await page.screenshot({path:path.join(process.env.FREEAGENT_UI_ARTIFACTS,'coordination-desktop.png')});
     await page.setViewportSize({ width: 390, height: 844 });
 	await page.getByRole('region', { name: 'Core 委派' }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(process.env.FREEAGENT_UI_ARTIFACTS, 'mailbox-card-mobile.png') });

@@ -28,6 +28,10 @@ func (client *Client) Mailbox(ctx context.Context, input, output any) error {
 	return client.request(ctx, "POST", "/api/attach/mailbox", input, output)
 }
 
+func (client *Client) Coordinate(ctx context.Context, input, output any) error {
+	return client.request(ctx, "POST", "/api/attach/coordination", input, output)
+}
+
 type APIError struct {
 	Status int
 	Code   string

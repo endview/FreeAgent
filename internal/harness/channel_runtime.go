@@ -320,6 +320,9 @@ func (s *channelSession) handle(ctx context.Context, e channelEvent) error {
 	if purpose == "command" {
 		return s.command(ctx, e, space, received.ConversationID, cmd, words[1:])
 	}
+	if handled, bridgeErr := s.coordinateInbound(ctx, e, received.ConversationID); handled {
+		return bridgeErr
+	}
 	if len(e.Media) > 0 {
 		if err := s.receiveFiles(ctx, e, &received); err != nil {
 			return s.plain(ctx, e, "附件未交给模型："+safeError(err)+"。未自动重试。")

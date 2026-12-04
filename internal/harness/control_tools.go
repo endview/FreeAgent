@@ -71,14 +71,14 @@ func (tools *controlTools) controlDefinitions() []ToolDefinition {
 		return nil
 	}
 
-	return []ToolDefinition{
+	return append([]ToolDefinition{
 		{Name: controlReadTool, Effect: EffectRead,
 			Description: "For FreeAgent settings requests, read this current control state FIRST, then use control_plan_change with its available typed operations. Current runtime facts take precedence over old release files and conversation summaries. Use domain runtime/models/tools/extensions for a focused read. Pass operation for its exact input schema. Extension state is fetched only with extension_id and is bounded. Paths and secrets are redacted.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"domain":{"type":"string","enum":["overview","runtime","models","tools","extensions","conversations"]},"operation":{"type":"string"},"model_id":{"type":"string"},"extension_id":{"type":"string"},"space_id":{"type":"string"},"q":{"type":"string"},"cursor":{"type":"string"},"view":{"type":"string","enum":["active","trash"]}},"additionalProperties":false}`)},
 		{Name: controlPlanTool, Effect: EffectModify,
 			Description: "After control_read_state, prepare one typed persistent FreeAgent setting change using the current operation schema. Do not edit release files or config files to change product settings. This creates a pending proposal only; the user must confirm it. Query control_read_state(operation=kind) for the schema first. Examples: runtime.set_limits for context/summary/output budgets; model.set_profile for model capabilities and auxiliary_reasoning; tools.set_enabled for built-in tools. No file edit can substitute for confirmation.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"kind":{"type":"string"},"arguments":{"type":"object"},"expected_revisions":{"type":"object","additionalProperties":{"type":"integer"}}},"required":["kind","arguments"],"additionalProperties":false}`)},
-	}
+	}, tools.service.coordinationDefinitions()...)
 }
 
 func (tools *controlTools) Prepare(ctx context.Context, call ToolCall) (PreparedTool, error) {
@@ -86,6 +86,8 @@ func (tools *controlTools) Prepare(ctx context.Context, call ToolCall) (Prepared
 		return PreparedTool{}, ErrToolDisabled
 	}
 	switch call.Name {
+	case "shared_document_read", "delegate_core_task":
+		return tools.prepareCoordination(ctx, call)
 	case controlReadTool:
 		var query controlStateQuery
 		if len(call.Arguments) != 0 {

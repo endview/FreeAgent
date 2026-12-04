@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"io"
+	"strings"
 
 	"github.com/endview/freeagent/internal/harness"
 )
@@ -28,6 +29,9 @@ func runMailbox(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	request := flags.String("request", "", "delegation request key")
 	confirm := flags.String("confirm", "", "exact preview hash")
 	materialStdin := flags.Bool("materials-stdin", false, "read reviewed materials from stdin, at most 24 KiB")
+	origin := flags.String("url", "", "remote HTTPS coordination origin")
+	coordID := flags.String("coord-id", "", "expected coordination identity")
+	tokenStdin := flags.Bool("token-stdin", false, "read member credential from stdin")
 	if err := parseFlags(flags, args[1:]); err != nil {
 		return err
 	}
@@ -36,6 +40,33 @@ func runMailbox(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	}
 	if err := resolveDataDir(data); err != nil {
 		return err
+	}
+	if action == "disconnect" {
+		return harness.DisconnectRemoteMailbox(ctx, *data)
+	}
+	if action == "connect" {
+		var token []byte
+		var err error
+		if *tokenStdin {
+			token, err = io.ReadAll(io.LimitReader(stdin, 4097))
+		} else {
+			token, err = promptSecret(ctx, stdin, stderr, "Member token (hidden): ")
+		}
+		if err != nil {
+			return err
+		}
+		defer func() {
+			for i := range token {
+				token[i] = 0
+			}
+		}()
+		if len(token) > 4096 {
+			return usageErr("mailbox: token too large")
+		}
+		if err = harness.PairRemoteMailbox(ctx, *data, *origin, *coordID, strings.TrimSpace(string(token))); err != nil {
+			return err
+		}
+		return writeJSON(stdout, map[string]bool{"paired": true, "restart_owner": true})
 	}
 	// Uses the existing authenticated local attach surface when Owner is live.
 	if client, err := interactiveOwner(ctx, *data); err == nil {

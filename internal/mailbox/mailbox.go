@@ -59,6 +59,7 @@ type Member struct {
 	ModelSource string `json:"model_source"`
 }
 type Fetch struct {
+	CoreID   string     `json:"core_id"`
 	CoordID  string     `json:"coord_id"`
 	Messages []Envelope `json:"messages"`
 	Receipts []Receipt  `json:"receipts"`
@@ -254,6 +255,9 @@ func (s *Store) authenticate(ctx context.Context, token string) (string, error) 
 	}
 	return core, err
 }
+func (s *Store) Authenticate(ctx context.Context, token string) (string, error) {
+	return s.authenticate(ctx, token)
+}
 func validID(v string) bool { return v != "" && len(v) <= 128 && !strings.ContainsAny(v, "\x00\r\n/") }
 func validate(e Envelope) error {
 	if !validID(e.MessageID) || !validID(e.Recipient) {
@@ -358,7 +362,7 @@ func (s *Store) Send(ctx context.Context, core string, e Envelope) (Receipt, err
 	return r, tx.Commit()
 }
 func (s *Store) Fetch(ctx context.Context, core string, after, through int64, limit int, identityOnly bool) (Fetch, error) {
-	out := Fetch{CoordID: s.CoordID, Messages: []Envelope{}, Receipts: []Receipt{}, Members: []Member{}}
+	out := Fetch{CoreID: core, CoordID: s.CoordID, Messages: []Envelope{}, Receipts: []Receipt{}, Members: []Member{}}
 	if identityOnly {
 		return out, nil
 	}
@@ -510,11 +514,11 @@ type Client struct {
 
 func NewClient(origin, token, coord string) (*Client, error) {
 	u, err := url.Parse(origin)
-	if err != nil || u.Scheme != "http" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Port() == "" {
-		return nil, errors.New("mailbox: numeric loopback HTTP origin required")
+	if err != nil || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Hostname() == "" {
+		return nil, errors.New("mailbox: HTTPS or numeric loopback HTTP origin required")
 	}
 	ip := net.ParseIP(u.Hostname())
-	if ip == nil || !ip.IsLoopback() {
+	if u.Scheme != "https" && (u.Scheme != "http" || ip == nil || !ip.IsLoopback() || u.Port() == "") {
 		return nil, errors.New("mailbox: numeric loopback HTTP origin required")
 	}
 	return &Client{origin: origin, token: token, coord: coord, http: &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
@@ -530,9 +534,12 @@ func (c *Client) call(ctx context.Context, path string, input, output any) error
 	}
 	request.Header.Set("Authorization", "Bearer "+c.token)
 	request.Header.Set("X-FreeAgent-Protocol", Version)
+	if path == "/coordination" {
+		request.Header.Set("X-FreeAgent-Coord-Protocol", "freeagent-coordination-v1")
+	}
 	response, err := c.http.Do(request)
 	if err != nil {
-		return errors.New("mailbox: local service unavailable")
+		return errors.New("mailbox: service unavailable")
 	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 {
@@ -561,4 +568,8 @@ func (c *Client) Ack(ctx context.Context, e Envelope) (Receipt, error) {
 	var out Receipt
 	err := c.call(ctx, "/ack", map[string]string{"sender": e.Sender, "message_id": e.MessageID}, &out)
 	return out, err
+}
+
+func (c *Client) Coordinate(ctx context.Context, input, output any) error {
+	return c.call(ctx, "/coordination", input, output)
 }

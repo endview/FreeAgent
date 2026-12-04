@@ -3,6 +3,7 @@ import { api } from "@/lib/api/client";
 import { useRuntime, report, loadSnapshot } from "@/lib/store/runtime";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/Choice";
+import { CoordinationPanel } from "./CoordinationPanel";
 import {
   Dialog,
   DialogContent,
@@ -387,6 +388,7 @@ export function MailboxPanel({
           </Button>
         </div>
       </details>
+      <CoordinationPanel chat={chat} members={status?.members || []} />
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="management-dialog">
           <DialogHeader>

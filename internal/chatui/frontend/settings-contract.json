@@ -741,6 +741,31 @@
       "declared": "connector settings/contracts"
     },
     {
+      "id": "multi-core-coordination",
+      "owner": "Core coordination adapter and coordination service",
+      "scope": "instance and explicitly shared resource",
+      "entry": "local human Web/CLI; authenticated member service API; model delegates require original requester confirmation",
+      "save": "POST /api/attach/coordination; coordinate CLI; coord local administration",
+      "read": "coordinate settings/document.list/job.list/room.list/write.list",
+      "revision": "adapter revision, resource revision, B exact preview digest",
+      "effect": "next_dispatch",
+      "operations": [],
+      "fields": [],
+      "extras": [
+        "coordination.revision",
+        "coordination.enabled",
+        "coordination.rooms",
+        "coordination.writes",
+        "coordination.space_id",
+        "coordination.documents",
+        "coordination.jobs",
+        "coordination.rooms_data",
+        "coordination.bridge",
+        "coordination.write_requests"
+      ],
+      "sensitive": "member credentials stored only in instance Key files"
+    },
+    {
       "id": "control-receipts",
       "owner": "Core",
       "scope": "operation",

@@ -73,6 +73,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return runCoord(ctx, args[1:], stdout, stderr)
 	case "mailbox":
 		return runMailbox(ctx, args[1:], stdin, stdout, stderr)
+	case "coordinate":
+		return runCoordinate(ctx, args[1:], stdin, stdout, stderr)
 	case "--version":
 		return runVersion(args[1:], stdout, currentBuildInfo())
 	case "help", "--help", "-h":
@@ -116,6 +118,9 @@ instance <list|start|stop|url> [<name>]
 coord <init|start|stop> <name>
 coord <pair|revoke|unpair> <name> --instance <member> [--model-source local|official|relay]
 mailbox <status|configure|sync|preview|send|resend|mute|cancel|redelegate|summarize|use> [flags]
+coordinate <settings|configure|document.publish|document.read|document.list|document.revoke|job.create|job.list|room.save|room.list|room.pause|post.append|post.list|write.request|write.list|write.approve> [--json-stdin] [flags]
+mailbox connect --url https://HOST --coord-id ID [--token-stdin]
+coord <upgrade|configure|issue> <name> [--listen 127.0.0.1:PORT | --core-id ID --token-out NEW_PRIVATE_FILE]
   Local-only, human-initiated Core delegation. See docs/MULTI_CORE_LOCAL.md.
 ext new [--out <directory>] <context|workflow|tool> <id>
 ext check [--path <directory>] [<directory>]

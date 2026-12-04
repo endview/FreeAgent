@@ -139,6 +139,37 @@ func RevokeMailbox(ctx context.Context, data, coordData, source string) error {
 	return mailbox.RevokeMember(ctx, coordData, c.CoreID)
 }
 
+func DisconnectRemoteMailbox(ctx context.Context, data string) error {
+	store, err := OpenStore(ctx, data)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	var pair mailboxPair
+	raw, err := os.ReadFile(filepath.Join(data, "mailbox.json"))
+	if err != nil {
+		return err
+	}
+	if json.Unmarshal(raw, &pair) != nil {
+		return ErrStoreFormat
+	}
+	path, err := apppaths.KeysFileFor(data)
+	if err != nil {
+		return err
+	}
+	if err = NewKeyStore(path).Remove(pair.KeyID); err != nil && !errors.Is(err, ErrKeyNotFound) {
+		return err
+	}
+	_, err = store.db.ExecContext(ctx, `UPDATE fa.meta SET value=jsonb_set(document,'{enabled}','false'::jsonb,true)::text WHERE key IN ('mailbox/state','coordination/settings')`)
+	if err != nil {
+		return err
+	}
+	if e := os.Remove(filepath.Join(data, "coordination.json")); e != nil && !errors.Is(e, os.ErrNotExist) {
+		return e
+	}
+	return os.Remove(filepath.Join(data, "mailbox.json"))
+}
+
 // UnpairMailbox is used only by the local CLI after Owner stops. Private
 // history stays intact, while the activation marker and member credential are
 // removed so an older build does not encounter the new credential protocol.

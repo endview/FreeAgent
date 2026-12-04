@@ -16,12 +16,57 @@ import (
 )
 
 type mailboxPair struct {
+	Origin    string `json:"origin,omitempty"`
 	CoordID   string `json:"coord_id"`
 	Directory string `json:"directory"`
 	KeyID     string `json:"key_id"`
 }
 
 type mailboxExecutionContextKey struct{}
+
+func PairRemoteMailbox(ctx context.Context, data, origin, coordID, token string) error {
+	self, err := readStoreConnection(data)
+	if err != nil {
+		return err
+	}
+	client, err := mailbox.NewClient(origin, token, coordID)
+	if err != nil {
+		return err
+	}
+	identity, err := client.Fetch(ctx, 0, 0, true)
+	if err != nil {
+		return err
+	}
+	if identity.CoreID != self.CoreID {
+		return errors.New("mailbox: credential belongs to another Core")
+	}
+	path, err := apppaths.KeysFileFor(data)
+	if err != nil {
+		return err
+	}
+	keys := NewKeyStore(path)
+	profiles, err := keys.List()
+	if err != nil {
+		return err
+	}
+	var id string
+	for _, p := range profiles {
+		if p.Name == "mailbox-"+coordID && p.Protocol == KeyProtocolMailbox {
+			id = p.ID
+		}
+	}
+	input := KeyInput{Name: "mailbox-" + coordID, BaseURL: origin, Protocol: KeyProtocolMailbox, Source: KeySourceSaved, Secret: []byte(token)}
+	var view KeyProfileView
+	if id == "" {
+		view, err = keys.Add(input)
+	} else {
+		view, err = keys.Update(id, input)
+	}
+	if err != nil {
+		return err
+	}
+	return writeMailboxPair(data, mailboxPair{Origin: origin, CoordID: coordID, KeyID: view.ID})
+}
 
 func (tasks *TaskService) MailboxPaired() bool {
 	_, err := os.Stat(filepath.Join(tasks.DataDir(), "mailbox.json"))

@@ -28,13 +28,17 @@ func (tasks *TaskService) mailboxClient(ctx context.Context) (*mailbox.Client, e
 	if len(raw) > 16384 || json.Unmarshal(raw, &pair) != nil || pair.CoordID == "" || pair.KeyID == "" {
 		return nil, ErrStoreFormat
 	}
-	raw, err = os.ReadFile(filepath.Join(pair.Directory, "mailbox-discovery.json"))
-	if err != nil {
-		return nil, err
-	}
-	var discovery mailbox.Discovery
-	if len(raw) > 4096 || json.Unmarshal(raw, &discovery) != nil || discovery.CoordID != pair.CoordID {
-		return nil, ErrStoreFormat
+	origin := pair.Origin
+	if origin == "" {
+		raw, err = os.ReadFile(filepath.Join(pair.Directory, "mailbox-discovery.json"))
+		if err != nil {
+			return nil, err
+		}
+		var discovery mailbox.Discovery
+		if len(raw) > 4096 || json.Unmarshal(raw, &discovery) != nil || discovery.CoordID != pair.CoordID {
+			return nil, ErrStoreFormat
+		}
+		origin = discovery.Origin
 	}
 	if tasks.Keys() == nil {
 		return nil, ErrKeyNotFound
@@ -46,7 +50,7 @@ func (tasks *TaskService) mailboxClient(ctx context.Context) (*mailbox.Client, e
 	if key.Protocol != KeyProtocolMailbox {
 		return nil, ErrPermissionDenied
 	}
-	client, err := mailbox.NewClient(discovery.Origin, key.secret, pair.CoordID)
+	client, err := mailbox.NewClient(origin, key.secret, pair.CoordID)
 	if err != nil {
 		return nil, err
 	}
@@ -434,6 +438,7 @@ func (tasks *TaskService) StartMailbox(parent context.Context) (func(), error) {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 		for {
+			_ = tasks.syncCoordination(ctx)
 			_ = tasks.MailboxSync(ctx)
 			select {
 			case <-ctx.Done():
@@ -450,6 +455,7 @@ func (tasks *TaskService) StartMailbox(parent context.Context) (func(), error) {
 			if ctx.Err() != nil {
 				return
 			}
+			_ = tasks.workCoordination(ctx)
 			if e := tasks.finalizeInactiveMailbox(ctx); e != nil {
 				select {
 				case <-ctx.Done():

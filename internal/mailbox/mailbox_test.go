@@ -146,7 +146,7 @@ func TestMailboxCapacityPaginationAndRetention(t *testing.T) {
 	}
 }
 func TestMailboxRejectsRemoteOriginsAndWrongIdentity(t *testing.T) {
-	for _, origin := range []string{"http://localhost:1234", "https://127.0.0.1:1234", "http://example.com:1234", "http://127.0.0.1:1234/path"} {
+	for _, origin := range []string{"http://localhost:1234", "ftp://127.0.0.1:1234", "http://example.com:1234", "http://127.0.0.1:1234/path"} {
 		if _, err := NewClient(origin, "token", "id"); err == nil {
 			t.Fatal(origin)
 		}
@@ -157,6 +157,24 @@ func TestMailboxRejectsRemoteOriginsAndWrongIdentity(t *testing.T) {
 	client, _ := NewClient(server.URL, a, "other-mailbox")
 	if _, err := client.Fetch(context.Background(), 0, 0, true); !Is(err, "conflict") {
 		t.Fatal("wrong mailbox accepted", err)
+	}
+}
+
+func TestMailboxHTTPSRequiresTrustedCertificate(t *testing.T) {
+	s, _, token, _ := fixture(t)
+	server := httptest.NewTLSServer(s)
+	defer server.Close()
+	client, err := NewClient(server.URL, token, s.CoordID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = client.Fetch(t.Context(), 0, 0, true); err == nil {
+		t.Fatal("untrusted certificate accepted")
+	}
+	client.http = server.Client() // Test-only trust root; production has no bypass.
+	identity, err := client.Fetch(t.Context(), 0, 0, true)
+	if err != nil || identity.CoreID != "A" {
+		t.Fatal(identity.CoreID, err)
 	}
 }
 

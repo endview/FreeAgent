@@ -122,6 +122,13 @@ func TestSettingsContractCoverage(t *testing.T) {
 			t.Errorf("unregistered mailbox setting %s", path)
 		}
 	}
+	coordinationFields := map[string]bool{}
+	configFieldPaths(reflect.TypeFor[harness.CoordinationSettings](), "coordination", coordinationFields)
+	for path := range coordinationFields {
+		if !extras[path] {
+			t.Errorf("unregistered coordination setting %s", path)
+		}
+	}
 }
 
 func configFieldPaths(typ reflect.Type, prefix string, result map[string]bool) {
