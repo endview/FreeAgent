@@ -1,6 +1,6 @@
 # FreeAgent 多 Core 协作实施计划
 
-**下一工作包（2026-12-05，计划中）：** [本机多 Core 默认流程优化 v4：实施与验收](MULTI_CORE_DEFAULT_FLOW_V4_PLAN_2026-12-05.md)。在已实现的邮箱和主机管理上补创建向导、热激活、多目标一次确认，以及可恢复移出与永久清除。先做生命周期验证；新验收 T1–T14 单独记录，不改变下文历史阶段和发布门槛。
+**当前工作包（2026-12-05，本机分支）：** 创建向导、热激活和多目标一次确认已实现。Windows、Debian 的 P0 验证未通过停机顺序，交付范围按[计划](MULTI_CORE_DEFAULT_FLOW_V4_PLAN_2026-12-05.md)降级为停用，不移出、不清除，不改变资源共享对象。见[实施与验收记录](MULTI_CORE_DEFAULT_FLOW_V4_IMPLEMENTATION_2026-12-05.md)；不改变历史阶段和发布门槛。
 
 2026-12-04：基于 `5a32617` 重新冻结[同机邮箱 v1](FREEAGENT_COORD_V1.md)。这是 M1 实施基线，不复活 `f8fb108` 的启动许可方案。原产品源码核对基线为 `v9.0.0-dev.9`（`aa0a4a9`）；M0/M1a/M1c 已在独立分支 `codex/multicore-local-mailbox` 实现，基于 `899ebc9`，尚未合入 main 或部署。逐项改动和实际验收边界见[实施记录](MULTI_CORE_IMPLEMENTATION_2026-12-04.md)，使用见[同机指南](MULTI_CORE_LOCAL.md)。下文保留协议和放行要求，不能把历史前提测试当成本轮功能交付证据。
 

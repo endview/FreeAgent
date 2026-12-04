@@ -587,10 +587,11 @@ func keyTime() time.Time { return time.Now().UTC().Truncate(time.Second) }
 // KeyStore reads keys.json lazily and caches it by modification time and size.
 // Writers serialize in-process with mu and across processes with keys.json.lock.
 type KeyStore struct {
-	path     string
-	channels bool
-	mu       sync.Mutex
-	cache    keysCache
+	path      string
+	channels  bool
+	copyGuard bool
+	mu        sync.Mutex
+	cache     keysCache
 }
 
 type keysCache struct {
@@ -809,6 +810,10 @@ func (store *KeyStore) Resolve(ref string) (ResolvedKey, error) {
 	if err != nil {
 		return ResolvedKey{}, err
 	}
+	return resolveKeyProfile(profile)
+}
+
+func resolveKeyProfile(profile KeyProfile) (ResolvedKey, error) {
 	resolved := ResolvedKey{ProfileID: profile.ID, BaseURL: profile.BaseURL, Protocol: normalizeKeyProtocol(profile.Protocol)}
 	switch profile.Key.Source {
 	case KeySourceNone:
@@ -936,7 +941,7 @@ func (store *KeyStore) load() ([]KeyProfile, error) {
 
 // read retries once so a reader racing a replaced file sees the new version.
 func (store *KeyStore) read() ([]KeyProfile, os.FileInfo, error) {
-	profiles, info, err := readKeysFile(store.path)
+	profiles, info, err := readKeysFileGuarded(store.path, store.copyGuard)
 	if err == nil {
 		for _, p := range profiles {
 			if !store.accepts(p.Protocol) {
@@ -948,7 +953,7 @@ func (store *KeyStore) read() ([]KeyProfile, os.FileInfo, error) {
 		return profiles, info, err
 	}
 	time.Sleep(keysReadRetry)
-	profiles, info, err = readKeysFile(store.path)
+	profiles, info, err = readKeysFileGuarded(store.path, store.copyGuard)
 	if err == nil {
 		for _, p := range profiles {
 			if !store.accepts(p.Protocol) {
@@ -960,6 +965,15 @@ func (store *KeyStore) read() ([]KeyProfile, os.FileInfo, error) {
 }
 
 func readKeysFile(path string) ([]KeyProfile, os.FileInfo, error) {
+	return readKeysFileGuarded(path, false)
+}
+
+func readKeysFileGuarded(path string, guarded bool) ([]KeyProfile, os.FileInfo, error) {
+	if guarded {
+		if err := validateCopyParents(filepath.Dir(path)); err != nil {
+			return nil, nil, err
+		}
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, nil, err
@@ -978,6 +992,14 @@ func readKeysFile(path string) ([]KeyProfile, os.FileInfo, error) {
 	stat, err := file.Stat()
 	if err != nil {
 		return nil, nil, fmt.Errorf("harness: keys file: %w", err)
+	}
+	if guarded {
+		if !os.SameFile(info, stat) {
+			return nil, nil, ErrKeysBusy
+		}
+		if err = validateCopyOwner(stat, false); err != nil {
+			return nil, nil, err
+		}
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, maxKeysFileBytes+1))
 	if err != nil {

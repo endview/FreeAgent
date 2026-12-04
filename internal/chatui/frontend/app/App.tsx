@@ -31,6 +31,7 @@ import {
 import { Divider } from "@/components/Divider";
 import { api, login, publicSession, remote, setCSRF } from "@/lib/api/client";
 import {
+  loadEnvironment,
   loadMoreNavigation,
   loadNavigation,
   loadSnapshot,
@@ -581,7 +582,11 @@ function WorkspaceApp() {
             fallback={<p className="loading-label">正在打开多 Core…</p>}
           >
             <CorePage
-              onChat={() => void openChat(state.selected).catch(report)}
+              onChat={() =>
+                void loadEnvironment()
+                  .then(() => openChat(state.selected))
+                  .catch(report)
+              }
             />
           </Suspense>
         ) : view === "settings" ? (

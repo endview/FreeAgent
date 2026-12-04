@@ -29,9 +29,22 @@ type View struct {
 	State     string `json:"state"`
 	Model     string `json:"model"`
 	Paired    bool   `json:"paired"`
+	MailboxID string `json:"mailbox_id,omitempty"`
 	Receiving bool   `json:"receiving"`
 	Revision  string `json:"revision"`
 }
+
+func (r Runtime) ReceiveReady(ctx context.Context, name, id string) bool {
+	item, err := apppaths.FindInstance(name)
+	if err != nil || item.CoreID != id {
+		return false
+	}
+	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	client, err := Client(probe, item)
+	return err == nil && client.Mailbox(probe, map[string]string{"action": "receive_ready"}, nil) == nil
+}
+
 type Backend interface {
 	List(context.Context) ([]View, error)
 	Create(context.Context, string, string) error
@@ -97,9 +110,11 @@ func (r Runtime) Pair(ctx context.Context, target, box, source string) error {
 		return err
 	}
 	found := false
+	var boxID string
 	for _, b := range boxes {
 		if b.Name == box {
 			found = true
+			boxID = b.CoreID
 		}
 	}
 	if !found {
@@ -113,6 +128,12 @@ func (r Runtime) Pair(ctx context.Context, target, box, source string) error {
 		return errors.New("请选择模型来源")
 	}
 	// Keep the established trusted-local credential workflow; no token enters the HTTP response.
+	if client, e := hostClient(ctx, item); e == nil {
+		return client.CoreSetup(ctx, map[string]string{"action": "pair", "core_id": item.CoreID, "mailbox": box, "mailbox_id": boxID, "model_source": source}, nil)
+	}
+	if busy, e := harness.OwnerProcessBusy(item.DataDir); e != nil || busy {
+		return fail("state", "目标 Owner 状态无法核实，未修改凭据")
+	}
 	if err = harness.PairMailbox(ctx, item.DataDir, directory, source); err != nil {
 		return err
 	}
@@ -163,18 +184,31 @@ func RegisterDefault() error {
 
 // Client refuses routing metadata copied from a different identity.
 func Client(ctx context.Context, item apppaths.Instance) (*handoff.Client, error) {
+	return instanceClient(ctx, item, false)
+}
+
+func hostClient(ctx context.Context, item apppaths.Instance) (*handoff.Client, error) {
+	return instanceClient(ctx, item, true)
+}
+
+func instanceClient(ctx context.Context, item apppaths.Instance, host bool) (*handoff.Client, error) {
 	c, err := postgres.Read(filepath.Join(item.DataDir, postgres.ConfigFile))
 	if err != nil {
 		return nil, err
 	}
-	info, _, secret, err := handoff.Read(item.DataDir)
+	info, attach, secret, err := handoff.Read(item.DataDir)
 	if err != nil {
 		return nil, err
 	}
 	if c.CoreID != item.CoreID || info.CoreID != item.CoreID {
 		return nil, errors.New("instance identity mismatch")
 	}
-	client, err := handoff.NewInteractiveClient(info, secret)
+	var client *handoff.Client
+	if host {
+		client, err = handoff.NewClient(info, attach)
+	} else {
+		client, err = handoff.NewInteractiveClient(info, secret)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -204,6 +238,13 @@ func (r Runtime) List(ctx context.Context) ([]View, error) {
 		}
 		if _, e = os.Stat(filepath.Join(item.DataDir, "mailbox.json")); e == nil {
 			v.Paired = true
+			raw, re := os.ReadFile(filepath.Join(item.DataDir, "mailbox.json"))
+			var pair struct {
+				CoordID string `json:"coord_id"`
+			}
+			if re == nil && json.Unmarshal(raw, &pair) == nil {
+				v.MailboxID = pair.CoordID
+			}
 		}
 		probe, cancel := context.WithTimeout(ctx, time.Second)
 		client, e := Client(probe, item)
@@ -366,7 +407,11 @@ func (r Runtime) Stop(ctx context.Context, name string) error {
 	if err != nil {
 		return errors.New("无法核实实例状态，未发送停止请求")
 	}
-	if err = client.StopIdle(ctx); err != nil {
+	return stopInstance(ctx, item, client)
+}
+
+func stopInstance(ctx context.Context, item apppaths.Instance, client *handoff.Client) error {
+	if err := client.StopIdle(ctx); err != nil {
 		return err
 	}
 	// A successful handoff acknowledges intent; wait for discovery removal as the process releases its lock.
@@ -381,8 +426,18 @@ func (r Runtime) Stop(ctx context.Context, name string) error {
 		case <-deadline.C:
 			return errors.New("停止结果未确认，请检查原请求")
 		case <-tick.C:
-			if _, err = os.Stat(filepath.Join(item.DataDir, handoff.EngineFile)); errors.Is(err, os.ErrNotExist) {
-				return nil
+			if _, err := os.Stat(filepath.Join(item.DataDir, handoff.EngineFile)); errors.Is(err, os.ErrNotExist) {
+				busy, e := harness.OwnerProcessBusy(item.DataDir)
+				if e != nil {
+					return e
+				}
+				if !busy {
+					if _, e := os.Lstat(filepath.Join(item.DataDir, "postgresql", "postmaster.pid")); errors.Is(e, os.ErrNotExist) {
+						return nil
+					} else if e != nil {
+						return e
+					}
+				}
 			}
 		}
 	}

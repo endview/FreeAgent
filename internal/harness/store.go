@@ -37,6 +37,9 @@ type Store struct {
 	coreID              string
 	mailboxWorkerMu     sync.Mutex
 	mailboxWorkerActive bool
+	mailboxLifecycleMu  sync.Mutex
+	mailboxParent       context.Context
+	mailboxStop         func()
 	mailboxRuns         sync.Map // Run ID -> permanent local binding key; ordinary Runs never query it.
 	mailboxSessions     sync.Map
 	adminGuard          atomic.Pointer[administratorGuard]

@@ -93,6 +93,13 @@ func (s *Server) instancesAPI(w http.ResponseWriter, r *http.Request) bool {
 	ctx, cancel := context.WithTimeout(s.ctx, 90*time.Second)
 	defer cancel()
 	switch c.Action {
+	case "wizard.preview", "wizard.step":
+		result, err := m.WizardCommand(ctx, c, actor)
+		if err != nil {
+			failure(err)
+		} else {
+			s.writeJSON(w, 200, result)
+		}
 	case "configure":
 		if c.Settings == nil {
 			s.writeError(w, 400, "settings", "缺少设置")

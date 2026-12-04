@@ -620,6 +620,8 @@ func (service *ControlService) detectExternalChange() error {
 	if service == nil || service.core == nil || service.core.Store == nil {
 		return nil
 	}
+	service.baselineMu.Lock()
+	defer service.baselineMu.Unlock()
 	configRaw, err := os.ReadFile(filepath.Join(service.core.Store.DataDir(), "config.json"))
 	if err != nil {
 		return err
@@ -633,8 +635,6 @@ func (service *ControlService) detectExternalChange() error {
 	if err := service.core.Store.db.QueryRowContext(context.Background(), `SELECT (document->>'revision')::bigint FROM fa.meta WHERE key='core/external'`).Scan(&dataVersion); err != nil {
 		return err
 	}
-	service.baselineMu.Lock()
-	defer service.baselineMu.Unlock()
 	if service.externalChange || service.baselineConfig != configHash || service.baselineKeys != keysHash || service.baselineDB != fmt.Sprint(dataVersion) {
 		service.externalChange = true
 		return ErrExternalControlChange

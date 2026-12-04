@@ -52,10 +52,25 @@ func TestHostHTTPPublicScopeAndSameRequestApproval(t *testing.T) {
 	if err := m.Configure(t.Context(), instancehost.Settings{WorkspaceRoot: filepath.Join(t.TempDir(), "workspaces"), PublicEnabled: true, PublicNames: []string{"review"}}, 0); err != nil {
 		t.Fatal(err)
 	}
-	for _, action := range []string{"entry", "configure", "approve", "reject"} {
+	for _, action := range []string{"entry", "configure", "approve", "reject", "wizard.preview", "wizard.step"} {
 		w = f.request(t, "POST", "/api/instances", strings.NewReader(`{"action":"`+action+`"}`), nil)
 		if w.Code != 403 || strings.Contains(w.Body.String(), "synthetic-only-launch-secret") {
 			t.Fatal("public mutation or secret", action, w.Code, w.Body.String())
+		}
+	}
+	for _, operation := range []string{"disable", "pair", "mailbox.init", "mailbox.start"} {
+		raw, _ := json.Marshal(instancehost.Command{Action: "preview", Operation: operation, Target: "review", RequestKey: "public-denial-" + operation})
+		w = f.request(t, "POST", "/api/instances", strings.NewReader(string(raw)), nil)
+		if w.Code != 403 || backend.calls != 0 {
+			t.Fatal("public operation admitted", operation, w.Code)
+		}
+	}
+	for _, path := range []string{"/api/attach/core-setup", "/api/attach/mailbox", "/api/remote/core-setup", "/api/remote/mailbox"} {
+		for _, action := range []string{"copy-provider", "pair", "configure", "disable.prepare", "send_batch"} {
+			w = f.request(t, "POST", path, strings.NewReader(`{"action":"`+action+`"}`), nil)
+			if w.Code < 400 || backend.calls != 0 {
+				t.Fatal("public attach operation admitted", path, action, w.Code)
+			}
 		}
 	}
 	payload := `{"action":"preview","request_key":"public-host-request","operation":"start","target":"review"}`

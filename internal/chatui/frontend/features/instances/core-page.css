@@ -255,3 +255,35 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.cw-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.cw-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--muted-foreground);
+}
+.cw-steps li[aria-current="step"] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.cw-steps li > span {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  background: var(--muted);
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+}
+.cw-steps small {
+  margin-left: auto;
+  font-weight: 400;
+}

@@ -35,16 +35,18 @@ type Actor struct {
 	AccountID, Epoch string
 }
 type Command struct {
-	Action      string    `json:"action"`
-	RequestKey  string    `json:"request_key"`
-	Operation   string    `json:"operation"`
-	Target      string    `json:"target"`
-	Mailbox     string    `json:"mailbox"`
-	ModelSource string    `json:"model_source"`
-	ID          string    `json:"id"`
-	Hash        string    `json:"hash"`
-	Revision    uint64    `json:"revision"`
-	Settings    *Settings `json:"settings,omitempty"`
+	Action      string         `json:"action"`
+	RequestKey  string         `json:"request_key"`
+	Operation   string         `json:"operation"`
+	Target      string         `json:"target"`
+	Mailbox     string         `json:"mailbox"`
+	ModelSource string         `json:"model_source"`
+	ID          string         `json:"id"`
+	Hash        string         `json:"hash"`
+	Revision    uint64         `json:"revision"`
+	Settings    *Settings      `json:"settings,omitempty"`
+	Wizard      *WizardOptions `json:"wizard,omitempty"`
+	Step        int            `json:"step,omitempty"`
 }
 type Request struct {
 	ID             string    `json:"id"`
@@ -66,18 +68,21 @@ type Request struct {
 	Reason         string    `json:"reason,omitempty"`
 }
 type Snapshot struct {
-	Supported bool      `json:"supported"`
-	Enabled   bool      `json:"enabled"`
-	Local     bool      `json:"local"`
-	Revision  uint64    `json:"revision"`
-	Instances []View    `json:"instances"`
-	Requests  []Request `json:"requests"`
-	Settings  *Settings `json:"settings,omitempty"`
-	Mailboxes []Mailbox `json:"mailboxes,omitempty"`
+	Supported bool            `json:"supported"`
+	Enabled   bool            `json:"enabled"`
+	Local     bool            `json:"local"`
+	Revision  uint64          `json:"revision"`
+	Instances []View          `json:"instances"`
+	Requests  []Request       `json:"requests"`
+	Settings  *Settings       `json:"settings,omitempty"`
+	Mailboxes []Mailbox       `json:"mailboxes,omitempty"`
+	Wizards   []Wizard        `json:"wizards,omitempty"`
+	Defaults  *WizardDefaults `json:"defaults,omitempty"`
 }
 type journal struct {
 	Settings Settings  `json:"settings"`
 	Requests []Request `json:"requests"`
+	Wizards  []Wizard  `json:"wizards,omitempty"`
 }
 type Manager struct {
 	CoreID  string
@@ -179,6 +184,9 @@ func (m *Manager) Snapshot(ctx context.Context, a Actor) (Snapshot, error) {
 	for _, v := range rows {
 		v.Current = v.CoreID == m.CoreID
 		if visible(j.Settings, v, a) {
+			if a.Public {
+				v.MailboxID = ""
+			}
 			result.Instances = append(result.Instances, v)
 		}
 	}
@@ -203,6 +211,17 @@ func (m *Manager) Snapshot(ctx context.Context, a Actor) (Snapshot, error) {
 		result.Requests = append(result.Requests, r)
 	}
 	if !a.Public {
+		result.Wizards = j.Wizards
+		if b, ok := m.Backend.(WizardBackend); ok {
+			defaults, e := b.WizardDefaults(ctx, m.CoreID)
+			if e != nil {
+				return Snapshot{}, e
+			}
+			if j.Settings.WorkspaceRoot != "" {
+				defaults.WorkspaceRoot = j.Settings.WorkspaceRoot
+			}
+			result.Defaults = &defaults
+		}
 		settings := j.Settings
 		result.Settings = &settings
 		if backend, ok := m.Backend.(PairBackend); ok {
@@ -312,6 +331,9 @@ func (m *Manager) boxTarget(op, name string) (Mailbox, error) {
 }
 
 func (m *Manager) Preview(ctx context.Context, c Command, a Actor) (Request, error) {
+	if a.Public && c.Operation == "disable" {
+		return Request{}, fail("local_only", "停用只限本机管理员")
+	}
 	if a.Public && boxOperation(c.Operation) {
 		return Request{}, fail("local_only", "邮箱服务只能从本机管理")
 	}
@@ -405,7 +427,7 @@ func (m *Manager) Preview(ctx context.Context, c Command, a Actor) (Request, err
 			return r, fail("workspace", "工作区目录身份已变化")
 		}
 		r.TargetRevision = "absent"
-	} else if c.Operation == "start" || c.Operation == "stop" {
+	} else if c.Operation == "start" || c.Operation == "stop" || c.Operation == "disable" {
 		at := slices.IndexFunc(rows, func(v View) bool { return v.Name == c.Target })
 		if at < 0 {
 			return r, fail("target", "实例不可用")
@@ -511,6 +533,9 @@ func (m *Manager) Decide(ctx context.Context, c Command, a Actor) (Request, erro
 		return r, fail("action", "无效的决定")
 	}
 	if r.Public {
+		if r.Operation == "disable" {
+			return r, fail("local_only", "停用只限本机管理员")
+		}
 		if m.Authority == nil {
 			return r, fail("account", "无法核实申请人的账号")
 		}
@@ -581,10 +606,22 @@ func (m *Manager) Decide(ctx context.Context, c Command, a Actor) (Request, erro
 		err = m.Backend.Start(ctx, r.Target)
 	case "stop":
 		err = m.Backend.Stop(ctx, r.Target)
+	case "disable":
+		if backend, ok := m.Backend.(interface {
+			Disable(context.Context, string) error
+		}); ok {
+			err = backend.Disable(ctx, r.Target)
+		} else {
+			err = fail("unavailable", "此主机不支持停用")
+		}
 	}
 	if err != nil {
 		r.Status = "unverified"
 		r.Reason = "未确认操作完成，请在本机核对实例；不会自动重试"
+		var details *Failure
+		if r.Operation == "disable" && errors.As(err, &details) {
+			r.Reason = details.Message
+		}
 	} else {
 		r.Status = "done"
 	}

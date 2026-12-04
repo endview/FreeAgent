@@ -30,6 +30,7 @@ import {
 import { api } from "@/lib/api/client";
 import { Field, Result } from "@/features/settings/shared";
 import "./core-page.css";
+import { CreateCore, type CoreDefaults, type CoreWizard } from "./CreateCore";
 type Instance = {
   name: string;
   core_id: string;
@@ -71,11 +72,14 @@ type Snapshot = {
   requests: Request[];
   settings?: Settings;
   mailboxes?: { name: string; coord_id: string; state: string }[];
+  defaults?: CoreDefaults;
+  wizards?: CoreWizard[];
 };
 const verbs: Record<string, string> = {
   create: "创建",
   start: "启动",
   stop: "停止",
+  disable: "停用",
   pair: "配对",
   "mailbox.init": "创建邮箱",
   "mailbox.start": "启动邮箱",
@@ -90,6 +94,8 @@ const states: Record<string, string> = {
   preview: "预览尚未提交",
 };
 export default function CorePage({ onChat }: { onChat: () => void }) {
+  const [creating, setCreating] = useState(false);
+  const [resumeWizard, setResumeWizard] = useState<CoreWizard | undefined>();
   const [data, setData] = useState<Snapshot | null>(null),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
@@ -216,7 +222,7 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
       });
       setNotice(
         result.operation === "pair" && result.status === "done"
-          ? "配对已保存。无在途任务时分别重启双方 Owner；不会自动开启接单。"
+          ? "配对已保存；创建向导会自动激活，已有实例可在会话协作设置中激活。不会自动开启接单。"
           : (states[result.status] ?? result.status),
       );
       setModal(null);
@@ -272,8 +278,12 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
               </Button>
             )}
             <Button
-              disabled={busy || !data?.enabled}
-              onClick={() => open("create")}
+              disabled={busy || (local ? !data?.defaults : !data?.enabled)}
+              onClick={() =>
+                local
+                  ? (setResumeWizard(undefined), setCreating(true))
+                  : open("create")
+              }
             >
               <Plus />
               {local ? "创建 Core" : "申请创建 Core"}
@@ -286,7 +296,7 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
             {!data.supported
               ? "此 Core 不提供主机管理，请使用默认 Core 的本机入口。"
               : local
-                ? "先在主机设置中登记新实例的工作区目录，再创建 Core。"
+                ? "创建向导会建议工作区目录，也可在主机设置中登记根目录。"
                 : "主机管理申请未开放。请在服务器本机入口启用；当前 Core 仍可正常对话。"}
           </p>
         )}
@@ -312,6 +322,29 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
             管理请求{pending > 0 && <span className="cw-count">{pending}</span>}
           </button>
         </div>
+        {local &&
+          data?.wizards
+            ?.filter((w) => w.status !== "done")
+            .map((w) => (
+              <div className="cw-ticket" key={w.id}>
+                <div>
+                  <strong>{w.options.name} · 创建未完成</strong>
+                  <small>
+                    已完成 {w.step}/8 步{w.reason ? ` · ${w.reason}` : ""}
+                  </small>
+                </div>
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setResumeWizard(w);
+                    setCreating(true);
+                  }}
+                >
+                  继续创建
+                </Button>
+              </div>
+            ))}
         {tab === "instances" && instance ? (
           <div className="cw-columns">
             <div className="cw-roster" aria-label="实例列表">
@@ -403,6 +436,18 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
                 ))}
               </dl>
               <div className="cw-actions">
+                {local &&
+                  instance.named &&
+                  !instance.current &&
+                  instance.state === "running" && (
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => open("disable", instance)}
+                    >
+                      停用实例
+                    </Button>
+                  )}
                 {instance.current ? (
                   <Button variant="outline" onClick={onChat}>
                     进入当前会话
@@ -590,6 +635,17 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
           同一系统账号下，命令执行不隔离。请只管理自己信任的 Core。
         </p>
       </div>
+      {creating && data?.defaults && (
+        <CreateCore
+          defaults={data.defaults}
+          resume={resumeWizard}
+          onClose={() => setCreating(false)}
+          onChanged={async (name) => {
+            if (name) setSelected(name);
+            await reload();
+          }}
+        />
+      )}
       <Dialog
         open={modal !== null}
         onOpenChange={(v) => {
@@ -627,15 +683,17 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
                 <DialogDescription>
                   {modal === "configure"
                     ? "仅本机可更改。公网申请不会自动获得执行权限。"
-                    : modal === "mailbox.init"
-                      ? "创建独立的本机邮箱数据库，不会自动启动、配对或开启接单。"
-                      : modal === "mailbox.start"
-                        ? "启动所选邮箱的本机服务，不更改成员或接单权限。"
-                        : request
-                          ? "请核对原操作。只执行此项，不开放接单、不继承凭据。"
-                          : local
-                            ? "先预览目标，再确认执行。"
-                            : "先预览，再提交给本机管理员确认。"}
+                    : modal === "disable"
+                      ? "关闭此 Core 接单，排空本地任务，撤销它的邮箱凭据并停止。保留目录和资源共享授权；重新接入需重新配对。"
+                      : modal === "mailbox.init"
+                        ? "创建独立的本机邮箱数据库，不会自动启动、配对或开启接单。"
+                        : modal === "mailbox.start"
+                          ? "启动所选邮箱的本机服务，不更改成员或接单权限。"
+                          : request
+                            ? "请核对原操作。只执行此项，不开放接单、不继承凭据。"
+                            : local
+                              ? "先预览目标，再确认执行。"
+                              : "先预览，再提交给本机管理员确认。"}
                 </DialogDescription>
               </DialogHeader>
               {modal === "configure" ? (

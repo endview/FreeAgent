@@ -23,10 +23,18 @@ const fs=require('fs'),path=require('path'),assert=require('node:assert/strict')
   await button('启动邮箱').click();await button('预览操作').click();await button('确认执行').click();
   await button('选择要配对的 Core').waitFor();checks.web_mailbox_bootstrap=true;
   await page.reload();await button('协作邮箱').click();await button('选择要配对的 Core').click();
-  await button('创建 Core').click();await page.getByLabel('实例名称',{exact:true}).fill('review');
-  await button('预览操作').click();await page.getByText('确认 创建review',{exact:true}).waitFor();
-  assert.equal((await page.request.get(info.origin+'/api/instances',{headers:{'X-FreeAgent-Key':secret}})).status(),200);
-  await button('确认执行').click();
+  // Keep exercising the legacy create-only action used by public proposals.
+  // The new local wizard has its own browser-multicore-v4 acceptance.
+  const host=async body=>{
+   const response=await page.request.post(info.origin+'/api/instances',{
+    headers:{'X-FreeAgent-Key':secret,Origin:info.origin},data:body});
+   assert.equal(response.status(),200);
+   return response.json();
+  };
+  const create=await host({action:'preview',operation:'create',request_key:'legacy-review-create',target:'review'});
+  assert.equal((await host({action:'submit',id:create.id,hash:create.hash,revision:create.revision})).status,'done');
+  await page.reload();
+  await page.getByRole('button',{name:'review 独立实例'}).click();
   await page.getByRole('button',{name:'review 独立实例'}).waitFor();checks.real_create=true;
   await button('启动').click();await button('预览操作').click();await button('确认执行').click();
   await button('配置模型').waitFor();checks.real_start=true;

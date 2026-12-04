@@ -39,6 +39,9 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		return true
 	}
 	switch {
+	case path == "core-setup" && request.Method == http.MethodPost:
+		server.coreSetupAPI(writer, request)
+		return true
 	case path == "coordination" && request.Method == http.MethodPost:
 		if !server.isInteractiveAttachRequest(request) {
 			server.writeError(writer, http.StatusForbidden, "user_interaction_required", "Local interaction required.")
@@ -56,14 +59,24 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		}
 		return true
 	case path == "mailbox" && request.Method == http.MethodPost:
+		if !server.isInteractiveAttachRequest(request) {
+			server.writeError(writer, 403, "local_only", "需要本机人工凭据")
+			return true
+		}
 		var body harness.MailboxCommand
 		if !server.readBody(writer, request, &body) {
+			return true
+		}
+		if server.mailboxBatchAPI(writer, request, body) {
 			return true
 		}
 		result, err := server.tasks.MailboxCommand(request.Context(), body)
 		if err != nil {
 			server.fail(writer, err)
 			return true
+		}
+		if body.Action == "activate" {
+			server.notify(harness.EventRefresh, "", "")
 		}
 		server.writeJSON(writer, http.StatusOK, result)
 		return true

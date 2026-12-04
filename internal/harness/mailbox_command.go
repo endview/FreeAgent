@@ -14,19 +14,53 @@ import (
 )
 
 type MailboxCommand struct {
-	ExpectedRevision *uint64 `json:"expected_revision,omitempty"`
-	Action           string  `json:"action"`
-	SpaceID          string  `json:"space_id"`
-	Directory        string  `json:"directory"`
-	Sample           string  `json:"sample"`
-	Enabled          bool    `json:"enabled"`
-	ConversationID   string  `json:"conversation_id"`
-	Target           string  `json:"target"`
-	Instructions     string  `json:"instructions"`
-	Materials        string  `json:"materials"`
-	Version          string  `json:"version"`
-	RequestKey       string  `json:"request_key"`
-	Hash             string  `json:"hash"`
+	Items            []MailboxSendItem `json:"items,omitempty"`
+	ExpectedRevision *uint64           `json:"expected_revision,omitempty"`
+	Action           string            `json:"action"`
+	SpaceID          string            `json:"space_id"`
+	Directory        string            `json:"directory"`
+	Sample           string            `json:"sample"`
+	Enabled          bool              `json:"enabled"`
+	ConversationID   string            `json:"conversation_id"`
+	Target           string            `json:"target"`
+	Instructions     string            `json:"instructions"`
+	Materials        string            `json:"materials"`
+	Version          string            `json:"version"`
+	RequestKey       string            `json:"request_key"`
+	Hash             string            `json:"hash"`
+}
+
+type MailboxSendItem struct {
+	RequestKey string `json:"request_key"`
+	Hash       string `json:"hash"`
+}
+
+func (tasks *TaskService) MailboxDraft(ctx context.Context, key string) (MailboxPreview, error) {
+	if err := mailboxRequireLocal(ctx); err != nil {
+		return MailboxPreview{}, err
+	}
+	var p MailboxPreview
+	err := metaRead(ctx, tasks.core.Store.db, "mailbox/draft/"+key, &p)
+	return p, err
+}
+
+func (tasks *TaskService) MailboxCommitted(ctx context.Context, key, digest string) (bool, error) {
+	if err := mailboxRequireLocal(ctx); err != nil {
+		return false, err
+	}
+	var prior MailboxOutgoing
+	err := metaRead(ctx, tasks.core.Store.db, mailboxOutgoingPrefix+key, &prior)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	intent := MailboxPreview{ConversationID: prior.ConversationID, Target: prior.Target, Task: prior.Task}
+	if contentHash(mustJSON(intent)) != digest {
+		return false, ErrRequestKey
+	}
+	return true, nil
 }
 
 // The shared human-only Web/CLI entry. It has no model schema or channel path.
@@ -38,6 +72,12 @@ func (tasks *TaskService) MailboxCommand(ctx context.Context, c MailboxCommand) 
 		return nil, err
 	}
 	switch c.Action {
+	case "receive_ready":
+		return map[string]bool{"ready": true}, tasks.MailboxAvailable(ctx)
+	case "draft":
+		return tasks.MailboxDraft(ctx, c.RequestKey)
+	case "activate":
+		return map[string]bool{"active": true}, tasks.ActivateMailbox(ctx)
 	case "status":
 		settings, err := tasks.MailboxConfiguration(ctx)
 		if err != nil {

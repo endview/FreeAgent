@@ -24,6 +24,10 @@ type Client struct {
 	HTTP       *http.Client
 }
 
+func (client *Client) CoreSetup(ctx context.Context, input, output any) error {
+	return client.request(ctx, "POST", "/api/attach/core-setup", input, output)
+}
+
 func (client *Client) Mailbox(ctx context.Context, input, output any) error {
 	return client.request(ctx, "POST", "/api/attach/mailbox", input, output)
 }

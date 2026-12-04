@@ -4,6 +4,7 @@ import { useRuntime, report, loadSnapshot } from "@/lib/store/runtime";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/Choice";
 import { CoordinationPanel } from "./CoordinationPanel";
+import { DelegateCores } from "./DelegateCores";
 import {
   Dialog,
   DialogContent,
@@ -113,6 +114,7 @@ export function MailboxPanel({
 }) {
   const runtime = useRuntime();
   const [status, setStatus] = useState<Status | null>(null);
+  const [multi, setMulti] = useState(false);
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false);
   const [target, setTarget] = useState(""),
@@ -191,8 +193,8 @@ export function MailboxPanel({
     <section className="mailbox-panel" aria-label="Core 委派">
       <div className="mailbox-heading">
         <strong>Core 委派</strong>
-        <Button variant="outline" onClick={() => setOpen(true)}>
-          交给另一 Core 核对
+        <Button variant="outline" onClick={() => setMulti(true)}>
+          交给 Core 核对
         </Button>
       </div>
       {error && <p role="alert">{error}</p>}
@@ -367,6 +369,13 @@ export function MailboxPanel({
         </label>
         <div className="mailbox-actions">
           <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => void perform("activate")}
+          >
+            激活已保存的配对
+          </Button>
+          <Button
             disabled={busy}
             onClick={() =>
               void perform("configure", "", {
@@ -389,6 +398,26 @@ export function MailboxPanel({
         </div>
       </details>
       <CoordinationPanel chat={chat} members={status?.members || []} />
+      {multi && (
+        <DelegateCores
+          chat={chat}
+          members={(status?.members || []).map((m) => m.core_id)}
+          onClose={() => setMulti(false)}
+          onSingle={() => {
+            setMulti(false);
+            setPreview(null);
+            setOpen(true);
+          }}
+          onSent={async () =>
+            setStatus(
+              await command<Status>({
+                action: "status",
+                conversation_id: chat,
+              }),
+            )
+          }
+        />
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="management-dialog">
           <DialogHeader>

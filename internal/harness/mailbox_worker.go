@@ -417,6 +417,100 @@ func (tasks *TaskService) acceptMailbox(ctx context.Context, envelope mailbox.En
 // StartMailbox belongs to a persistent Owner's lifecycle. Opening Tasks for a
 // one-shot CLI read/configuration must never silently execute received work.
 func (tasks *TaskService) StartMailbox(parent context.Context) (func(), error) {
+	store := tasks.core.Store
+	store.mailboxLifecycleMu.Lock()
+	defer store.mailboxLifecycleMu.Unlock()
+	if store.mailboxParent != nil {
+		return nil, ErrOwnerActive
+	}
+	store.mailboxParent = parent
+	if err := tasks.activateMailboxLocked(); err != nil {
+		store.mailboxParent = nil
+		return nil, err
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			store.mailboxLifecycleMu.Lock()
+			defer store.mailboxLifecycleMu.Unlock()
+			if store.mailboxStop != nil {
+				store.mailboxStop()
+				store.mailboxStop = nil
+			}
+			store.mailboxParent = nil
+		})
+	}, nil
+}
+
+// Only a persistent Owner installs a lifecycle. Pairing can activate it later;
+// unpaired Owners have no timer, network connection or mailbox query.
+func (tasks *TaskService) ActivateMailbox(ctx context.Context) error {
+	if err := mailboxRequireLocal(ctx); err != nil {
+		return err
+	}
+	store := tasks.core.Store
+	store.mailboxLifecycleMu.Lock()
+	defer store.mailboxLifecycleMu.Unlock()
+	if store.mailboxParent == nil || store.mailboxParent.Err() != nil {
+		return errors.New("mailbox: persistent Owner required")
+	}
+	if _, err := tasks.mailboxClient(ctx); err != nil {
+		return err
+	}
+	return tasks.activateMailboxLocked()
+}
+
+// MailboxAvailable is checked on demand by the trusted host UI.
+func (tasks *TaskService) MailboxAvailable(ctx context.Context) error {
+	if err := mailboxRequireLocal(ctx); err != nil {
+		return err
+	}
+	store := tasks.core.Store
+	store.mailboxLifecycleMu.Lock()
+	active := store.mailboxStop != nil
+	store.mailboxLifecycleMu.Unlock()
+	if !active {
+		return ErrPermissionDenied
+	}
+	settings, err := tasks.MailboxConfiguration(ctx)
+	if err != nil {
+		return err
+	}
+	if !settings.Enabled {
+		return ErrPermissionDenied
+	}
+	cfg := tasks.Config()
+	if cfg.DefaultModel == "" || !cfg.ProviderEnabled(cfg.DefaultModelConfig()) {
+		return ErrPermissionDenied
+	}
+	if model := cfg.DefaultModelConfig(); model.Key != "" {
+		if _, err = tasks.Keys().Resolve(model.Key); err != nil {
+			return err
+		}
+	}
+	files, err := tasks.prepareMailboxFiles(ctx, settings)
+	if err != nil {
+		return err
+	}
+	files.files.Close()
+	_, err = tasks.mailboxClient(ctx)
+	return err
+}
+func (tasks *TaskService) activateMailboxLocked() error {
+	store := tasks.core.Store
+	if store.mailboxStop != nil {
+		return nil
+	}
+	if !tasks.MailboxPaired() {
+		return nil
+	}
+	stop, err := tasks.startMailboxWorker(store.mailboxParent)
+	if err == nil {
+		store.mailboxStop = stop
+	}
+	return err
+}
+func (tasks *TaskService) startMailboxWorker(parent context.Context) (func(), error) {
 	if _, err := os.Stat(filepath.Join(tasks.DataDir(), "mailbox.json")); errors.Is(err, os.ErrNotExist) {
 		return func() {}, nil
 	} else if err != nil {
