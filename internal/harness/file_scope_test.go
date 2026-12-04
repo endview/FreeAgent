@@ -221,31 +221,112 @@ func TestComputerRootMayContainDataDirectoryParent(t *testing.T) {
 }
 
 func TestExternalFileReadPermissionMatrix(t *testing.T) {
-	service, tools, _ := testHarness(t, EchoModel{})
+	service, tools, workspace := testHarness(t, EchoModel{})
 	external := t.TempDir()
-	file := filepath.Join(external, "read.txt")
-	if err := os.WriteFile(file, []byte("read"), 0o600); err != nil {
+	for _, root := range []string{workspace, external} {
+		if err := os.WriteFile(filepath.Join(root, "read.txt"), []byte("fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, scope := range []struct {
+		name string
+		file string
+		dir  string
+		rule FileAccessPolicy
+	}{
+		{"workspace", "read.txt", ".", FileAccessPolicy{Scope: FileScopeWorkspace}},
+		{"legacy_external", filepath.Join(external, "read.txt"), external, FileAccessPolicy{ComputerFiles: true, ComputerRoots: []string{external}}},
+	} {
+		for _, call := range []ToolCall{
+			makeCall("read", "file_read", map[string]string{"path": scope.file}),
+			makeCall("search", "file_search", map[string]string{"path": scope.dir, "query": "fixture"}),
+		} {
+			t.Run(scope.name+"/"+call.Name, func(t *testing.T) {
+				prepared, err := tools.PrepareWithPolicy(t.Context(), call, scope.rule)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if prepared.release != nil {
+					defer prepared.release()
+				}
+				if prepared.Effect != EffectRead {
+					t.Fatalf("%s effect=%v", call.Name, prepared.Effect)
+				}
+				for _, mode := range []PermissionMode{PermissionAsk, PermissionWorkspace, PermissionFull} {
+					service.permission = &PermissionSelection{Mode: mode, Source: "turn", ComputerFiles: scope.rule.ComputerFiles, ComputerRoots: scope.rule.ComputerRoots}
+					want := scope.name == "legacy_external" && mode == PermissionAsk
+					if got := service.needsApproval(prepared); got != want {
+						t.Errorf("mode=%s needsApproval=%t want=%t", mode, got, want)
+					}
+				}
+			})
+		}
+	}
+}
+
+// Cancel the actual built-in read after dispatch, without cancelling the model Run.
+type cancelledReportReads struct{ *FileTools }
+
+func (f cancelledReportReads) Prepare(ctx context.Context, call ToolCall) (PreparedTool, error) {
+	p, err := f.FileTools.Prepare(ctx, call)
+	if err != nil || (call.Name != "file_read" && call.Name != "file_search") {
+		return p, err
+	}
+	execute := p.Execute
+	p.Execute = func(ctx context.Context) (ToolResult, error) {
+		readCtx, cancel := context.WithCancel(ctx)
+		cancel()
+		return execute(readCtx)
+	}
+	return p, nil
+}
+
+func TestBuiltinReportReadFailuresDoNotCreateUnresolvedEffects(t *testing.T) {
+	calls := 0
+	core, files, workspace := testHarness(t, modelFunc(func(_ context.Context, request ModelRequest, _ func(string)) (ModelResponse, error) {
+		calls++
+		if calls == 1 {
+			return ModelResponse{ToolCalls: []ToolCall{
+				makeCall("read", "file_read", map[string]string{"path": "report.txt"}),
+				makeCall("search", "file_search", map[string]string{"path": ".", "query": "evidence"}),
+			}}, nil
+		}
+		if calls != 2 || request.Purpose != "" {
+			t.Fatalf("unexpected model call %d (%s)", calls, request.Purpose)
+		}
+		return ModelResponse{Content: "Evidence unavailable."}, nil
+	}))
+	if err := os.WriteFile(filepath.Join(workspace, "report.txt"), []byte("evidence"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	prepared, err := tools.PrepareWithPolicy(t.Context(), makeCall("read", "file_read", map[string]string{"path": file}), FileAccessPolicy{ComputerFiles: true, ComputerRoots: []string{external}})
+	core.Tools = cancelledReportReads{files}
+	chat := conversation(t, core)
+	result, err := core.Run(t.Context(), chat, "cancelled-reads", "Read the fixture report.")
+	if err != nil || result.Run.Status != "completed" || calls != 2 {
+		t.Fatalf("run status=%s calls=%d err=%v", result.Run.Status, calls, err)
+	}
+	attempts, err := core.Store.ListAttempts(t.Context(), result.Run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer prepared.release()
-	for _, test := range []struct {
-		name string
-		mode PermissionMode
-		want bool
-	}{
-		{name: "ask", mode: PermissionAsk, want: true},
-		{name: "workspace", mode: PermissionWorkspace, want: false},
-		{name: "full", mode: PermissionFull, want: false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			service.permission = &PermissionSelection{Mode: test.mode, Source: "turn", ComputerFiles: true, ComputerRoots: []string{external}}
-			if got := service.needsApproval(prepared); got != test.want {
-				t.Fatalf("mode=%s needsApproval=%t want=%t", test.mode, got, test.want)
-			}
-		})
+	seen := map[string]bool{}
+	for _, attempt := range attempts {
+		if attempt.Kind != "tool" {
+			continue
+		}
+		var tr ToolResult
+		if err := json.Unmarshal([]byte(attempt.ResponseJSON), &tr); err != nil {
+			t.Fatal(err)
+		}
+		if attempt.Status != "finished" || !tr.IsError || tr.Outcome == nil || !tr.Outcome.Dispatched || !tr.Outcome.CompletionKnown {
+			t.Fatalf("call %s: status=%s outcome=%+v", attempt.CallID, attempt.Status, tr.Outcome)
+		}
+		seen[attempt.CallID] = true
+	}
+	if len(seen) != 2 || !seen["read"] || !seen["search"] {
+		t.Fatalf("missing read outcomes: %v", seen)
+	}
+	if pending, err := NewTaskService(core).Unresolved(t.Context(), chat, 0); err != nil || len(pending) != 0 {
+		t.Fatalf("unexpected unresolved records: %d, err=%v", len(pending), err)
 	}
 }
