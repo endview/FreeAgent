@@ -2,7 +2,7 @@
 
 2026-12-04：基于 `5a32617` 重新冻结[同机邮箱 v1](FREEAGENT_COORD_V1.md)。这是 M1 实施基线，不复活 `f8fb108` 的启动许可方案。产品源码核对基线为 `v9.0.0-dev.9`（`aa0a4a9`）。M0 保持原计划，M1 运行时未实施。
 
-**交付顺序：** M0 让同一安装下的多个 Core 独立运行；M1 让人在本机从 A 点名 B 核对一份测试报告；M1b 再接跨机。共享资料、自动调度、讨论室及受控写入各有边界，不需要在第一封委派里实现。
+**交付顺序：** M0 同机多 Core；M1a 先交付可独立验收的单笔只读委派；M1c 在 M1a 上补齐并发接单，再开放完整同机 v1。M1b 是另行验收的跨机部署，不是两段同机开发的先决条件。
 
 ## 1. 架构与源码核对
 
@@ -56,16 +56,25 @@ M0 在独立分支开发；在 [v9.0 正式版](FREEAGENT_V9_0_CHANNEL_CHATBOT_P
 | 邮箱 | 按信封收发，只保存成员认证、待取正文、消息号、顺序、去重指纹及有期限的送达回执。 | 不创建共享任务、维护进度或裁决取消，不读 A/B 私库。 |
 | B 私有库 | `(发起 core_id, request_key)` 唯一；永久保存小型绑定（输入指纹、终态、逻辑结果标识和哈希），输入、引文、结果正文和 outbox 分开存。会话/Run 只作可空导航，不对它们设强外键。 | 回收站、会话/空间删除、30 天邮箱回执清理均不得删绑定；查不到绑定原文不等于可以重做。 |
 
-1. **收件和模型工作分开。** 只要已配对、凭据仍有效且适配器在线，B 就继续 `fetch`、落库和 `ack`，不论是否开启接单。收件事务先查永久绑定：重寄只返回原事实；首次收到且开启接单才检查容量（全 Core 最多 16 项等待，另有 1 项执行）。有空位先持久保存绑定及输入、入本地队列，提交后 ACK；满额写“未执行：B 排队已满”及待发结果，提交后 ACK，不建 Run。开关默认关闭，拒绝规则见下表。受限 Run 仍须显式绑定专用空间，实际工具与模型可见工具都限[内置 `file_read`、`file_search`](../internal/harness/filetools.go)及授权的单一目录。
+1. **收件和模型工作分开。** 只要已配对、凭据仍有效且适配器在线，B 就继续 `fetch`、落库和 `ack`，不论是否开启接单。收件事务先查永久绑定：重寄只返回原事实；首次收到且开启接单才检查容量（[冻结规格 §3](FREEAGENT_COORD_V1.md#L37)：**每个接单 Core 总计 16 个等待名额＋1 个执行位**，所有投递来源和工作空间共用，不按（空间，目标）拆池）。有空位先持久保存绑定及输入、入本地队列，提交后 ACK；满额写“未执行：B 排队已满”及待发结果，提交后 ACK，不建 Run。开关默认关闭，拒绝规则见下表。受限 Run 仍须显式绑定专用空间，实际工具与模型可见工具都限[内置 `file_read`、`file_search`](../internal/harness/filetools.go)及授权的单一目录。
 2. **取消与启动只由 B 排序。** A 可先记取消意图，有 B 收件证据后再寄；邮箱总计 64 个位置，至少为取消保留最后 1 个普通任务不能占的位置。B 的取消事务与启动事务锁同一条绑定：前者先提交，任务不执行；后者先提交，则走原 Run 的停止路径。启动事务用原键创建/绑定 Run，同时写执行状态及必发的 `status: started`，然后才派模型。没有翻页屏障，不新增持久执行位，也不保证网络断开时取消能即时送到。
 3. **为受限 Run 指定 `mailbox` 投递目标。** 按 §4.1–4.2 将可证明的执行终局和一封逻辑最终信一起提交。只有内容不完整时也要寄出可核对的事实；不能让引文或排版错误卡住执行位。终态与待发信已持久保存、执行器退出后即可处理下一项，不等网络或 A 汇总。
 4. **A 收件不分配工作。** 收件只归档，不建 Run、不调模型、不排渠道 outbox。卡片、进度、回执不是助手消息；结果按[记录类型](../internal/harness/context_projection_test.go)登记为不可信参考资料。点“让 A 汇总”走无工具的分析；在下一条本地消息明确选用则相当于手贴文本，走普通 Run 的工具权限与审批，两者都服从 8 KiB 及剩余窗口。手动移入渠道空间沿用移动预览提示，并不禁止管理员移动。
 
-**B 的受限 Run 不等待人。** 仅对带宿主签发的受限绑定及 `mailbox` 目标的 Run 生效，不按提示文本或会话名称识别。B 的管理员启用接单时，为指定专用空间和一个目录授权 `file_read`、`file_search`；文件工具准备及分发前仍核对实际空间权限、规范路径/句柄、只读效应、撤权及所有原有拒绝规则。不得改空间模式、抬到 Full、改写外部路径来绕过审批，或盲设内部 `preauthorized` 标志。
+**启用接单的预检（M1a）。** 只能由管理员为 B 的专用本地空间登记**会话工作区内**的一个规范目录（根或子目录）。M1 不接受旧外部根；选错时提示改选工作区内的报告目录，不推荐升为 Workspace/Full。两道关：登记/变更时预检，启用提交时按当前策略再验；任一不通过则不提交新配置或开启接单，不覆盖仍有效的旧登记。启用后映射、目录身份或策略变化，旧检查不能继续授权，须重新核验。
+
+预检和运行用同一条宿主链：解析工作区内根与实际句柄，禁止软链接、重解析点、私有路径及被阻止的子树；核对空间模式、根范围和工具白名单，再分别按真实调用形态判定 `file_read`、`file_search` 的 Effect、有效策略和 [needsApproval](../internal/harness/permissions.go#L340)。例如以管理员选中的普通 UTF-8 报告作读取样本，以其目录作搜索样本；没有可验证的样本时提示添加/选择样本。只准备调用，不执行搜索、不将文件内容发给模型。两个工具都须为内置只读且免批；失败要点名工具、路径类别、拒绝/需审批原因及可行的改法。不设置 `preauthorized`，不擅改空间权限；每次实际分发仍核对真实目标、撤权和审批要求。
+
+| 已核实的准备结果（两种工具相同） | Ask | Workspace | M1 登记决定 |
+| --- | --- | --- | --- |
+| 工作区内相对路径，实际目标在已登记根内，路径/空间/工具均获准 | 免批 | 免批 | 两项预检均通过才可启用；不是给整个目录永久免检 |
+| 旧式外部授权根的绝对路径 | 需审批 | 此准备方式下免批 | M1 均不登记外部目录；不得改写成相对路径绕过策略 |
+| 工具关闭、权限 None、路径被阻止，或其他有效规则要求逐次批准 | 拒绝或需审批 | 拒绝或需审批 | 不启用，不能等到第一笔任务才反馈 |
 
 - 有效规则允许免批的内置读取才执行。如规则要求人工审批，**在暂停、发确认事件或登记审批之前**返回与原 `tool_call_id` 配对的“未执行：该读取需要审批”，将这项证据标为缺失；权限拒绝、越界或撤权同样不弹卡。可在既有预算内处理其他获准材料；没有可用证据也要结束并说明缺什么。查询不到权限时不得执行。
-- 已派发的可信读取发生错误或超时，只记读取失败/证据缺失，不进入副作用 UNKNOWN 或通用核验。现有[读取错误分类](../internal/harness/service.go#L1459)不能覆盖全部故障：[模型响应未知](../internal/harness/service.go#L1157)、[输出记账失败](../internal/harness/service.go#L1470)和重启批量恢复另有写点。应以持久绑定及宿主效应契约分流，在写 Run 状态之前处理；不可先发布 `unknown`/`waiting_confirmation` 再让界面隐藏它。模型请求可能已计费、回包未保存、只读调用未回包等事实留在原 Attempt，不伪造成功、未执行或精确用量，也不生成待人核实的副作用项。
+- 已派发的可信读取发生错误或超时，只记读取失败/证据缺失，不进入副作用 UNKNOWN 或通用核验。现有[读取错误分类](../internal/harness/service.go#L1459)不能覆盖全部故障：[模型响应未知](../internal/harness/service.go#L1157)、[输出记账失败](../internal/harness/service.go#L1470)和重启批量恢复另有写点。应以持久绑定及宿主效应契约分流，在写 Run 状态之前处理；不可先发布 `unknown`/`waiting_confirmation` 再让界面隐藏它。原 Attempt 的确切终态、原因和证据按 §4.2.1；模型请求可能已计费，不伪造未执行或用量。
 - 达到硬预算（含步数、时间、上下文、输出）即终结为“已达上限”；已启动的 Run 随执行器/Owner 中断而未封存时按 §4.2 结为“已中断”。两者都只附**已持久保存、可授权回传的部分证据**和缺失说明；不再派模型补摘要、重读文件或续跑。终态与唯一 `result` 原子写入，执行器已退出后即可接下一项，不等 A 的 ACK。
+- **预防性压缩允许，硬上限以后禁止。** 到软阈值而尚有预算时可按 B 的现有配置压缩，压缩调用计入同一预算；预防性压缩失败但请求仍放得下时继续。硬预算已耗尽或必需请求已越过硬限制后，不再发起压缩、模型重试、读取或后继 Run，直接用已保存的部分证据结项。普通会话的硬预算恢复规则不改。
 
 **关闭接单，不关闭收件。** 开关变更、收件及本地启动按同一锁顺序检查开关和绑定，以 B 本地事务提交先后为准，不能靠 A 发信的时间判断。
 
@@ -89,6 +98,17 @@ M0 在独立分支开发；在 [v9.0 正式版](FREEAGENT_V9_0_CHANNEL_CHATBOT_P
 
 以 A 已归档的最终信优先：旧 `status` 或迟到的传输回执不能让卡片退回“重新寄出”。终局未到但仅网络超时不能提供“重新委派”冒充一次无害补寄；材料已清理则要求重新选择，不能静默改用最新版。状态变化不抢焦点，原因与下一步均用文字表达。下图只展示正常收件态。
 
+**工作台状态映射（Web 与 CLI 同义）。** 主状态用于筛选和无障碍名称，严重程度单独决定色调；不要无条件把 failed 路由到红色 destructive 样式，旁列“原因、投递事实、可执行动作”。以下“进行中”对应现有 running/生成中类；[活动投影](../internal/chatui/frontend/lib/presentation/activity.mjs#L28)和[轮次投影](../internal/chatui/frontend/lib/presentation/state.mjs#L1)现有用词并非完全一致，M1 卡片按本表呈现，不改其他页面或数据库枚举。图标须配文字，不靠颜色区分。
+
+| 统一主状态 | M1 原因／附注及样式 | 展示规则 |
+| --- | --- | --- |
+| 进行中 | 待取件、已收件、排队、已开始；中性或进行中色 | “对方未确认取件”“结果未收妥”只作投递说明，保留最后可信状态，不等同执行失败或结果未知 |
+| 等待确认 | **受限 Run 不产生** | A 新单的人工外发预览是确认操作，不给原 Run 标等待 |
+| 结果未知 | **受限 Run 不产生** | 邮箱未 ACK、无结果信、读取中断均不映射 UNKNOWN；普通有副作用的执行仍走原规则 |
+| 失败 | 中断：中性中断图标；达限：琥珀色限额图标；未执行（关闭/满队列/权限不足）：中性提示；确定执行错误：错误图标及错误色 | 都保留“失败”主类并显示具体原因，如“失败 · 已达上限（可查看部分证据）”；不把中断/达限画成普通红色报错 |
+| 已停止 | 用户或发起方明确停止；启动前取消附“未执行” | 用停止图标；不把异常断电误报为用户停止 |
+| 已完成 | 已执行完成；结果截断、部分证据缺失作为附注 | 内容生成失败不改写已知执行事实；投递警告独立展示 |
+
 ![M1 三处草图：A 发出预览、A 收件、B 的本地执行与待发记录](diagrams/multi-core-m1-wireframes.svg)
 
 ## 4. 邮箱如何落地
@@ -97,7 +117,7 @@ M0 在独立分支开发；在 [v9.0 正式版](FREEAGENT_V9_0_CHANNEL_CHATBOT_P
 
 **管理路径。** 本机 CLI 初始化、核对私有根中的邮箱实例，用只管理成员登记/撤销的本地数据库凭据**直接连邮箱 PG**。先向成员 Key 文件安全写令牌，再在邮箱库登记哈希；中断后可重复完成。不开 HTTP 管理 API，不共享 Core 数据库或 Owner 凭据。首次 `fetch` 比对 `coord_id` 只是防配错：请求已含令牌，恶意进程可报相同 ID。M1 限同机信任域，M1b 才做正式 TLS。
 
-**事务性 outbox 的实现改动。** 在受限 Run 的已冻结配置/绑定中声明 `DeliveryTarget=mailbox`。Store 复用同一收尾事务内的目标入队写法（示意 `enqueueDeliveryTx`）；受限入口额外负责免批判定、终态映射与退出检查，普通模型/工具通路不增加协作回调。完成、失败、停止、限额、中断均提交一个逻辑结果；尚未创建 Run 的拒绝/取消仍在收件事务写同格式待发信。正在合法执行中的同一 Run 可以有临时进度，但没有可留给人继续的状态。
+**事务性 outbox 的实现改动。** 在受限 Run 的已冻结配置/绑定中声明 `DeliveryTarget=mailbox`。Store 复用同一收尾事务内的目标入队写法（示意 `enqueueDeliveryTx`）；受限入口额外负责免批判定、终态映射；M1c 只在本机检查退出异常，普通模型/工具通路不增加协作回调。完成、失败、停止、限额、中断均提交一个逻辑结果；尚未创建 Run 的拒绝/取消仍在收件事务写同格式待发信。正在合法执行中的同一 Run 可以有临时进度，但没有可留给人继续的状态。
 
 网络 I/O 全在本地事务提交之后。邮箱 worker 只对不确定的传输和临时故障持续退避重试；明确过期不空转。下面的生成和收尾规则只适用于已绑定的 `mailbox` 目标，普通 Run 不查邮箱，不改变 TG 的调用顺序或 UNKNOWN 保护。
 
@@ -115,73 +135,94 @@ M0 在独立分支开发；在 [v9.0 正式版](FREEAGENT_V9_0_CHANNEL_CHATBOT_P
 
 ### 4.2 受限 Run 的终态与恢复
 
-在基线 `4205359` 盘点 `internal/harness` 的生产 Go/SQL：直接以 `UPDATE ... SET status=...` 改 `fa.runs.status` 的 **26 处 SQL、22 个函数**。其中 12 处字面写 `completed/failed/abandoned`（3/5/4），4 处写参数状态，另外 10 处写 `running/limited/unknown/stopped`。不计测试、建 Run 的 `INSERT` 或只写原因/输出；例如 `settleLimited` 虽不改 status，却单独查其语义。这个数字不是 26 个邮箱插入点。
+**源码清单（基线 `7addc40`）。** 只计生产 Go/SQL 内直接 `UPDATE fa.runs … SET status=…` 的语句：**26 条语句，22 个函数**。按写入点用途分成四组，以下清单覆盖全部语句，每个行号只计一次；不是要挂 26 个回调。
+
+| 类别 | 条数 | 写点及处理 |
+| --- | ---: | --- |
+| 普通执行可能结项 | 4 | 通用状态 [store.go:637](../internal/harness/store.go#L637)；放弃 [store.go:986](../internal/harness/store.go#L986)；模型失败 [store.go:1010](../internal/harness/store.go#L1010)；完成 [store.go:1175](../internal/harness/store.go#L1175)。结合实际是否终局在原事务投递，见下表。 |
+| 专用执行/协调可能结项 | 12 | 输出、workflow、控制提案：[store.go:679](../internal/harness/store.go#L679)、[store.go:804](../internal/harness/store.go#L804)、[store.go:1519](../internal/harness/store.go#L1519)；渠道撤权 [channel_revoked_waits.go:130](../internal/harness/channel_revoked_waits.go#L130)；本地协作 [collaboration.go:962](../internal/harness/collaboration.go#L962)、[collaboration_budget.go:303](../internal/harness/collaboration_budget.go#L303)、[collaboration_revision.go:235](../internal/harness/collaboration_revision.go#L235)；扩展核验 [extension_state.go:425](../internal/harness/extension_state.go#L425)、定时扩展恢复 [store.go:1569](../internal/harness/store.go#L1569)；旧拒绝/交接协调 [unknown_reconcile.go:144](../internal/harness/unknown_reconcile.go#L144)、[unknown_reconcile.go:207](../internal/harness/unknown_reconcile.go#L207)、[unknown_reconcile.go:211](../internal/harness/unknown_reconcile.go#L211)。都不是两项受限文件工具的普通完成入口。 |
+| 转回运行 | 4 | 输入引导 [input_queue.go:687](../internal/harness/input_queue.go#L687)、模型重试 [model_recovery.go:184](../internal/harness/model_recovery.go#L184)、工具核验 [tool_verification.go:194](../internal/harness/tool_verification.go#L194)、未决交接 [unresolved.go:231](../internal/harness/unresolved.go#L231)。普通会话仍可用，已封存的委派不得通过这些入口复活。 |
+| 暂停、限额或不确定 | 6 | workflow 未知 [store.go:837](../internal/harness/store.go#L837)；工具/模型限额 [store.go:917](../internal/harness/store.go#L917)、[store.go:1189](../internal/harness/store.go#L1189)；通用 UNKNOWN [store.go:1464](../internal/harness/store.go#L1464)；恢复时 Run 置 unknown、stopped [store.go:1567](../internal/harness/store.go#L1567)、[store.go:1568](../internal/harness/store.go#L1568)。受限路径在提交这些等待状态前分流，限额或中断直接终结。 |
+
+因此 **4＋12＋4＋6＝26**。按 SQL 右值另一种复核：12 条字面终态、4 条参数化状态、10 条其他字面状态。不要混用两种分组。[store.go:1566](../internal/harness/store.go#L1566) 的 `dispatched → unknown` 更新的是 **fa.attempts**，不是 Run 写点，另在 §4.2.1 处理。建 Run 的 INSERT 和只改原因的 `settleLimited` 均未计数。
 
 **不占活跃位的表示。** 不加通用 Run 枚举：受限 Run 的“已中断”和“已达上限”均可落为现有终态 `failed`，分别用本地 `stop_reason=mailbox_interrupted`、`mailbox_limit_reached` 区分；视图和 `result` 显示实际原因，不笼统写“执行失败”。明确用户停止沿用终局 `abandoned`。不能只改卡片：数据行须退出[单活跃约束](../internal/harness/postgres_schema.sql#L48)；显式 Continue、文本“继续”、限额后继、引导/审批回调等入口均不得恢复带此受限绑定的 Run 或为原委派建后继。上述原因放在现有 `result` 中，不改邮箱动作、信件类型或错误码。
 
 | B 的结项方式 | 现状写入点与实施要求 |
 | --- | --- |
 | 正常完成 | [saveGuardedModel：completed](../internal/harness/store.go#L1175) 同事务可能改为 [limited](../internal/harness/store.go#L1189)。工具组、引导和预算检查后才选一次最终信；预算已触顶则按下一行“已达上限”，不报成功。 |
-| 已达上限 | 步数、时间、上下文和输出的硬限制，包括 [process 退出](../internal/harness/service.go#L680)、[工具结果记账](../internal/harness/store.go#L917)及模型结果记账的限额。识别到本次请求确实达限即在 B 收尾事务终结并附已有证据/缺失；不借压缩、重读、[普通 settleLimited](../internal/harness/limit_continuation.go#L124) 或后继 Run 消化已达的上限，不新增模型调用。仅预防性上下文整理尚未达硬限制的，不误报达限。 |
+| 已达上限 | 步数、时间、上下文和输出的硬限制，包括 [process 退出](../internal/harness/service.go#L680)、[工具结果记账](../internal/harness/store.go#L917)及模型结果记账的限额。识别到本次请求确实达限即在 B 收尾事务终结并附已有证据/缺失；不借压缩、重读、[普通 settleLimited](../internal/harness/limit_continuation.go#L124) 或后继 Run 消化已达的上限，不新增模型调用。达到软阈值允许预防性压缩；硬上限后新增摘要/压缩调用数必须为零。 |
 | 明确失败 | [failModel](../internal/harness/store.go#L1010) 写 failed 后普通模型可 [reserveModelRetry](../internal/harness/model_recovery.go#L184)；检查[重试决策](../internal/harness/service.go#L1085)、[确定失败写点](../internal/harness/service.go#L1128)和[FinishRun](../internal/harness/store.go#L637)。同一活执行器在预算内正常处理已知的临时错误时只记 Attempt，不提前提交一个可删除的 Run 终态；不为已丢失的回答重放请求。执行器已退出则必须结项。受限调用超时或响应遗失而不能再正常完成时，报告执行失败或中断、保留回包/用量未知事实；禁止以 UNKNOWN 等人或原样重跑丢失的模型请求。 |
 | 本机明确停止 | [CancelConversation](../internal/harness/taskservice.go#L784)只发取消信号；[process 收尾](../internal/harness/service.go#L680)、[明确放弃](../internal/harness/store.go#L986)才可能写终局。绑定已有明确停止意图且执行器已退出，封存“已停止”；无此意图的进程丢失是“已中断”。不忽略持久化错误，任何受限终态都不可“继续”。 |
-| 进程中断／Owner 重启 | [Store 打开时恢复](../internal/harness/postgres_store.go#L278)；普通恢复会[先将 dispatched Attempt 标未知](../internal/harness/store.go#L1566)，再[批量写 unknown 或 stopped](../internal/harness/store.go#L1567)，还有[专用工具交接恢复](../internal/harness/store.go#L1582)的[两处](../internal/harness/unknown_reconcile.go#L207)[失败写点](../internal/harness/unknown_reconcile.go#L211)。对**已启动的 mailbox 绑定**在普通等待/重放路径前分流；即使再重启，也不得把已封存的 Run 改回 unknown。新 Owner 取得写权、排除旧执行器后，已封存者只核对原结果；已有真实终态依 §4.3 补漏；其余**没有确定终态的受限 Run 一律封存“已中断”**并列出已保存证据。包括模型已派发未回包、读取中断及遗留的可继续状态。零模型/工具重派，先结项再开放下一执行位。未启动的排队绑定没有 Run，不误报被中断。 |
+| 进程中断／Owner 重启 | [Store 打开时恢复](../internal/harness/postgres_store.go#L278)；普通恢复会[先将 dispatched Attempt 标未知](../internal/harness/store.go#L1566)，再[批量写 unknown 或 stopped](../internal/harness/store.go#L1567)，还有[专用工具交接恢复](../internal/harness/store.go#L1582)的[两处](../internal/harness/unknown_reconcile.go#L207)[失败写点](../internal/harness/unknown_reconcile.go#L211)。对**已启动的 mailbox 绑定**在普通 Attempt 和 Run 批量更新前按 §4.2.1 分流；即使再重启，也不得把已封存的 Run 改回 unknown。新 Owner 取得写权、排除旧执行器后，已封存者只核对原结果；已有真实终态但缺结果按 §4.3 告警，不事后造信；其余**没有确定终态的受限 Run 一律封存“已中断”**并列出已保存证据。包括模型已派发未回包、读取中断及遗留的可继续状态。零模型/工具重派，先结项再开放下一执行位。未启动的排队绑定没有 Run，不误报被中断。 |
 | 派发前判定未执行 | **无须有 Run 行，也无现成 Run SQL 可挂接。** 在 B 的收件、排队取消或关闭开关事务中，通过同一个绑定收尾入口写“未执行＋原因”和 outbox，再 ACK 需要确认的来信。恢复和重复请求均返回原事实。 |
 
-这 16 处中，受限普通路径重点复核 **4 个写点**：`saveGuardedModel`、`failModel`、`FinishRun`、`abandonRun`。其余 **12 个是专用路径**：上表已列出的三处恢复写点（[定时扩展失败](../internal/harness/store.go#L1569) 1 处、已交接写工具 2 处），以及[命令/定时输出](../internal/harness/store.go#L679)、[扩展 workflow](../internal/harness/store.go#L804)、[控制提案](../internal/harness/store.go#L1519)、[渠道撤权](../internal/harness/channel_revoked_waits.go#L130)、[本地协作汇总](../internal/harness/collaboration.go#L962)、[子任务预算](../internal/harness/collaboration_budget.go#L303)、[计划编辑](../internal/harness/collaboration_revision.go#L235)、[扩展状态核验](../internal/harness/extension_state.go#L425)、[旧 control 读取拒绝协调](../internal/harness/unknown_reconcile.go#L144)。不改这些专用入口的语义；B 的无 Run 拒绝事务和启动后逐绑定对账是**新增**入口，未计入现有 SQL 数。将来若受限工具范围改变，须重新核对此排除清单。
+### 4.2.1 Attempt 的数据库终态与读取事实
 
-### 4.3 退出与启动共用一次幂等对账
+[Attempt CHECK](../internal/harness/postgres_schema.sql#L63) 只允许 `pending/dispatched/finished/unknown`；`abandoned` 是 Run 值，不是 Attempt 值。**不做 schema 迁移**：复用 `finished` 表示“本地记录已封存”，另在响应内表达成功、已知错误或结果丢失。切勿把 `finished` 单独映射为成功；无论故障诊断还是 UI 均读响应里的事实。
 
-正常路径仍是“Run 终态＋逻辑最终信”同事务。另在 B **每次受限执行器实际退出后、放开本项清理保护/选下一单前**，按该绑定做一次索引查询；重启取得 Owner 锁后复用同一函数核对受限绑定，包括有终态但未封存的项。不是在每个模型步、普通 Run 或未启用协作的实例轮询。
-
-| 锁定绑定后看到什么 | 同一个对账入口怎么做 |
+| B 能持久证明什么 | 受限 Attempt 的写法（实施要求） |
 | --- | --- |
-| 已有该逻辑结果的初始 outbox 意图，或有其已递交/收讫/正常清理的持久凭据 | 不生成新结果。待发就沿用原 `result_id` 和原字节；已 ACK、到期或依策略清了正文，不因 outbox 表中已无活跃信件而补写。 |
-| Run 有持久终态，但找不到初始投递意图，也没有确认/清理凭据 | 同一锁内补写：已有固化原信则恢复原字节、原哈希；**确实从未生成结果**才用原委派唯一键生成一封“结果无法生成”，保留真实执行终态。同时记一次 `mailbox_missing_final_result` 告警（标识、终态、来源，不含正文）。若仅剩原哈希而内容损坏，报告“原文不可用”并保留哈希，不能用不同正文冒充旧结果。 |
-| 已启动、执行器确已退出、尚无终态 | 按 §4.2 封存实际已知的停止/达限原因，其余收尾为“已中断”，附部分证据，不运行模型或工具。仍在正常执行或尚未建 Run 的排队项不处理。 |
+| 未派发即拒绝/被中断 | `pending → finished`；工具响应 `IsError=true, Outcome.Status=not_run, Dispatched=false, CompletionKnown=true`，留原 call ID。 |
+| 两项文件读取收到了确定错误（含已确认的取消/超时） | `dispatched → finished`，`IsError=true, Outcome.Status=failed, Dispatched=true, CompletionKnown=true`，保留真实原因。这是现有[工具回执](../internal/harness/tool_outcome.go#L11)和[已结束记录](../internal/harness/store.go#L897)可表达的事实。 |
+| 有派发标记但进程中断，读取没有持久结果 | `dispatched → finished`，`IsError=true, Outcome.Status=failed, Dispatched=true, CompletionKnown=false`；在现有 ToolResult.Content 内记固定机器可识别原因 `mailbox_read_result_lost`。failed 指取证未成功，派发标记不证明读取完成；不编造耗时、引文或“未执行”。若已有有效回执先复用，迟到证据不能改变已封存的最终信。 |
+| 模型已经派发但回包丢失 | 同样封存为 `finished`，以 [ModelResponse.Failure](../internal/harness/model.go#L86) 记录 `Code=mailbox_model_result_lost, Certain=false, Retryable=false`，标明未取得响应/用量；不填成功正文或把未知用量当零。 |
 
-两入口用同一绑定锁和首次结果唯一约束；并发回调、迟到回执、发送重试不产生第二个结果。这是漏写告警和兜底，不是把正常的原子写改成事后拼信。数据库不可读、提交不明或 Owner 无写权时不伪造成功/ACK，旧 Owner 不得释放执行位；恢复可写后只按原键重做本地对账。
+旧 Owner 已失权后由新 Owner 锁原执行记录；对绑定到 mailbox 的未完成 Attempt 先作上述条件更新，并从通用 Attempt/Run UNKNOWN 恢复 SQL **排除这些绑定**。在同一事务结清 Run、永久绑定和首封结果。保留已有 request/response 证据；核对不了事务是否提交则按原键查证，不能把存储错误当读取失败。普通 Attempt、TG 或 M5 写操作不应用此特例。
+
+### 4.3 M1c 的退出检查：只告警，不补信
+
+必须区分两种情况。**尚无终态的旧 Run**：M1a 的启动恢复仍须走 §4.2 的正常收尾，第一次原子写入“已中断”及其结果信。**已有持久终态却从未写入结果 outbox**：这是实现违反原子性，不是再次结项的理由。M1c 仅在受限执行器退出时按绑定查有无初始意图、已封存或送达/正常清理凭据。若确实漏写，去重记录 `mailbox_missing_final_result`（标识、终态和路径，无正文），在 B 本机诊断可见；不生成模板信、不修改原绑定/哈希、不重发模型或读取，不建启动补信扫描。普通 Run 不做此查询。已有待发信继续原有投递；正常已 ACK/过期/清正文不误报警。无 Owner 写权或存储不可用不得伪造完成。
+
+**接受的代价：** 对这种实现缺陷，A 可能一直缺最终信；同号“重新寄出”只取已有事实，不能补出不存在的正文。已确定终态不占 B 执行位；管理员可据诊断故障处理或手动从新委派预览另立新单。新单可能重复读取、额外消耗 token；不允许运行时自动换号或重做。保留永久绑定、硬中断终结、正常收尾事务和六类测试。M5 开放写入前另审，不把这项只读取舍延伸到有副作用的工具。
 
 ## 5. M1 的八个放行场景
 
-用同一发行包、两个真实 Owner、一个邮箱、独立私库及固定模型夹具执行。八个场景不增加协议动作；表后另列当前基线已实跑的回归和 M1 开发时必须新增的断言。
+### 两段独立验收
 
-| 场景 | 可判定的结果 |
-| --- | --- |
-| 1. 补送原单与重新委派 | 未确认取件/结果未收妥只显示“重新寄出”：新信封、原 B/委派号/指纹，B 返回同一绑定，零新增 Run。A 收到中断、达限或执行失败的最终信后改为“重新委派”：预填并复核材料；取消预览零发送，确认后新号新单，双击只一笔。旧回执和迟到进度不得覆盖终态。 |
-| 2. B 忙时、满队列、关闭接单、ACK 丢失 | 1 项运行、16 项等待时下一项满额拒绝；关闭后那 16 项均得到“B 已关闭接单”，关闭后首次收到的得到“B 未开启接单”，都不建 Run。运行中的 1 项可正常完成或本机停止。并发关闭/启动、重复关闭、重启、重新开启、重寄和丢 ACK 都不增加原单的 Run 或逻辑结果数。 |
-| 3. 取消与启动事务竞争，邮箱逼近容量 | 63 封普通信仍容一封取消；离线或取消占满时保留待发意图。两个事务提交顺序分别测试：取消先则零派发；启动先则同一 Run 收到停止。A 发早的取消等 B 有绑定证据，不要求 B 扫完分页。 |
-| 4. 受限执行器退出、达到硬限额、Owner 切换；事务故障 | §5.1 分别验证结果语义与部分证据。关闭旧执行器后下一项不等批准、继续或邮箱 ACK。运行结束和重启共用 §4.3 对账；事务失败只在存储恢复后按原键重试，不重跑模型。普通会话既有等待/UNKNOWN/TG 防重保护照常。 |
-| 5. 7 天过期、30 天回执消失或仅还原邮箱 | A 可重新寄出原委派；B 正在处理则回状态，已结束则回相同逻辑结果/哈希，原拒绝也不能变成新的执行。A 不生成第二张卡。第 8 天首次寄出的结果仍有 7 天。B 自身绑定缺失的还原副本必须拒绝继续执行。 |
-| 6. CLI 登记中断、配错邮箱、撤销令牌 | CLI 直连指定邮箱 PG：Key 已写、哈希未写时凭据不能使用，重跑完成登记；无 HTTP 管理密钥。首次 fetch 发现 ID 不符不寄材料，但令牌已发送，不把此测试当作抗冒充证明。 |
-| 7. 目录权限、只读失败、确定性内容故障 | 在两个工具上分别注入需审批、撤权、越界、文件不存在及派发后超时。需要审批者在派发前拒绝，按调用 ID 配回错误，不弹卡；读失败标证据缺失。正常证据可交付，坏引文/超长/格式错误沿用 §4.1。区分发送结果 16 KiB 的节选与 Run 自身执行预算耗尽的“已达上限”。 |
-| 8. 静默收件、两种人工使用、移入 TG 空间 | 收件/关闭提醒/补收的模型与 TG 调用均为 0。按钮汇总无工具；普通本地消息明确选用结果可按原权限用工具，写操作不因引用材料免审批。移动前提示，迟到信不自动发群。 |
+| 阶段 | 本段实现 | 单独怎样算完成 |
+| --- | --- | --- |
+| M1a：单笔闭环 | 两个真实 Owner、邮箱、目录预检、发起/收件、受限执行、原子最终信、B 本机停止、进程中断终结、重寄和重新委派。受控入口仅放一笔在途；不对外宣称并发排队、远端取消或完整 v1 可用。 | 在真实 PG 与固定模型上跑完 §5.1 六组（无 Run 的拒绝可用派发前策略失效作夹具）、H1 及下表所有 a 项。人工验一遍预览、引文、两种按钮；崩溃/重寄不重复执行，不等待 M1c。 |
+| M1c：并发接单与诊断 | M1a 之上实现跨来源队列、关闭接单排空等待项、取消与启动竞态、退出只告警。 | 两个空间/来源并发打向同一 B 验证总上限；六组和 H1 复跑，扩充未执行夹具，再过 H2 和全部 c 项。八个场景都有判定证据，方可声称完整同机 v1 通过。 |
+
+下表 E1–E8 各自要跑，不能以“六组都绿”推断 UI、认证或传输也通过。C1–C6 依次对应 §5.1 的六组；H1 为无人工等待及 Attempt 断言，H2 为退出只告警。“无”表示不能由该层覆盖，须用同一行的独立 E2E 判据。
+
+| 场景及阶段 | 六组 / 硬断言 | 独立 E2E 判据 |
+| --- | --- | --- |
+| E1 补寄和重新委派 · a | C1/C2/C3/C5；H 无 | 未确认取件/未收妥只补信；收到中断、达限、失败最终信后新单须人工确认；相同输入不多建 Run，旧回执不使卡片倒退。 |
+| E2 忙、容量、关闭、ACK 丢失 · c | C6（满额/已关闭/关闭排队）；H1 | 两个不同来源/空间共同填满 B 的 16 个等待名额＋1 个执行位；下一项未执行。关闭、重开和重寄不复活旧项。 |
+| E3 取消与启动 · a 本机停止；c 远端竞争 | C4/C6；H1 | a：明确停止后只有一份停止结果；c：测两种事务顺序，取消先则零派发、启动先则停止原 Run。63 封普通信不能挤占最后一个取消位置。 |
+| E4 终态、限额、中断、提交故障 · a；退出诊断 · c | C1–C6；H1、H2(c) | a：各结项事务边界注入失败/回包丢失，最终一份原子结果，执行位释放不等 ACK。c：模拟已有终态却漏写最终信，断言只告警不补写。 |
+| E5 过期、回执清理、只还原邮箱 · a | C1/C2；H 无 | 时钟跨消息 7 天与回执 30 天；同号重寄返回原事实，A 不新增卡。第 8 天初次寄出的结果可取；丢失绑定的 B 还原副本不得接单。 |
+| E6 本机登记与撤销 · a | C 无；H 无 | CLI 直连指定邮箱 PG；Key 已写而服务端未登记时不能使用，重跑可补登记。错邮箱、无效成员均不寄材料；此项不能用结项测试代替。 |
+| E7 权限、取证与压缩边界 · a | C1/C2/C3/C5/C6；H1 | 两工具预检通过才启用，运行时撤权/需批即拒绝。软阈值允许预防性压缩；硬上限后无摘要或续办。验证三档内容降级及只读派发中断的真实证据。 |
+| E8 本地 UI 和渠道边界 · a | C1–C6；H1 | 按 §3 的六主态、原因、色调及按钮验证；缺 ACK 不等于 UNKNOWN。收件/静默收件新增模型、TG 调用均为 0。两类人工汇总遵守各自权限；移入渠道提示，迟到信不自动进群。 |
 
 **冻结时的基线回归（`4205359`）：** [回复组入队测试](../internal/harness/channel_group_queue_test.go)验证入队失败时原 Run 仍为 completed；[渠道回执](../internal/harness/channel_bridge_test.go)、[无外键绑定的手动/自动清理](../internal/harness/conversation_purge_binding_test.go)和[两项清理/恢复回归](../internal/harness/conversation_management_test.go)亦通过。探针表只在测试库创建，不是 M1 已交付的证据。
 
 ### 5.1 一条表驱动验收：每种结项恰好一封结果信
 
-M1 开发时新增 `TestMailboxFinalResultExactlyOnce`，用独立真实 PG、受限入口和固定模型，暂停发送 worker 以直接核对持久事实。六组分别建单：终态绑定 1 条、首次结项的 `result` outbox 行数**恰为 1**，原因和已验证证据符合实际。重复收尾、重启对账、邮箱失联再补送后仍是同一 `result_id` 和哈希；恢复模型/工具派发增量均为 0。初始结果以外的人工重寄是投递副本，不是第二份逻辑结果。
+M1a 开发时新增 `TestMailboxFinalResultExactlyOnce`，用独立真实 PG、受限入口和固定模型，暂停发送 worker 以直接核对持久事实。六组分别建单：终态绑定 1 条、首次结项的 `result` outbox 行数**恰为 1**，原因和已验证证据符合实际。重复收尾、重启恢复、邮箱失联再补送后仍是同一 `result_id` 和哈希；恢复模型/工具派发增量均为 0。初始结果以外的人工重寄是投递副本，不是第二份逻辑结果。
 
-| 子例 | 输入与应有结果 |
+| 用例 ID／子例 | 输入与应有结果 |
 | --- | --- |
-| `completed` | B 实际读一份夹具报告并完成，先验证正常结果及引文一封；再分别注入错误引文、无法容纳的长段和格式化器异常。各故障夹具均一封信，分别可见缺失/截断/无法生成；原 Run 的完成事实不变，B 能接下一单。 |
-| `failed` | 同一活执行器预算内允许的确定性重试不是结项；已无可用执行路径则一封执行失败信。模型回包丢失保留已发/未取得及用量未知，不生成副作用未决项或要求人继续。 |
-| `limit_reached` | 分别打到模型/上下文字节、步数、时间和输出预算上限，设置一个子例已有成功引文、另一个无证据。都得到一封“已达上限”，已得引文保留，缺失项不造证据。达限后 0 次模型/工具调用；API/CLI 续办、显式“继续”、后继请求均不能再执行旧单，下一单能运行。 |
-| `local_stop` | 运行中发 B 本机停止，先确认停止请求本身未封信；执行器退出并确认不再续办后只有已停止信一封，重复点击或再次恢复不增加。 |
-| `restart_interrupted` | 在 `started` 提交后、模型/文件读取派发无回包、已有部分证据但终态未提交处分别杀 Owner。新 Owner 能安全写入后，已启动未结的原 Run 一律收尾，一封“已中断”并附此前可用证据；已提交的限额/停止/完成终态不改写。无 Run 的排队项不误标中断。连续重启两次，原 Run 不新增模型/工具调用或后继，释放唯一执行位，A 不必输入“继续”。 |
-| `not_started` | 排队已满、接单未开启、关闭时排队、启动前取消分别作为子夹具；逐一验证 Run 数 0、`started` 数 0、模型调用 0、对应原因的结果信 1。 |
+| C1 `completed` | B 实际读一份夹具报告并完成，先验证正常结果及引文一封；再分别注入错误引文、无法容纳的长段和格式化器异常。各故障夹具均一封信，分别可见缺失/截断/无法生成；原 Run 的完成事实不变，B 能接下一单。 |
+| C2 `failed` | 同一活执行器预算内允许的确定性重试不是结项；已无可用执行路径则一封执行失败信。模型回包丢失保留已发/未取得及用量未知，不生成副作用未决项或要求人继续。 |
+| C3 `limit_reached` | 分别打到模型/上下文字节、步数、时间和输出预算上限，设置一个子例已有成功引文、另一个无证据。都得到一封“已达上限”，已得引文保留，缺失项不造证据。软阈值允许有收益的预防性压缩；硬上限后摘要/模型/工具新增调用均为 0；API/CLI 续办、显式“继续”、后继请求均不能再执行旧单，下一单能运行。 |
+| C4 `local_stop` | 运行中发 B 本机停止，先确认停止请求本身未封信；执行器退出并确认不再续办后只有已停止信一封，重复点击或再次恢复不增加。 |
+| C5 `restart_interrupted` | 在 started 提交后、工具/模型派发无回包及已有部分证据时分别杀 Owner。新 Owner 首次结项为“已中断”；已提交的真实终态保持原样。一笔受限 Run 一封初始结果，恢复不新增调用。对每个 Attempt 逐项按 §4.2.1 验证：无回包的工具为 `finished＋mailbox_read_result_lost`、`IsError=true, Dispatched=true, CompletionKnown=false`；未派发为 `finished/not_run`；模型缺回包为 `finished＋mailbox_model_result_lost`，计费/用量未知。没有 pending/dispatched/unknown 遗留；连续重启不改哈希。 |
+| C6 `not_started` | M1a 以登记后、启动前目录授权失效或策略变更作拒绝夹具；M1c 再加队满、未开启、关闭排队、启动前取消。每个夹具验证 Run 0、started 0、模型调用 0、对应原因最终信 1。 |
 
-**另加两条硬断言（待 M1 实施）。**
+**两条硬断言（待相应阶段实施，不计入既有测试成绩）。**
 
-- `TestMailboxRunNeverWaitsForHuman`：在测试库记录受限绑定从建 Run 到重启结束的每次 Run 状态写入，并捕获审批事件/回调，不只查询最终一行。分别测两种工具免批成功、实际策略需确认、撤权、读失败/超时、记账/模型回包异常和已派发时中断；断言 **`waiting_confirmation` 写入 = 0、`unknown` Run 写入 = 0、确认卡/回调 = 0、未决副作用项 = 0**，拒批未派发且工具协议完整。已封存的中断/达限 Run 不在单活跃集合。普通会话对照仍能进入合法审批/UNKNOWN，并可按原规则显式续办限额。
-- `TestMailboxExitReconciliationRepairsOnce`：仅在测试中模拟新增出口已提交确定终态却漏写任何结果。执行器退出后即得到一封带原执行终态的“结果无法生成”信、一条去重告警，下一单可开始。与启动对账并发、再重启、结果已 ACK 并清正文、正常原子收尾均不额外生成 `result` 或告警；普通 Run 的协作查询为 0。再注入 SQL 失败/提交回包丢失，先核对原绑定或等恢复；不伪造持久化成功，不靠再跑模型弥补缺信。
+- H1／M1a：`TestMailboxRunNeverWaitsForHuman`。采集从建 Run 到两次恢复的每次 Run/Attempt 状态写入；对照 §4.2.1 逐项断言最终枚举、响应类型、原因、派发和完成可信度。需批、撤权、错误、超时和中断分开注入。受限 Run 的 waiting_confirmation/unknown、确认卡、未决副作用项及受限 Attempt 的 unknown 写入均为 0；拒批不派发、工具调用配对完整、终态不可续办。普通会话对照仍可等待确认或核实 UNKNOWN。数据库不可写不伪造事实。
+- H2／M1c：`TestMailboxExitAuditWarnsWithoutRepair`。仅在测试库注入“Run 有终态但没有最终信也无送达证据”的坏记录。检查两次，只得一个可定位告警，初始 outbox 行数仍为 0；模型/工具新增调用为 0，绑定、真实终态与结果哈希不得改写。正常事务收尾、已有待发、已 ACK 或按策略清理的信不误报。普通 Run 的协作查询为 0。不要将这个诊断测试与初次终结中断 Run 的正常写入混为一谈。
 
 **上一轮已跑的通用前提检查（Windows／独立 PostgreSQL；不调用真实模型或 TG）：** [真实进程中断的四个窗口](../internal/harness/crash_test.go#L96)、[交接中断与迟到证据](../internal/harness/continuation_repair_test.go#L88)、[取消与适配器快照](../internal/harness/taskservice_test.go#L88)、[模型恢复只产出一份完整回答](../internal/harness/model_recovery_test.go#L23)、[限额结清后显式续办](../internal/harness/limit_continuation_test.go#L37)，五项既有顶层回归通过。它们是交互式普通 Run 的行为基线，不是 B 继续等待的理由，也未验证 M1 的结果信。
 
-**本次核实（Windows，独立 PostgreSQL，模拟模型）：** 扩展[两种工具的审批矩阵](../internal/harness/file_scope_test.go#L223)，覆盖工作区相对路径与旧外部根在 Ask／Workspace／Full 下的实际判断；新增[派发后取消真实读取的回归](../internal/harness/file_scope_test.go#L284)，普通 Harness 内两项均保留已知失败回执、未决副作用数为 0。连同普通限额后继、未决阻止普通续办、None 不越权、真实进程恢复、重开保留普通审批/UNKNOWN、宽授权保护私有子树，合计 **8 项顶层用例通过**；符号链接用例在此 Windows 账号下因无创建权限 **SKIP 1 项**。上面针对 mailbox 的六组端到端和两条硬断言仍待实现与运行。
+**本轮基线复跑（Windows，隔离 PostgreSQL，模拟模型）。** 按顶层测试名：选中 **9 项，PASS 8、SKIP 1、FAIL 0**；子例不重复计数。`file_scope_test.go` 选中 4 项：双工具审批矩阵（4 个工具/路径子例，顶层只算 1 项）、派发后取消读取、宽授权保护私有子树，共 3 项 PASS；符号链接用例因当前 Windows 账号无创建权限 SKIP，不计通过。其他文件选中 5 项（进程中断恢复、普通限额后继、未决阻止普通续办、None 不继承 Full、重开保留普通审批/UNKNOWN），5 项 PASS。详见[审批矩阵](../internal/harness/file_scope_test.go#L223)及[只读失败回归](../internal/harness/file_scope_test.go#L284)。这些不是 M1a/M1c 功能验收；六组、H1/H2 与双 Owner 场景均为 `NOT_RUN`。
 
-**排期顺序：** 先落实受限入口的“可直接读或明确拒绝”决策及部分证据生成器，再实现 §4.2 的终态映射、禁续办及 §4.3 的双入口对账。随后接 A 的状态动作表和接单开关，以 §5.1 及双 Owner 场景验收（协议仍为 3 个动作、4 种信、6 类邮箱错误）。不改变 M0 或冻结协议。
+**实施顺序：** M0 不变 → M1a → M1c；跨机 M1b 单列。以 §5 各阶段、子例、独立 E2E 判据和实测证据判定完成。[冻结邮箱 v1](FREEAGENT_COORD_V1.md) 的 3 个动作、4 类信、6 类错误不变。
 
 ## 6. M1b 至 M5
 
@@ -197,5 +238,5 @@ M1 开发时新增 `TestMailboxFinalResultExactlyOnce`，用独立真实 PG、�
 
 - **默认或未配对：** 普通 Web、CLI、桌面、TG 和原有本地协作直接走本实例；不安装协作服务、不新增监听、不扫描节点。用全新实例与旧数据升级副本，对照同一输入、模拟模型和工具列表；新增协作连接、协作查询、协作引起的模型调用三项必须都是 **0**。
 - **已配对：** 适配器可以同步回执。服务停机不阻塞本地启动、聊天或审批；承接远端任务会消耗本机资源。同机、同数据、固定模拟模型，分别记录未配对/已配对/服务离线时的启动与普通请求准备耗时 P50/P95（不计供应商网络）。M0/M1 的这些耗时只记录、不单独阻断发布；未启用时三项为 0、离线不阻塞是硬门槛。邮箱库存储单独迁移；若需变更私库结构，单列迁移与回退验证。
-- **工程边界：** 复用冻结的投递目标与原子 outbox；“拒绝等待审批、终态不可续办、退出/恢复对账”限于持久标为受限委派的本地 Run，网络收发与排队仍在适配器。普通 Run 不查邮箱，原 TG/channelwire 与普通 UNKNOWN 保护不变。沿用[依赖方向检查](../scripts/check-core-boundaries.py)和[设置契约](../internal/chatui/frontend/settings-contract.json)。Windows、Debian 分记实测结果，未做的跨机或真人 TG 验证记 `NOT_RUN`。
+- **工程边界：** 复用冻结的投递目标与原子 outbox；“拒绝等待审批、终态不可续办、M1a 启动首次结项、M1c 退出只告警”限于持久标为受限委派的本地 Run，网络收发与排队仍在适配器。普通 Run 不查邮箱，原 TG/channelwire 与普通 UNKNOWN 保护不变。沿用[依赖方向检查](../scripts/check-core-boundaries.py)和[设置契约](../internal/chatui/frontend/settings-contract.json)。Windows、Debian 分记实测结果，未做的跨机或真人 TG 验证记 `NOT_RUN`。
 - **停用与发布：** 先停接新委派，未结项按 A/B 的本地记录处理；邮箱停机不删除两端历史。分别备份两端私库，成员凭据单独保护；邮箱不备份临时正文到公开资料。涉及生产发布或部署另获授权，不更改常驻 Bot 的准入或能力选择。
