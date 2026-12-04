@@ -1,5 +1,7 @@
 # 同机多 Core 与只读委派
 
+第一次使用建议先读[多 Core 操作手册与实现说明](MULTI_CORE_GUIDE.zh-CN.md)，按 A、B、C 的完整示例操作。本页保留同机命令和 M0/M1 的细节。
+
 M0/M1 的本机开发版功能，位于 `codex/multicore-local-mailbox`。跨机、自动派单、讨论室和远端写操作不在此入口内。正式发布前的验收状态见[实施记录](MULTI_CORE_IMPLEMENTATION_2026-12-04.md)。
 
 ## 创建两个实例
