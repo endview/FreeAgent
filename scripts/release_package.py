@@ -125,7 +125,8 @@ def build(target, go, output, allow_dirty=False, postgres_runtime=None):
         'WEB_INTERACTION_CLARITY_2026-11-15.md',
         'UI_INTERFACE_REVIEW_2026-11-15.md','UI_WORKBENCH_IMPLEMENTATION_2026-11-15.md','UI_CONSISTENCY_FOLLOWUP_2026-11-15.md',
         'FRONTEND_ARCHITECTURE_V8_1.md','FRONTEND_DEVELOPMENT_GUIDE_V8_1.md',
-        'MULTI_CORE_LOCAL.md','MULTI_CORE_EXPERIMENTAL.md','MULTI_CORE_IMPLEMENTATION_2026-12-04.md','DEVELOPMENT_V9_1_0_DEV_1.md')})
+        'MULTI_CORE_LOCAL.md','MULTI_CORE_EXPERIMENTAL.md','MULTI_CORE_IMPLEMENTATION_2026-12-04.md','DEVELOPMENT_V9_1_0_DEV_1.md',
+        'TEST_PLAN_V9_1_0_DEV_1.md','RELEASE_NOTES_V9_1_0_DEV_2.md')})
     if goos=='linux':
         files.update({'deploy/freeagent.service':'deploy/freeagent.service',
                       'deploy/freeagent-channel.service':'deploy/freeagent-channel.service',

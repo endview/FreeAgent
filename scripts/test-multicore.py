@@ -30,9 +30,9 @@ def main():
     env.pop('FREEAGENT_PG_SERVICE_FILE', None)
     env.pop('FREEAGENT_DATA_DIR', None)
 
-    def cli(*command, expect=True):
+    def cli(*command, expect=True, payload=None):
         result = subprocess.run([engine, *command], env=env, capture_output=True, text=True,
-                                encoding='utf-8', timeout=90)
+                                encoding='utf-8', timeout=90, input=None if payload is None else json.dumps(payload))
         if expect and result.returncode:
             raise RuntimeError('Isolated CLI failed: ' + command[0] + ' ' + result.stderr[-1200:])
         if not expect:
@@ -109,6 +109,31 @@ def main():
         assert result['result']['state'] == 'completed', result['result']['reason']
         view = api(A, 'chat', {'conversation_id': chat['id']})
         assert len(view['turns']) == 1, 'Receiving a result started an A Run'
+
+        def coordinate(item, action, **body):
+            return cli('coordinate', action, '--data-dir', item['data_dir'], '--json-stdin', payload=body)
+        coordinate(A, 'configure', revision=0, enabled=True, arguments={})
+        coordinate(B, 'configure', revision=0, enabled=True, target=space['id'], arguments={'rooms': True, 'writes': True})
+        coordinate(A, 'document.publish', id='packaged-report', revision=0, title='Synthetic report', text='fixture version 1', members=[B['core_id']])
+        document = coordinate(B, 'document.read', id='packaged-report', revision=1)
+        assert document['body']['text'] == 'fixture version 1'
+        coordinate(A, 'job.create', id='packaged-job', conversation_id=chat['id'], instructions='Review synthetic report', target=B['core_id'])
+        def record(item, kind, object_id):
+            return next((r for r in coordinate(item, kind+'.list') if r['id'] == object_id), None)
+        until(lambda: (lambda r: r if r and r['body']['state'] == 'completed' else None)(record(A, 'job', 'packaged-job')), 'scheduled result')
+        coordinate(A, 'room.save', id='packaged-room', revision=0, title='Synthetic room', members=[B['core_id']])
+        coordinate(A, 'post.append', id='packaged-question', target='packaged-room', text='One synthetic reply, without a mention in your answer.', targets=[B['core_id']])
+        until(lambda: len(coordinate(A, 'post.list', id='packaged-room')) == 2, 'room reply')
+        coordinate(A, 'write.request', id='packaged-write', target=B['core_id'], tool='file_create', arguments={'path':'approved.txt','content':'exact synthetic content'})
+        preview = until(lambda: (lambda r: r if r and r['body']['state'] == 'awaiting_approval' else None)(record(A, 'write', 'packaged-write')), 'write preview')
+        approved_file = root / 'work-beta/approved.txt'
+        assert not approved_file.exists(), 'Wrote before approval'
+        coordinate(A, 'write.approve', id='packaged-write', revision=preview['revision'], hash=preview['body']['hash'])
+        until(lambda: (lambda r: r if r and r['body']['state'] == 'completed' else None)(record(A, 'write', 'packaged-write')), 'approved write')
+        assert approved_file.read_text(encoding='utf-8') == 'exact synthetic content'
+        coordinate(A, 'write.request', id='packaged-write', target=B['core_id'], tool='file_create', arguments={'path':'approved.txt','content':'exact synthetic content'})
+        assert len(coordinate(A, 'post.list', id='packaged-room')) == 2
+        assert len(api(A, 'chat', {'conversation_id':chat['id']})['turns']) == 1, 'Coordination woke A without user input'
         cli('instance', 'stop', 'beta')
         until(lambda: not (Path(B['data_dir']) / 'engine.json').exists(), 'B stop')
         until(lambda: not (Path(B['data_dir']) / 'postgresql/postmaster.pid').exists(), 'B PG stop')
@@ -120,6 +145,8 @@ def main():
         checks = {'two_owner_processes': True, 'independent_managed_pg': True,
                   'cross_instance_capability_rejected': True, 'mailbox_cli_round_trip': True,
                   'receipt_added_no_A_run': True, 'stop_B_preserves_A': True,
+                  'shared_document': True, 'scheduled_job': True, 'room_reply_once': True,
+                  'explicit_remote_write': True,
                   'launch_capability_absent_from_logs': True}
         (root / 'results.json').write_text(json.dumps(checks, indent=2), encoding='utf-8')
         print(json.dumps({'checks': checks, 'artifacts': str(root)}))

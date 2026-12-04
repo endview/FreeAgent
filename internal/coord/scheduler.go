@@ -12,14 +12,38 @@ import (
 // Tick records a single permanent assignment before delivery. A transport
 // failure never causes reassignment. Local execution budgets belong to B.
 func (s *Server) Tick(ctx context.Context) error {
-	rows, err := s.Mailbox.DB.QueryContext(ctx, `SELECT id FROM collaboration.records WHERE kind='job' AND body->>'state' IN ('queued','assigned') ORDER BY seq LIMIT 128`)
+	tx, err := s.Mailbox.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(45920311)`); err != nil {
+		return err
+	}
+	var cursor struct {
+		After int64 `json:"after"`
+	}
+	r, err := load(ctx, tx, "internal/scheduler-scan")
+	if err == nil {
+		if err = json.Unmarshal(r.Body, &cursor); err != nil {
+			return err
+		}
+	} else if errors.Is(err, sql.ErrNoRows) {
+		r = Record{ID: "internal/scheduler-scan", Kind: "scheduler_cursor", Owner: s.Mailbox.CoordID}
+	} else {
+		return err
+	}
+	query := func(after int64) (*sql.Rows, error) {
+		return tx.QueryContext(ctx, `SELECT id,seq FROM collaboration.records WHERE kind='job' AND body->>'state' IN ('queued','assigned') AND seq>$1 ORDER BY seq LIMIT 128`, after)
+	}
+	rows, err := query(cursor.After)
 	if err != nil {
 		return err
 	}
 	var ids []string
 	for rows.Next() {
 		var id string
-		if err = rows.Scan(&id); err != nil {
+		if err = rows.Scan(&id, &cursor.After); err != nil {
 			rows.Close()
 			return err
 		}
@@ -28,12 +52,37 @@ func (s *Server) Tick(ctx context.Context) error {
 	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if err = s.tickJob(ctx, id); err != nil {
+	if len(ids) == 0 && cursor.After != 0 {
+		cursor.After = 0
+		rows, err = query(0)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id string
+			if err = rows.Scan(&id, &cursor.After); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		if err = errors.Join(rows.Err(), rows.Close()); err != nil {
 			return err
 		}
 	}
-	return nil
+	if err = save(ctx, tx, &r, cursor); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	var failures []error
+	for _, id := range ids {
+		if err = s.tickJob(ctx, id); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }
 func (s *Server) tickJob(ctx context.Context, id string) error {
 	tx, err := s.Mailbox.DB.BeginTx(ctx, nil)

@@ -12,6 +12,12 @@ func (s *Service) coordinationToolsEnabled() bool {
 	if s == nil || s.Store == nil || s.analysisOnly || s.channel != nil || s.remoteEntry != nil || s.guard != nil {
 		return false
 	}
+	if s.operationsDenied() {
+		return false
+	}
+	if binding, err := s.binding(); err == nil && binding.Config.EffectiveCapabilities().Tools == "none" {
+		return false
+	}
 	return NewTaskService(s).coordinationActive()
 }
 func (s *Service) coordinationDefinitions() []ToolDefinition {

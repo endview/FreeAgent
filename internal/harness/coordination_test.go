@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"encoding/json"
 	"github.com/endview/freeagent/internal/coord"
 	"github.com/endview/freeagent/internal/mailbox"
@@ -10,6 +11,29 @@ import (
 	"path/filepath"
 	"testing"
 )
+
+func TestCoordinationChatOnlyDoesNotRequireTools(t *testing.T) {
+	tasks := mailboxCore(t, modelFunc(func(_ context.Context, r ModelRequest, _ func(string)) (ModelResponse, error) {
+		if len(r.Tools) != 0 {
+			t.Error("chat-only request exposed tools")
+		}
+		return ModelResponse{Content: "ordinary chat still works"}, nil
+	}))
+	if _, err := tasks.CoordinationCommand(t.Context(), coord.Command{Action: "configure", Enabled: true, Arguments: json.RawMessage(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tasks.SetSpacePermission(t.Context(), LocalSpaceID, PermissionNone, false); err != nil {
+		t.Fatal(err)
+	}
+	chat, err := tasks.NewConversation(t.Context(), "chat-only after coordination")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := tasks.Submit(t.Context(), chat.ID, "ordinary", "hello")
+	if err != nil || result.Run.Status != "completed" {
+		t.Fatal(result.Run.Status, err)
+	}
+}
 
 func TestCoordinationExactRemoteWriteAndRoomReply(t *testing.T) {
 	A := mailboxCore(t, EchoModel{})

@@ -60,7 +60,7 @@ func runCoordinate(ctx context.Context, args []string, stdin io.Reader, stdout, 
 		}
 		c.Action = args[0]
 	}
-	if c.Action == "configure" {
+	if c.Action == "configure" && (!*input || len(c.Arguments) == 0) {
 		c.Arguments, _ = json.Marshal(map[string]bool{"rooms": *rooms, "writes": *writes})
 	}
 	if client, err := interactiveOwner(ctx, *data); err == nil {
