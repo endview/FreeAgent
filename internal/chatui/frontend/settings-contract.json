@@ -1,6 +1,29 @@
 {
   "groups": [
     {
+      "id": "host-instance-management",
+      "owner": "Host instance manager",
+      "scope": "host",
+      "entry": "dedicated local CLI/Web; authenticated public proposals only after local enable; no AI/channel",
+      "save": "POST /api/instances preview then submit/approve exact request hash; instance host configure/approve/reject",
+      "read": "GET /api/instances; instance host status",
+      "revision": "host settings revision, target identity/generation, workspace directory identity and request hash",
+      "effect": "explicit one-time host lifecycle operation",
+      "why": "Host actions are separate from model control and cannot approve tool execution",
+      "sensitive": "No Key or attach credential in listings, requests or public results; only a trusted-local explicit entry action returns a launch URL",
+      "declared": "instancehost.Settings",
+      "fields": [],
+      "operations": [],
+      "extras": [
+        "host.revision",
+        "host.core_id",
+        "host.workspace_root",
+        "host.workspace_id",
+        "host.public_enabled",
+        "host.public_names"
+      ]
+    },
+    {
       "id": "local-multi-core",
       "owner": "Core instance registry and mailbox adapter",
       "scope": "instance/mailbox",

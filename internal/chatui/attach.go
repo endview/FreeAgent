@@ -390,7 +390,8 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		return true
 	case path == "handoff" && request.Method == http.MethodPost:
 		var body struct {
-			CancelActive bool `json:"cancel_active"`
+			CancelActive   bool `json:"cancel_active"`
+			RequireSettled bool `json:"require_settled"`
 		}
 		if !server.readBody(writer, request, &body) {
 			return true
@@ -407,6 +408,14 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 			return true
 		}
 		active := server.activeChatsLocked()
+		if body.RequireSettled {
+			ready, err := server.tasks.HostStopReady(request.Context())
+			if err != nil || !ready || body.CancelActive {
+				server.mu.Unlock()
+				server.writeError(writer, http.StatusConflict, "unsettled_work", "仍有任务、审批或投递待处理，未停止实例。")
+				return true
+			}
+		}
 		if (len(active) != 0 || server.tasks.HasCommands()) && !body.CancelActive {
 			server.mu.Unlock()
 			server.writeError(writer, http.StatusConflict, "active_run", "存在运行中的任务；请明确请求取消后再交接。")

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>FreeAgent · 多 Core 管理原型</title>
+<style>
+:root{color-scheme:light dark;--paper:#fff;--ink:#272f3c;--secondary:#505c6d;--muted:#f5f6f8;--line:#d4dae3;--accent:#4054b6;--wash:#eef1fb;--ok:#267252;--warn:#85590d;--on:#fff;font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+@media(prefers-color-scheme:dark){:root{--paper:#212733;--ink:#e5eaf3;--secondary:#b2bdcc;--muted:#282e39;--line:#505a69;--accent:#afc1ff;--wash:#303951;--ok:#8ed6b3;--warn:#edc482;--on:#18264c}}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink)}button,select,input{font:inherit;color:inherit}button,select{cursor:pointer}button{min-height:44px;background:var(--paper);border:1px solid var(--line);padding:6px 14px;border-radius:6px}button:hover{background:var(--muted)}button.primary{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:3px}button:disabled{opacity:.6;cursor:not-allowed}button:active:not(:disabled){filter:brightness(.92)}
+.demo,header,.tools,.title,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.demo{padding:8px 24px;border-bottom:1px solid var(--line);justify-content:space-between;background:var(--muted);font-size:13px}.demo select{font-size:14px}.shell{display:grid;grid-template-columns:208px minmax(0,1fr);min-height:calc(100vh - 64px)}aside{padding:28px 16px;border-right:1px solid var(--line);background:var(--muted)}.brand{font:700 22px/1.2 "Segoe UI",sans-serif;margin:0 8px 32px}.brand i{display:inline-block;height:15px;width:15px;background:var(--accent);margin-right:6px;border-radius:4px}.sideLabel,.minor{color:var(--secondary);font-size:13px}.sideLabel{margin:18px 8px 4px}.side{width:100%;text-align:left;border-color:transparent;background:transparent}.side[aria-current=page]{background:var(--wash);color:var(--accent);font-weight:650}.stage{max-width:1060px;width:100%;padding:0 40px 48px;margin:auto;margin-top:0}header{padding:18px 0;border-bottom:1px solid var(--line);font-size:13px;color:var(--secondary);justify-content:space-between}.title{margin:38px 0 22px;justify-content:space-between}h1,h2,h3,p{margin:0}h1{font-size:28px;line-height:1.25}h2{font-size:19px}h3{font-size:16px}.title p,.sub{color:var(--secondary);margin-top:6px}.cols{display:grid;grid-template-columns:minmax(200px,1fr) minmax(220px,1fr);border-block:1px solid var(--line)}.roster{padding:16px 20px 16px 0}.entry{display:block;width:100%;text-align:left;border:0;border-left:3px solid transparent;padding:12px 14px;border-radius:0;margin:4px 0}.entry[aria-pressed=true]{border-color:var(--accent);background:var(--wash)}.entry strong,.entry small{display:block;overflow-wrap:anywhere}.entry small{color:var(--secondary)}.detail{padding:18px 0 24px 24px;border-left:1px solid var(--line);overflow-wrap:anywhere}.detail h2{margin-top:8px}dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;margin:16px 0}dt{color:var(--secondary)}dd{margin:0;font-weight:550}.actions{margin-top:18px}.ok{color:var(--ok)}.wait{color:var(--warn)}section.queue{margin-top:32px}.item{padding:14px 0;border-bottom:1px solid var(--line)}dialog{color:var(--ink);background:var(--paper);width:min(460px,92vw);max-height:88vh;border:1px solid var(--line);border-radius:8px;padding:24px}dialog::backdrop{background:#181e2a75}label.field{display:grid;gap:4px;margin-top:16px}input,select{background:var(--paper);border:1px solid var(--line);border-radius:5px;padding:7px 10px;min-height:44px;max-width:100%}#live:not(:empty){margin-top:18px;color:var(--accent)}.info{margin-top:16px;padding-left:12px;border-left:2px solid var(--line);color:var(--secondary)}[hidden]{display:none!important}
+@media(max-width:780px){.shell{grid-template-columns:155px minmax(0,1fr)}.stage{padding-inline:20px}.cols{grid-template-columns:1fr}.detail{border-left:0;border-top:1px solid var(--line);padding-left:0}.roster{padding-right:0}}
+@media(max-width:610px){.demo{padding:8px 12px}.shell{display:block}.brand{margin:0;font-size:18px}.sideLabel{display:none}aside{display:flex;align-items:center;gap:8px;padding:8px 12px;border:0;border-bottom:1px solid var(--line)}.side{width:auto}.stage{padding:0 16px 24px}.title{margin:20px 0 16px}h1{font-size:24px}.demo label,.demo select{max-width:100%}}
+</style>
+<body>
+<div class="demo"><b>交互原型 · 模拟数据</b><label>演示视角 <select id="mode"><option value="public">公网管理员</option><option value="local">受信本机管理员</option></select></label></div>
+<div class="shell"><aside><div class="brand"><i aria-hidden="true"></i>FreeAgent</div><p class="sideLabel">工作区</p><button id="chatNav" class="side">会话</button><p class="sideLabel">主机管理</p><button id="coresNav" class="side" aria-current="page">多 Core</button></aside>
+<main class="stage"><header><span id="crumb"></span><span id="identity"></span></header>
+<div id="manager"><div class="title"><div><h1>多 Core</h1><p id="summary"></p></div><button class="primary" id="newCore">＋ 创建 Core</button></div>
+<div class="cols"><div class="roster"><div class="minor">此主机的实例</div><div id="rows"></div></div><section class="detail" id="detail" aria-label="所选 Core 详情"></section></div>
+<section class="queue"><h2>管理请求</h2><div id="requests"></div></section></div>
+<section id="chat" hidden><div class="title"><div><h1 id="chatTitle"></h1><p id="chatMeta"></p></div></div><p class="info" id="chatBody"></p><div class="actions"><button id="back">返回多 Core</button></div></section>
+<p id="live" role="status" aria-live="polite"></p></main></div>
+<dialog id="dialog" aria-labelledby="dlgTitle"><form id="form"><h2 id="dlgTitle"></h2><div id="fields"></div><div class="actions"><button type="button" id="close">取消</button><button class="primary" id="submit">确认</button></div></form></dialog>
+<script>
+(() => {
+"use strict";
+const $=s=>document.getElementById(s), cores=[{id:"default",run:true,model:"已配置",paired:false,owned:true}], reqs=[];
+let sel="default",current="default",page="manager",action=null;
+const local=()=>$("mode").value==="local", core=()=>cores.find(c=>c.id===sel);
+function node(tag,txt,cls){const e=document.createElement(tag);if(txt)e.textContent=txt;if(cls)e.className=cls;return e}
+function btn(text,fn){let b=node("button",text);b.type="button";b.onclick=fn;return b}
+function tell(s){$("live").textContent=s}
+function show(p){page=p;tell("");render()}
+function preview(title,text,label,fn,withName=false){$("fields").replaceChildren(node("p",text,"sub"));$("dlgTitle").textContent=title;$("submit").textContent=label;
+ if(withName){let l=node("label","实例名","field"),i=node("input");i.id="alias";i.required=true;i.maxLength=48;i.pattern="[a-z][a-z0-9\\-]{0,47}";i.value="review";i.oninput=()=>i.setCustomValidity("");l.append(i);$("fields").append(l,node("small","小写字母开头，可含数字和连字符。","minor"));}
+ action=fn;$("dialog").showModal()}
+$("close").onclick=()=>$("dialog").close();$("form").onsubmit=e=>{e.preventDefault();let result=action?.();if(result!==false)$("dialog").close()};
+function apply(kind,id){let c=cores.find(x=>x.id===id);if(kind==="create"){if(c)return false;cores.push({id,run:false,model:"未配置",paired:false,owned:false});}
+ else if(!c)return false;
+ else if(kind==="start"&&!c.run)c.run=true;else if(kind==="stop"&&c.run&&!c.owned)c.run=false;else return false;
+ sel=id;return true}
+const verb={create:"创建",start:"启动",stop:"停止"};
+function request(kind,id){if(local()){if(!apply(kind,id))return "状态已变化，请重新查看实例。";return verb[kind]+"已完成。"}
+ if(reqs.some(r=>r.id===id&&r.kind===kind&&r.state==="等待本机确认"))return "已有相同请求，无需重复提交。";
+ reqs.unshift({id,kind,state:"等待本机确认",key:"R-"+String(reqs.length+1).padStart(3,"0")});return "请求已保存，主机尚未执行。"}
+$("newCore").onclick=()=>preview("创建 Core",local()?"在此主机的预设工作区创建独立实例。初始状态为已停止。":"向此主机申请一个独立实例。本机批准后才会创建，不复制默认 Core 的模型凭据。",local()?"确认创建":"提交创建请求",()=>{
+ let i=$("alias"),id=i.value.trim();if(cores.some(c=>c.id===id)){i.setCustomValidity("此实例名已被使用，请更换。");i.reportValidity();return false}let msg=request("create",id);render();tell(msg)},true);
+function lifecycle(kind){const id=sel;preview(verb[kind]+" "+id,kind==="stop"?"只停止所选实例；存在活跃任务时应拒绝停止，不强制取消。":"只启动该实例，不开启接单或 TG。",local()?"确认"+verb[kind]:"提交"+verb[kind]+"请求",()=>{let msg=request(kind,id);render();tell(msg)})}
+function render(){
+ let c=core();$("manager").hidden=page!=="manager";$("chat").hidden=page!=="chat";for(const [id,on] of [["coresNav",page==="manager"],["chatNav",page==="chat"]]){if(on)$(id).setAttribute("aria-current","page");else $(id).removeAttribute("aria-current")}
+ $("crumb").textContent="Hytron（示例） / "+(page==="manager"?"主机管理":"会话")+" / "+current;
+ $("identity").textContent=local()?"受信本机入口":"公网管理入口";$("summary").textContent=cores.length+" 个实例，"+cores.filter(x=>x.run).length+" 个运行中";
+ $("rows").replaceChildren(...cores.map(x=>{let b=btn("",()=>{sel=x.id;tell("");render();document.getElementById("row-"+x.id)?.focus()});b.id="row-"+x.id;b.className="entry";b.setAttribute("aria-pressed",x===c);b.append(node("strong",x.id+(x.id===current?"　当前 Core":"")),node("small",(x.run?"运行中":"已停止")+"　"+(x.owned?"默认实例":"独立实例")));return b}));
+ let d=$("detail"),dl=node("dl"),acts=node("div","","actions");d.replaceChildren(node("span","所选实例","minor"),node("h2",c.id),dl);
+ for(let [k,v] of [["运行状态",c.run?"运行中":"已停止"],["模型",c.model],["协作邮箱",c.paired?"已配对":"未配对"],["接单","未开启"],["Web 入口",c.owned?"已配置公网入口":"仅本机"]])dl.append(node("dt",k),node("dd",v,k==="运行状态"&&c.run?"ok":""));
+ if(c.run&&(local()||c.owned)){acts.append(btn("进入会话",()=>{current=sel;show("chat")}))}
+ if(!c.owned){acts.append(btn(c.run?(local()?"停止":"申请停止"):(local()?"启动":"申请启动"),()=>lifecycle(c.run?"stop":"start")));
+ acts.append(btn(local()?"配置模型":"查看配置入口",()=>preview("模型配置 · "+c.id,local()?"此处在正式产品打开目标 Core 自己的 Provider 设置；此原型只模拟配置状态，不收集 Key。":"此 Core 没有获准的公网入口。请从目标 Core 的本机设置页配置，不通过当前实例转交密钥。",local()?"模拟配置完成":"知道了",()=>{if(local()){c.model="已配置";render();tell("模拟模型配置已保存。")}})));}
+ if(local()&&!c.owned&&!c.paired)acts.append(btn("配对协作邮箱",()=>preview("配对 "+c.id+" 与 default","演示本机确认双方加入同一邮箱。两端接单仍关闭，不传输会话或资料。","模拟完成配对",()=>{c.paired=true;cores[0].paired=true;render();tell("模拟配对完成；接单未开启。")})));
+ d.append(acts);if(!local()&&!c.owned)d.append(node("p","仅本机可进入此实例。公网登录没有授予访问其会话的权限。","info"));
+ if(c.owned)d.append(node("p","此实例承载当前管理入口；请在本机维护时启停。","info"));
+ $("requests").replaceChildren(...(reqs.length?reqs.map(r=>{let box=node("div","","item");box.append(node("strong",r.key+"　"+verb[r.kind]+" "+r.id),node("p",r.state,r.state==="等待本机确认"?"wait":"minor"));if(local()&&r.state==="等待本机确认"){let a=node("div","","actions");for(let yes of [true,false])a.append(btn(yes?"核对并批准":"拒绝",()=>preview((yes?"批准":"拒绝")+" "+r.key,verb[r.kind]+" "+r.id+"，仅限此主机。审批不会启用协作或开放公网。",yes?"确认批准":"确认拒绝",()=>{r.state=yes?(apply(r.kind,r.id)?"已完成":"状态已变，未执行"):"已拒绝";render();tell(r.key+"："+r.state)})));box.append(a)}return box}):[node("p","没有待处理请求。","sub")]));
+ let cc=cores.find(x=>x.id===current);$("chatTitle").textContent=current+" 的会话";$("chatMeta").textContent="当前空间：本地空间";$("chatBody").textContent=!cc.run?"此 Core 已停止。":local()&&cc.paired?"Core 委派：邮箱已配对。接单默认关闭；对方还需在专用空间登记只读目录。":cc.model==="未配置"?"模型尚未配置。":"仅显示当前 Core 的会话。";
+}
+$("mode").onchange=()=>{current="default";sel="default";show("manager")};$("coresNav").onclick=$("back").onclick=()=>show("manager");$("chatNav").onclick=()=>show("chat");render();
+})();
+</script></body></html>

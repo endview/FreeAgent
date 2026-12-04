@@ -113,6 +113,7 @@ func publicRoute(path, method string) (string, bool) {
 		return "", false
 	}
 	allowed := map[string]string{
+		"/api/instances":               "GET POST",
 		"/api/conversation-management": "GET POST",
 		"/api/connect":                 "POST", "/api/client/detach": "POST", "/api/environment": "GET", "/api/events": "GET", "/api/chats": "GET POST", "/api/spaces": "GET POST", "/api/permissions": "GET",
 		"/api/public-settings":       "GET PUT",

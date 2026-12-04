@@ -18,6 +18,7 @@ import {
   Menu,
   X,
   RefreshCw,
+  Boxes,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -65,6 +66,7 @@ import {
   isSpaceSettings,
 } from "@/lib/presentation/settings-route.mjs";
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"));
+const CorePage = lazy(() => import("@/features/instances/CorePage"));
 
 export default function App() {
   return (
@@ -395,6 +397,14 @@ function WorkspaceApp() {
           <span>{state.connected ? "已连接" : "重新连接中"}</span>
         </span>
         <button
+          className={`nav-settings ${view === "cores" ? "active" : ""}`}
+          aria-current={view === "cores" ? "page" : undefined}
+          onClick={() => route("cores")}
+        >
+          <Boxes size={17} />多 Core
+          <ChevronRight className="nav-settings-chevron" size={15} />
+        </button>
+        <button
           className={`nav-settings ${view === "settings" ? "active" : ""}`}
           onClick={() => {
             route("settings");
@@ -435,14 +445,20 @@ function WorkspaceApp() {
         </button>
         <Folder size={16} />
         <span>
-          {(selected?.space_id &&
-            state.spaces.find((space) => space.id === selected.space_id)
-              ?.title) ||
-            "本地空间"}
+          {view === "cores"
+            ? "主机管理"
+            : (selected?.space_id &&
+                state.spaces.find((space) => space.id === selected.space_id)
+                  ?.title) ||
+              "本地空间"}
         </span>
         <ChevronRight size={13} />
         <strong>
-          {view === "settings" ? "设置" : selected?.title || "新对话"}
+          {view === "cores"
+            ? "多 Core"
+            : view === "settings"
+              ? "设置"
+              : selected?.title || "新对话"}
         </strong>
       </div>
       <div className="header-actions">
@@ -560,7 +576,15 @@ function WorkspaceApp() {
             </button>
           </div>
         )}
-        {view === "settings" ? (
+        {view === "cores" ? (
+          <Suspense
+            fallback={<p className="loading-label">正在打开多 Core…</p>}
+          >
+            <CorePage
+              onChat={() => void openChat(state.selected).catch(report)}
+            />
+          </Suspense>
+        ) : view === "settings" ? (
           <Suspense fallback={<p className="loading-label">正在读取设置…</p>}>
             <SettingsPage
               section={section}

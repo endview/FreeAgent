@@ -314,6 +314,11 @@ func (client *Client) Handoff(ctx context.Context, cancelActive bool) error {
 	return client.request(ctx, http.MethodPost, "/api/attach/handoff", map[string]bool{"cancel_active": cancelActive}, nil)
 }
 
+// StopIdle never cancels work and rejects unsettled execution or delivery records.
+func (client *Client) StopIdle(ctx context.Context) error {
+	return client.request(ctx, http.MethodPost, "/api/attach/handoff", map[string]bool{"cancel_active": false, "require_settled": true}, nil)
+}
+
 func (client *Client) ControlState(ctx context.Context) (harness.ControlState, error) {
 	var state harness.ControlState
 	err := client.request(ctx, http.MethodGet, "/api/control/state", nil, &state)

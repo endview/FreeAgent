@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/endview/freeagent/internal/harness"
+	"github.com/endview/freeagent/internal/instancehost"
 )
 
 type frontendSettingsMap struct {
@@ -123,6 +124,13 @@ func TestSettingsContractCoverage(t *testing.T) {
 		}
 	}
 	coordinationFields := map[string]bool{}
+	hostFields := map[string]bool{}
+	configFieldPaths(reflect.TypeFor[instancehost.Settings](), "host", hostFields)
+	for path := range hostFields {
+		if !extras[path] {
+			t.Errorf("unregistered host setting %s", path)
+		}
+	}
 	configFieldPaths(reflect.TypeFor[harness.CoordinationSettings](), "coordination", coordinationFields)
 	for path := range coordinationFields {
 		if !extras[path] {

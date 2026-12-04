@@ -14,6 +14,7 @@ import (
 	"github.com/endview/freeagent/internal/chatui"
 	"github.com/endview/freeagent/internal/handoff"
 	"github.com/endview/freeagent/internal/harness"
+	"github.com/endview/freeagent/internal/instancehost"
 	"github.com/endview/freeagent/internal/publicweb"
 )
 
@@ -84,6 +85,10 @@ func startLocalOwnerMode(ctx context.Context, tasks *harness.TaskService, data s
 	}
 	handler.SetGeneration(published.Info.Generation)
 	handler.SetOwnerInfo(published.Info)
+	if registered && !item.Named {
+		handler.SetHostManagement(&instancehost.Manager{CoreID: tasks.CoreID(), Backend: hostRuntime(),
+			Authority: func() (string, string, error) { return hostAdministrator(data) }})
+	}
 	var publicHandler *chatui.PublicServer
 	var publicSocket *publicweb.SocketServer
 	if tasks.Config().PublicWeb.Effective().Enabled {

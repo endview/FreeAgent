@@ -2,189 +2,185 @@ package main
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"flag"
-	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/endview/freeagent/internal/apppaths"
-	"github.com/endview/freeagent/internal/handoff"
-	"github.com/endview/freeagent/internal/harness"
+	"github.com/endview/freeagent/internal/instancehost"
 	"github.com/endview/freeagent/internal/postgres"
 )
 
-func registerExistingDefault() error {
-	data, err := apppaths.DataDir()
-	if err != nil {
-		return err
-	}
-	if _, err = os.Stat(filepath.Join(data, postgres.ConfigFile)); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	c, err := postgres.Read(filepath.Join(data, postgres.ConfigFile))
-	if err != nil {
-		return err
-	}
-	keys, err := apppaths.KeysFileFor(data)
-	if err != nil {
-		return err
-	}
-	_, err = apppaths.RegisterInstance(apppaths.Instance{CoreID: c.CoreID, DataDir: data, KeysFile: keys})
-	return err
-}
+func registerExistingDefault() error { return instancehost.RegisterDefault() }
 
+func hostRuntime() instancehost.Runtime {
+	exe, _ := os.Executable()
+	return instancehost.Runtime{Executable: exe}
+}
 func runInstance(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return usageErr("instance <create|list|start|stop|url> [name] [--workspace DIR]")
+		return usageErr("instance <create|list|start|stop|url|host>")
 	}
-	action := args[0]
-	if action == "list" {
-		if err := registerExistingDefault(); err != nil {
-			return err
-		}
-		items, err := apppaths.Instances()
+	if err := registerExistingDefault(); err != nil {
+		return err
+	}
+	if args[0] == "host" {
+		return runInstanceHost(ctx, args[1:], stdout, stderr)
+	}
+	rt := hostRuntime()
+	if args[0] == "list" {
+		rows, err := rt.List(ctx)
 		if err != nil {
 			return err
 		}
+		// Keep the CLI's local routing information available to existing callers.
 		type view struct {
 			apppaths.Instance
 			Running bool   `json:"running"`
 			Origin  string `json:"origin,omitempty"`
 		}
-		rows := make([]view, 0, len(items))
-		for _, item := range items {
-			v := view{Instance: item}
-			if info, _, _, e := handoff.Read(item.DataDir); e == nil {
-				probe, cancel := context.WithTimeout(ctx, time.Second)
-				client, e := interactiveOwner(probe, item.DataDir)
-				if e == nil {
-					_, e = client.State(probe)
-				}
-				cancel()
-				if e == nil {
-					v.Running = true
-					v.Origin = info.Origin
+		result := []view{}
+		for _, v := range rows {
+			item, e := apppaths.FindInstance(v.Name)
+			if e != nil {
+				return e
+			}
+			row := view{Instance: item, Running: v.State == "running"}
+			if row.Running {
+				if client, e := instancehost.Client(ctx, item); e == nil {
+					row.Origin = client.Origin
 				}
 			}
-			rows = append(rows, v)
+			result = append(result, row)
 		}
-		return writeJSON(stdout, map[string]any{"instances": rows, "notice": "同一系统账号下的实例之间，命令执行不隔离"})
+		return writeJSON(stdout, map[string]any{"instances": result, "notice": "同一系统账号下的实例之间，命令执行不隔离"})
 	}
 	if len(args) < 2 {
 		return usageErr("instance: name required")
 	}
 	name := args[1]
-	if action == "create" {
+	switch args[0] {
+	case "create":
 		flags := flag.NewFlagSet("instance create", flag.ContinueOnError)
 		flags.SetOutput(stderr)
-		workspace := flags.String("workspace", "", "workspace outside private application state")
+		workspace := flags.String("workspace", "", "absolute workspace")
 		if err := flags.Parse(args[2:]); err != nil {
 			return err
 		}
 		if flags.NArg() != 0 || *workspace == "" {
 			return usageErr("instance create NAME --workspace DIR")
 		}
-		if os.Getenv(postgres.ServiceFileEnv) != "" {
-			return errors.New("instance: unset FREEAGENT_PG_SERVICE_FILE; named instances require their own managed PostgreSQL")
-		}
-		if err := registerExistingDefault(); err != nil {
-			return err
-		}
-		base, err := apppaths.InstanceDirectory(name)
-		if err != nil {
-			return err
-		}
-		if _, err = os.Lstat(base); !errors.Is(err, os.ErrNotExist) {
-			return errors.New("instance: directory already exists or is unavailable")
-		}
 		work, err := filepath.Abs(*workspace)
 		if err != nil {
 			return err
 		}
-		if err = os.MkdirAll(work, 0700); err != nil {
+		if err = rt.Create(ctx, name, work); err != nil {
 			return err
 		}
-		data := filepath.Join(base, apppaths.DataFormat)
-		files, err := harness.NewFileTools(work, data)
-		if err != nil {
-			return err
-		}
-		files.Close()
-		if err = harness.InitStore(ctx, data); err != nil {
-			return err
-		}
-		if err = harness.WriteConfig(data, harness.DefaultConfig(work)); err != nil {
-			return err
-		}
-		c, err := postgres.Read(filepath.Join(data, postgres.ConfigFile))
-		if err != nil {
-			return err
-		}
-		item, err := apppaths.RegisterInstance(apppaths.Instance{Name: name, CoreID: c.CoreID, DataDir: data, KeysFile: filepath.Join(base, "keys.json"), Named: true})
+		item, err := apppaths.FindInstance(name)
 		if err != nil {
 			return err
 		}
 		return writeJSON(stdout, item)
-	}
-	item, err := apppaths.FindInstance(name)
-	if err != nil {
-		return err
-	}
-	if action == "stop" || action == "url" {
-		return runOwner(ctx, []string{action, "--data-dir", item.DataDir}, stdout, stderr)
-	}
-	if action != "start" || len(args) != 2 {
-		return usageErr("instance <start|stop|url> NAME")
-	}
-	if os.Getenv(postgres.ServiceFileEnv) != "" {
-		return errors.New("instance: unset FREEAGENT_PG_SERVICE_FILE before starting a named instance")
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	logs := filepath.Join(filepath.Dir(item.DataDir), "logs")
-	if err = os.MkdirAll(logs, 0700); err != nil {
-		return err
-	}
-	log, err := os.OpenFile(filepath.Join(logs, "owner.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer log.Close()
-	child := exec.Command(exe, "web", "--data-dir", item.DataDir, "--port", "0", "--private-daemon")
-	child.Stdout, child.Stderr = log, log
-	detachInstance(child)
-	if err = child.Start(); err != nil {
-		return err
-	}
-	go child.Wait()
-	deadline := time.NewTimer(30 * time.Second)
-	defer deadline.Stop()
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-deadline.C:
-			return fmt.Errorf("instance: startup not confirmed; inspect %s", filepath.Join(logs, "owner.log"))
-		case <-tick.C:
-			probe, cancel := context.WithTimeout(ctx, time.Second)
-			client, e := interactiveOwner(probe, item.DataDir)
-			if e == nil {
-				_, e = client.State(probe)
-			}
-			cancel()
-			if e == nil {
-				return writeJSON(stdout, map[string]any{"name": name, "core_id": item.CoreID, "origin": client.Origin, "running": true})
-			}
+	case "start":
+		if len(args) != 2 {
+			return usageErr("instance start NAME")
 		}
+		if err := rt.Start(ctx, name); err != nil {
+			return err
+		}
+		item, err := apppaths.FindInstance(name)
+		if err != nil {
+			return err
+		}
+		client, err := instancehost.Client(ctx, item)
+		if err != nil {
+			return err
+		}
+		return writeJSON(stdout, map[string]any{"name": name, "core_id": item.CoreID, "origin": client.Origin, "running": true})
+	case "stop":
+		if len(args) != 2 {
+			return usageErr("instance stop NAME")
+		}
+		if err := rt.Stop(ctx, name); err != nil {
+			return err
+		}
+		return writeJSON(stdout, map[string]bool{"stopped": true})
+	case "url":
+		if len(args) != 2 {
+			return usageErr("instance url NAME")
+		}
+		url, err := rt.Entry(ctx, name)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(stdout, url+"\n")
+		return err
+	default:
+		return usageErr("unsupported instance action")
+	}
+}
+
+func runInstanceHost(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	if len(args) < 1 {
+		return usageErr("instance host <status|configure|approve|reject> [--workspace-root DIR] [--public] [--visible-json NAMES] [--revision N] [--id ID --hash HASH]")
+	}
+	flags := flag.NewFlagSet("instance host", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	root := flags.String("workspace-root", "", "workspace parent")
+	pub := flags.Bool("public", false, "allow authenticated public requests")
+	names := flags.String("visible-json", "[]", "visible instance names JSON")
+	revision := flags.Uint64("revision", 0, "expected host settings or request revision")
+	id := flags.String("id", "", "request ID")
+	hash := flags.String("hash", "", "preview digest")
+	if err := flags.Parse(args[1:]); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return usageErr("unexpected host arguments")
+	}
+	item, err := apppaths.FindInstance("default")
+	if err != nil {
+		return err
+	}
+	m := instancehost.Manager{CoreID: item.CoreID, Backend: hostRuntime(), Authority: func() (string, string, error) { return hostAdministrator(item.DataDir) }}
+	switch args[0] {
+	case "status":
+		s, err := m.Snapshot(ctx, instancehost.Actor{})
+		if err != nil {
+			return err
+		}
+		return writeJSON(stdout, s)
+	case "inspect":
+		result, err := m.Inspect(*id, instancehost.Actor{})
+		if err != nil {
+			return err
+		}
+		return writeJSON(stdout, result)
+	case "configure":
+		var visible []string
+		if err = json.Unmarshal([]byte(*names), &visible); err != nil {
+			return err
+		}
+		if err = m.Configure(ctx, instancehost.Settings{WorkspaceRoot: *root, PublicEnabled: *pub, PublicNames: visible}, *revision); err != nil {
+			return err
+		}
+		s, err := m.Snapshot(ctx, instancehost.Actor{})
+		if err != nil {
+			return err
+		}
+		return writeJSON(stdout, s)
+	case "approve", "reject":
+		result, err := m.Decide(ctx, instancehost.Command{Action: args[0], ID: *id, Hash: *hash, Revision: *revision}, instancehost.Actor{})
+		if err != nil {
+			return err
+		}
+		return writeJSON(stdout, result)
+	default:
+		return usageErr("unsupported host management action")
 	}
 }
 

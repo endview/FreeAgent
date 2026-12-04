@@ -4,6 +4,8 @@ M0/M1 的本机开发版功能，位于 `codex/multicore-local-mailbox`。跨机
 
 ## 创建两个实例
 
+Web 也已提供本机实例创建、启动、停止及目标页面入口，见[多 Core Web 首版](MULTI_CORE_WEB_IMPLEMENTATION_2026-12-05.md)。本页的 CLI 仍可独立使用，公网申请必须由本机批准。
+
 发行包需包含当前平台的托管 PostgreSQL 运行时。每个命名实例单独运行 PG，不使用 `FREEAGENT_PG_SERVICE_FILE` 指定的外部服务。工作区应放在 FreeAgent 私有根以外。
 
 ```text

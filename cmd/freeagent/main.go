@@ -113,6 +113,10 @@ memory <scopes|list|read|save|save-result|update|disable|enable|delete|copy|impo
 chat [--resume <session>]
 web [--port <number>]
 instance create <name> --workspace <directory>
+instance host status
+instance host configure --workspace-root <directory> --revision <n> [--public] [--visible-json '["review"]']
+instance host approve --id <request-id> --hash <preview-hash> --revision <n>
+instance host reject --id <request-id> --hash <preview-hash> --revision <n>
 instance <list|start|stop|url> [<name>]
   --instance <name> before a runtime command selects its data, keys and Owner.
 coord <init|start|stop> <name>

@@ -20,6 +20,7 @@ import (
 	"github.com/endview/freeagent/internal/buildinfo"
 	"github.com/endview/freeagent/internal/handoff"
 	"github.com/endview/freeagent/internal/harness"
+	"github.com/endview/freeagent/internal/instancehost"
 	"github.com/endview/freeagent/internal/publicweb"
 )
 
@@ -33,6 +34,7 @@ type Stream struct {
 
 // Server owns only transport state; TaskService owns execution and persistence.
 type Server struct {
+	hostManagement  *instancehost.Manager
 	clients         map[string]time.Time
 	clientRequests  int
 	idleOnce        sync.Once
@@ -311,6 +313,9 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 	if server.channelsAPI(writer, request) {
+		return
+	}
+	if server.instancesAPI(writer, request) {
 		return
 	}
 	if server.controlAPI(writer, request) {

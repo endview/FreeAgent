@@ -1,0 +1,730 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ArrowRight,
+  Box,
+  Check,
+  ChevronRight,
+  ClipboardList,
+  Cpu,
+  Inbox,
+  Link2,
+  Monitor,
+  Play,
+  Plus,
+  RefreshCw,
+  Server,
+  Settings2,
+  Square,
+  X,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Choice } from "@/components/Choice";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { api } from "@/lib/api/client";
+import { Field, Result } from "@/features/settings/shared";
+import "./core-page.css";
+type Instance = {
+  name: string;
+  core_id: string;
+  named: boolean;
+  current: boolean;
+  state: string;
+  model: string;
+  paired: boolean;
+  receiving: boolean;
+  revision: string;
+};
+type Settings = {
+  revision: number;
+  core_id: string;
+  workspace_root: string;
+  public_enabled: boolean;
+  public_names: string[];
+};
+type Request = {
+  id: string;
+  hash: string;
+  revision: number;
+  operation: string;
+  target: string;
+  workspace?: string;
+  mailbox?: string;
+  model_source?: string;
+  status: string;
+  created: string;
+  expires: string;
+  reason?: string;
+};
+type Snapshot = {
+  supported: boolean;
+  enabled: boolean;
+  local: boolean;
+  revision: number;
+  instances: Instance[];
+  requests: Request[];
+  settings?: Settings;
+  mailboxes?: { name: string; coord_id: string }[];
+};
+const verbs: Record<string, string> = {
+  create: "创建",
+  start: "启动",
+  stop: "停止",
+  pair: "配对",
+};
+const states: Record<string, string> = {
+  pending: "等待本机确认",
+  executing: "执行中，尚未核实",
+  done: "已完成",
+  expired: "已过期",
+  rejected: "已拒绝",
+  unverified: "结果待核实",
+  preview: "预览尚未提交",
+};
+export default function CorePage({ onChat }: { onChat: () => void }) {
+  const [data, setData] = useState<Snapshot | null>(null),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState(""),
+    [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState("instances"),
+    [selected, setSelected] = useState("");
+  const [modal, setModal] = useState<string | null>(null),
+    [name, setName] = useState(""),
+    [request, setRequest] = useState<Request | null>(null);
+  const [root, setRoot] = useState(""),
+    [pub, setPub] = useState(false),
+    [visible, setVisible] = useState<string[]>([]);
+  const [mailbox, setMailbox] = useState(""),
+    [modelSource, setModelSource] = useState("");
+  const key = useRef(""),
+    target = useRef(""),
+    sequence = useRef(0),
+    origin = useRef<HTMLElement | null>(null);
+  const reload = useCallback(async () => {
+    const version = ++sequence.current;
+    const result = await api<Snapshot>("instances");
+    if (version === sequence.current) {
+      setData(result);
+      setError("");
+    }
+    return result;
+  }, []);
+  useEffect(() => {
+    reload().catch((e) => setError(e.message));
+    return () => {
+      ++sequence.current;
+    };
+  }, [reload]);
+  const instance =
+    data?.instances.find((i) => i.name === selected) ??
+    data?.instances.find((i) => i.current) ??
+    data?.instances[0];
+  const pending =
+    data?.requests.filter((r) => r.status === "pending").length ?? 0;
+  async function perform(fn: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function open(action: string, i?: Instance, r?: Request) {
+    setMailbox(data?.mailboxes?.[0]?.name ?? "");
+    setModelSource("");
+    origin.current = document.activeElement as HTMLElement;
+    setModal(action);
+    setError("");
+    setName("");
+    setRequest(r ?? null);
+    key.current = crypto.randomUUID();
+    target.current = i?.name ?? "";
+    if (action === "configure") {
+      setRoot(data?.settings?.workspace_root ?? "");
+      setPub(data?.settings?.public_enabled ?? false);
+      setVisible(data?.settings?.public_names ?? []);
+    }
+  }
+  async function entry(settings = false) {
+    await perform(async () => {
+      if (!instance) return;
+      const result = await api<{ url: string }>("instances", {
+        action: "entry",
+        target: instance.name,
+      });
+      const u = new URL(result.url);
+      if (settings) {
+        u.searchParams.set("view", "settings");
+        u.searchParams.set("section", "providers");
+      }
+      window.location.assign(u.href);
+    });
+  }
+  async function submit() {
+    await perform(async () => {
+      if (modal === "configure") {
+        await api("instances", {
+          action: "configure",
+          revision: data?.revision ?? 0,
+          settings: {
+            workspace_root: root,
+            public_enabled: pub,
+            public_names: visible,
+          },
+        });
+        setModal(null);
+        await reload();
+        setNotice("主机管理设置已保存。");
+        return;
+      }
+      if (modal === "help") {
+        setModal(null);
+        return;
+      }
+      if (!request) {
+        if (modal === "pair" && (!mailbox || !modelSource)) {
+          setError("请选择邮箱和此 Core 实际使用的模型来源。");
+          return;
+        }
+        const p = await api<Request>("instances", {
+          action: "preview",
+          request_key: key.current,
+          operation: modal,
+          target: modal === "create" ? name.trim() : target.current,
+          ...(modal === "pair" ? { mailbox, model_source: modelSource } : {}),
+        });
+        setRequest(p);
+        return;
+      }
+      const result = await api<Request>("instances", {
+        action: modal === "approve" ? "approve" : "submit",
+        id: request.id,
+        hash: request.hash,
+        revision: request.revision,
+      });
+      setNotice(
+        result.operation === "pair" && result.status === "done"
+          ? "配对已保存。无在途任务时分别重启双方 Owner；不会自动开启接单。"
+          : (states[result.status] ?? result.status),
+      );
+      setModal(null);
+      setRequest(null);
+      if (result.operation === "create" && result.status === "done")
+        setSelected(result.target);
+      if (result.status === "pending") setTab("requests");
+      await reload();
+    });
+  }
+  const local = data?.local === true;
+  return (
+    <section
+      className="settings-detail core-workbench"
+      aria-label="多 Core 管理"
+    >
+      <div className="settings-content">
+        <div className="cw-title">
+          <div>
+            <h1 className="settings-heading">多 Core</h1>
+            <p className="cw-meta">
+              <Server size={15} />
+              {data
+                ? data.instances.length +
+                  " 个实例，" +
+                  data.instances.filter((i) => i.state === "running").length +
+                  " 个运行中"
+                : "正在核实实例状态…"}
+            </p>
+          </div>
+          <div className="cw-actions">
+            <Button
+              variant="ghost"
+              disabled={busy}
+              aria-label="刷新实例"
+              onClick={() =>
+                void perform(async () => {
+                  await reload();
+                })
+              }
+            >
+              <RefreshCw />
+            </Button>
+            {local && data?.settings && (
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => open("configure")}
+              >
+                <Settings2 />
+                主机设置
+              </Button>
+            )}
+            <Button
+              disabled={busy || !data?.enabled}
+              onClick={() => open("create")}
+            >
+              <Plus />
+              {local ? "创建 Core" : "申请创建 Core"}
+            </Button>
+          </div>
+        </div>
+        <Result error={error} text={notice} />
+        {data && !data.enabled && (
+          <p className="cw-note cw-disabled">
+            {!data.supported
+              ? "此 Core 不提供主机管理，请使用默认 Core 的本机入口。"
+              : local
+                ? "先在主机设置中登记新实例的工作区目录，再创建 Core。"
+                : "主机管理申请未开放。请在服务器本机入口启用；当前 Core 仍可正常对话。"}
+          </p>
+        )}
+        <div className="settings-space-tabs">
+          <button
+            aria-current={tab === "instances" ? "page" : undefined}
+            onClick={() => setTab("instances")}
+          >
+            实例列表
+          </button>
+          <button
+            aria-current={tab === "requests" ? "page" : undefined}
+            onClick={() => setTab("requests")}
+          >
+            管理请求{pending > 0 && <span className="cw-count">{pending}</span>}
+          </button>
+        </div>
+        {tab === "instances" && instance ? (
+          <div className="cw-columns">
+            <div className="cw-roster" aria-label="实例列表">
+              {data?.instances.map((i) => (
+                <button
+                  key={i.core_id}
+                  className="cw-instance"
+                  aria-pressed={instance.core_id === i.core_id}
+                  onClick={() => setSelected(i.name)}
+                >
+                  <Box size={18} />
+                  <span>
+                    <strong>{i.name}</strong>
+                    <small>
+                      {i.current
+                        ? "当前 Core"
+                        : i.named
+                          ? "独立实例"
+                          : "默认实例"}
+                    </small>
+                  </span>
+                  <ChevronRight size={15} />
+                </button>
+              ))}
+            </div>
+            <div className="cw-details">
+              <div className="cw-ident">
+                <div>
+                  <h2>{instance.name}</h2>
+                  <p>
+                    {instance.current
+                      ? "当前实例"
+                      : instance.named
+                        ? "独立实例"
+                        : "默认实例"}
+                  </p>
+                </div>
+                <span
+                  className={
+                    instance.state === "running" ? "cw-running" : "cw-stopped"
+                  }
+                >
+                  {instance.state === "running" ? (
+                    <Play size={12} />
+                  ) : (
+                    <Square size={11} />
+                  )}{" "}
+                  {(
+                    {
+                      running: "运行中",
+                      stopped: "已停止",
+                      unverified: "状态未核实",
+                    } as Record<string, string>
+                  )[instance.state] ?? "未核实"}
+                </span>
+              </div>
+              <dl>
+                {(
+                  [
+                    [Cpu, "默认模型", instance.model || "未配置"],
+                    [
+                      Monitor,
+                      "Web 入口",
+                      instance.current
+                        ? local
+                          ? "当前本机入口"
+                          : "当前公网入口"
+                        : "仅本机",
+                    ],
+                    [Link2, "协作邮箱", instance.paired ? "已配对" : "未配对"],
+                    [
+                      Inbox,
+                      "接受委派",
+                      instance.receiving
+                        ? "已开启"
+                        : instance.state === "running"
+                          ? "未开启"
+                          : "未核实",
+                    ],
+                  ] as const
+                ).map(([Icon, k, v]) => (
+                  <div key={k}>
+                    <dt>
+                      <Icon size={15} />
+                      {k}
+                    </dt>
+                    <dd>{v}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="cw-actions">
+                {instance.current ? (
+                  <Button variant="outline" onClick={onChat}>
+                    进入当前会话
+                    <ArrowRight />
+                  </Button>
+                ) : (
+                  <>
+                    {local && instance.state === "running" && (
+                      <>
+                        <Button
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void entry()}
+                        >
+                          进入会话
+                          <ArrowRight />
+                        </Button>
+                        <Button
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void entry(true)}
+                        >
+                          配置模型
+                        </Button>
+                      </>
+                    )}
+                    {instance.named && data?.enabled && (
+                      <Button
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() =>
+                          open(
+                            instance.state === "running" ? "stop" : "start",
+                            instance,
+                          )
+                        }
+                      >
+                        {instance.state === "running" ? <Square /> : <Play />}
+                        {local ? "" : "申请"}
+                        {instance.state === "running" ? "停止" : "启动"}
+                      </Button>
+                    )}
+                  </>
+                )}
+                {local && (
+                  <Button
+                    variant="ghost"
+                    disabled={busy || !data?.enabled}
+                    onClick={() =>
+                      open(data?.mailboxes?.length ? "pair" : "help", instance)
+                    }
+                  >
+                    协作接入
+                  </Button>
+                )}
+              </div>
+              <p className="cw-note">
+                {instance.current
+                  ? "此实例承载当前 Web 入口，不在这里停止。"
+                  : local
+                    ? "模型和协作授权属于此实例；创建和启动不会开放接单。"
+                    : "此实例仅有本机入口。当前登录不授予它的会话访问权限。"}
+              </p>
+            </div>
+          </div>
+        ) : tab === "requests" ? (
+          <div className="cw-tickets">
+            {!data?.requests.length ? (
+              <div className="cw-empty">
+                <ClipboardList size={22} />
+                <h2>暂无管理请求</h2>
+                <p>公网申请的创建和启停操作会显示在这里。</p>
+              </div>
+            ) : (
+              data.requests.map((r) => (
+                <div className="cw-ticket" key={r.id}>
+                  <ClipboardList size={17} />
+                  <div>
+                    <strong>
+                      {verbs[r.operation]} {r.target}
+                    </strong>
+                    <small>
+                      {states[r.status] ?? r.status} ·{" "}
+                      {new Date(r.created).toLocaleString()}
+                    </small>
+                    <small>请求 {r.id}</small>
+                    {r.reason && <p>{r.reason}</p>}
+                  </div>
+                  {local && r.status === "pending" && (
+                    <div className="cw-actions">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => open("approve", undefined, r)}
+                      >
+                        <Check />
+                        核对
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() =>
+                          void perform(async () => {
+                            await api("instances", {
+                              action: "reject",
+                              id: r.id,
+                              hash: r.hash,
+                              revision: r.revision,
+                            });
+                            await reload();
+                          })
+                        }
+                      >
+                        <X />
+                        拒绝
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        ) : (
+          <p className="loading-label">正在读取实例…</p>
+        )}
+        <p className="cw-note cw-isolation">
+          同一系统账号下，命令执行不隔离。请只管理自己信任的 Core。
+        </p>
+      </div>
+      <Dialog
+        open={modal !== null}
+        onOpenChange={(v) => {
+          if (!busy && !v) setModal(null);
+        }}
+      >
+        <DialogContent
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            if (origin.current?.isConnected) origin.current.focus();
+          }}
+        >
+          {modal && (
+            <form
+              className="cw-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submit();
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>
+                  {modal === "configure"
+                    ? "主机设置"
+                    : modal === "help"
+                      ? "协作接入"
+                      : modal === "approve"
+                        ? "批准原管理请求"
+                        : request
+                          ? "确认 " +
+                            (verbs[request.operation] ?? "") +
+                            request.target
+                          : (verbs[modal] ?? "") + " Core"}
+                </DialogTitle>
+                <DialogDescription>
+                  {modal === "configure"
+                    ? "仅本机可更改。公网申请不会自动获得执行权限。"
+                    : modal === "help"
+                      ? "本机配对完成后，在目标 Core 的接单设置中选择专用空间和目录。"
+                      : request
+                        ? "请核对原操作。只执行此项，不开放接单、不继承凭据。"
+                        : local
+                          ? "先预览目标，再确认执行。"
+                          : "先预览，再提交给本机管理员确认。"}
+                </DialogDescription>
+              </DialogHeader>
+              {modal === "configure" ? (
+                <>
+                  <Field
+                    label="新实例工作区根目录"
+                    hint="每个实例使用该目录下同名子目录，不使用 FreeAgent 私有目录。"
+                  >
+                    <input
+                      required
+                      value={root}
+                      onChange={(e) => setRoot(e.target.value)}
+                    />
+                  </Field>
+                  <label className="check-line">
+                    <input
+                      type="checkbox"
+                      checked={pub}
+                      onChange={(e) => setPub(e.target.checked)}
+                    />
+                    允许已登录公网管理员申请创建和启停
+                  </label>
+                  {pub &&
+                    data?.instances
+                      .filter((i) => !i.current)
+                      .map((i) => (
+                        <label className="check-line" key={i.name}>
+                          <input
+                            type="checkbox"
+                            checked={visible.includes(i.name)}
+                            onChange={(e) =>
+                              setVisible(
+                                e.target.checked
+                                  ? [...visible, i.name]
+                                  : visible.filter((v) => v !== i.name),
+                              )
+                            }
+                          />
+                          在公网显示 {i.name}
+                        </label>
+                      ))}
+                </>
+              ) : modal === "help" ? (
+                <div className="cw-note">
+                  <p>在主机终端创建邮箱并配对，或使用已有邮箱：</p>
+                  <pre>
+                    <code>{`freeagent coord init review\nfreeagent coord start review\nfreeagent coord pair review --instance default --model-source official\nfreeagent coord pair review --instance ${target.current || "目标实例"} --model-source official`}</code>
+                  </pre>
+                  <p>
+                    模型来源请按实际选择 local、official 或
+                    relay。配对后需确认无在途任务再重启；此处不会自动配对或停止实例。
+                  </p>
+                </div>
+              ) : request ? (
+                <dl className="cw-review">
+                  <dt>目标</dt>
+                  <dd>{request.target}</dd>
+                  <dt>操作</dt>
+                  <dd>{verbs[request.operation]}</dd>
+                  {request.mailbox && (
+                    <>
+                      <dt>邮箱</dt>
+                      <dd>{request.mailbox}</dd>
+                      <dt>模型来源</dt>
+                      <dd>{request.model_source}</dd>
+                    </>
+                  )}
+                  {request.workspace && (
+                    <>
+                      <dt>工作区</dt>
+                      <dd>{request.workspace}</dd>
+                    </>
+                  )}
+                  <dt>请求号</dt>
+                  <dd>{request.id}</dd>
+                  <dt>有效期</dt>
+                  <dd>{new Date(request.expires).toLocaleString()}</dd>
+                </dl>
+              ) : modal === "pair" ? (
+                <>
+                  <Choice
+                    label="本机邮箱"
+                    value={mailbox}
+                    options={(data?.mailboxes ?? []).map((b) => [
+                      b.name,
+                      b.name,
+                    ])}
+                    onChange={setMailbox}
+                  />
+                  <Choice
+                    label="此 Core 的模型来源"
+                    value={modelSource}
+                    options={[
+                      ["local", "本机"],
+                      ["official", "官方"],
+                      ["relay", "中转"],
+                    ]}
+                    onChange={setModelSource}
+                  />
+                  <p className="cw-note">
+                    仅保存配对凭据。确认无在途任务后，分别重启双方 Owner；默认
+                    Core 需通过本机维护重启。不会自动开启接单。
+                  </p>
+                </>
+              ) : modal === "create" ? (
+                <Field
+                  label="实例名称"
+                  hint="小写字母开头，最多 48 位，可用数字和连字符。"
+                >
+                  <input
+                    required
+                    autoFocus
+                    maxLength={48}
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      key.current = crypto.randomUUID();
+                    }}
+                    pattern="[a-z][a-z0-9-]{0,47}"
+                    placeholder="例如 research"
+                  />
+                </Field>
+              ) : (
+                <p>
+                  {target.current}：{verbs[modal]}
+                </p>
+              )}
+              <Result error={error} />
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => setModal(null)}
+                >
+                  取消
+                </Button>
+                <Button type="submit" disabled={busy}>
+                  {busy
+                    ? "正在处理…"
+                    : modal === "configure"
+                      ? "保存设置"
+                      : modal === "help"
+                        ? "知道了"
+                        : modal === "approve"
+                          ? "确认批准"
+                          : request
+                            ? local
+                              ? "确认执行"
+                              : "提交请求"
+                            : "预览操作"}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
