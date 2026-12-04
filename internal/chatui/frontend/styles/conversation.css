@@ -885,6 +885,28 @@
 .coordination-panel input[type="checkbox"] {
   width: auto;
 }
+.coordination-panel input:not([type="checkbox"]),
+.coordination-panel textarea {
+  min-height: 44px;
+  padding: 12px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+}
+.coordination-panel textarea {
+  min-height: 96px;
+}
+.coordination-panel label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+}
+.coordination-panel input:focus-visible,
+.coordination-panel textarea:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
 .coordination-panel pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
