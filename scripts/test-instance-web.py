@@ -15,7 +15,6 @@ def main():
   if r.returncode:raise RuntimeError('Isolated CLI failed: '+args[0])
   return r.stdout
  cli('init','--data-dir',str(data),'--workspace',str(work));cli('config','model','--id','echo','--provider','echo')
- cli('coord','init','review');cli('coord','start','review')
  log=(root/'owner.log').open('wb');owner=subprocess.Popen([str(engine),'web','--data-dir',str(data),'--port','0','--private-daemon'],env=env,stdout=log,stderr=log)
  passed=False
  try:
@@ -29,9 +28,9 @@ def main():
   print(json.dumps({'ok':True,'artifacts':str(root/'browser'),'kept_default':a.keep}))
   return 0
  finally:
-  try:cli('coord','stop','review')
-  except Exception:pass
   if not (a.keep and passed):
+   try:cli('coord','stop','review')
+   except Exception:pass
    try:cli('instance','stop','review')
    except Exception:pass
    if owner.poll() is None:

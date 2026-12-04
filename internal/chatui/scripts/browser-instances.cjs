@@ -17,6 +17,12 @@ const fs=require('fs'),path=require('path'),assert=require('node:assert/strict')
   await button('主机设置').click();
   await page.getByLabel('新实例工作区根目录',{exact:true}).fill(path.join(root,'workspaces'));
   await button('保存设置').click();
+  await button('协作邮箱').click();await page.getByText('尚未创建协作邮箱。',{exact:true}).waitFor();
+  await button('创建邮箱').click();await page.getByRole('textbox',{name:'邮箱名称',exact:true}).fill('review');
+  await button('预览操作').click();await button('确认执行').click();
+  await button('启动邮箱').click();await button('预览操作').click();await button('确认执行').click();
+  await button('选择要配对的 Core').waitFor();checks.web_mailbox_bootstrap=true;
+  await page.reload();await button('协作邮箱').click();await button('选择要配对的 Core').click();
   await button('创建 Core').click();await page.getByLabel('实例名称',{exact:true}).fill('review');
   await button('预览操作').click();await page.getByText('确认 创建review',{exact:true}).waitFor();
   assert.equal((await page.request.get(info.origin+'/api/instances',{headers:{'X-FreeAgent-Key':secret}})).status(),200);

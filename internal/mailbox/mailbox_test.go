@@ -84,6 +84,53 @@ func TestMailboxTransportIdempotencyAndAccess(t *testing.T) {
 	}
 }
 
+func TestMailboxOneSenderTwoRecipients(t *testing.T) {
+	s, data, a, b := fixture(t)
+	c := strings.Repeat("c", 64)
+	if err := RegisterMember(t.Context(), data, "C", c, "local", false); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(s)
+	defer server.Close()
+	clients := map[string]*Client{}
+	for name, key := range map[string]string{"A": a, "B": b, "C": c} {
+		client, err := NewClient(server.URL, key, s.CoordID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clients[name] = client
+	}
+	roster, err := clients["A"].Fetch(t.Context(), 0, 0, false)
+	if err != nil || len(roster.Members) != 3 {
+		t.Fatal("three members", err)
+	}
+	for _, name := range []string{"B", "C"} {
+		message := task("task-" + name)
+		message.Recipient = name
+		message.Body = json.RawMessage(fmt.Sprintf(`{"request_key":"request-%s","instructions":"inspect"}`, name))
+		if _, err = clients["A"].Send(t.Context(), message); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"B", "C"} {
+		batch, e := clients[name].Fetch(t.Context(), 0, 0, false)
+		if e != nil || len(batch.Messages) != 1 || batch.Messages[0].MessageID != "task-"+name || batch.Messages[0].Recipient != name {
+			t.Fatal("incorrect recipient", name, e)
+		}
+		if _, e = clients[name].Ack(t.Context(), batch.Messages[0]); e != nil {
+			t.Fatal(e)
+		}
+		result := Envelope{MessageID: "result-" + name, Recipient: "A", Kind: "result", Body: json.RawMessage(fmt.Sprintf(`{"request_key":"request-%s"}`, name))}
+		if _, e = clients[name].Send(t.Context(), result); e != nil {
+			t.Fatal(e)
+		}
+	}
+	received, e := clients["A"].Fetch(t.Context(), 0, 0, false)
+	if e != nil || len(received.Messages) != 2 || received.Messages[0].Sender != "B" || received.Messages[1].Sender != "C" {
+		t.Fatal("results not distinguished", e)
+	}
+}
+
 type sqlNullString = sql.NullString
 
 func TestMailboxCapacityPaginationAndRetention(t *testing.T) {

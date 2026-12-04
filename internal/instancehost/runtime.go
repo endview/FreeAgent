@@ -43,6 +43,7 @@ type Runtime struct{ Executable string }
 type Mailbox struct {
 	Name   string `json:"name"`
 	CoreID string `json:"coord_id"`
+	State  string `json:"state"`
 }
 type PairBackend interface {
 	Mailboxes() ([]Mailbox, error)
@@ -77,7 +78,7 @@ func (r Runtime) Mailboxes() ([]Mailbox, error) {
 		if err != nil {
 			continue
 		}
-		result = append(result, Mailbox{Name: strings.TrimPrefix(e.Name(), "mailbox-"), CoreID: c.CoreID})
+		result = append(result, Mailbox{Name: strings.TrimPrefix(e.Name(), "mailbox-"), CoreID: c.CoreID, State: mailboxState(directory, c.CoreID)})
 	}
 	return result, nil
 }

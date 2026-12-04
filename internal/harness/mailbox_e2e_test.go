@@ -47,6 +47,114 @@ func mailboxCore(t *testing.T, model ModelClient) *TaskService {
 	return NewTaskService(NewService(store, config, Adapters{Model: model, Tools: files, Keys: NewKeyStore(filepath.Join(base, "keys.json"))}))
 }
 
+func TestMailboxDelegateToTwoCores(t *testing.T) {
+	ctx := t.Context()
+	var calls [3]int
+	labels := []string{"sender", "result-b", "result-c"}
+	cores := make([]*TaskService, 3)
+	for i := range cores {
+		cores[i] = mailboxCore(t, modelFunc(func(context.Context, ModelRequest, func(string)) (ModelResponse, error) {
+			calls[i]++
+			return ModelResponse{Content: labels[i]}, nil
+		}))
+	}
+	dir := filepath.Join(t.TempDir(), "mailbox")
+	if _, err := mailbox.Init(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	s, err := mailbox.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	server := httptest.NewServer(s)
+	defer server.Close()
+	if err = os.WriteFile(filepath.Join(dir, "mailbox-discovery.json"), mustJSON(mailbox.Discovery{CoordID: s.CoordID, Origin: server.URL, Generation: "fixture"}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, core := range cores {
+		if err = PairMailbox(ctx, core.DataDir(), dir, "local"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	A := cores[0]
+	if err = A.MailboxSync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	chat, err := A.NewConversation(ctx, "two recipients")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]string{}
+	settings := map[string]MailboxSettings{}
+	for _, core := range cores[1:] {
+		space, e := core.NewSpace(ctx, "reports", SpaceSourceLocal, "", "")
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = core.SetSpacePermission(ctx, space.ID, PermissionAsk, false); e != nil {
+			t.Fatal(e)
+		}
+		work := core.Config().Workspace
+		if e = os.WriteFile(filepath.Join(work, "report.txt"), []byte("fixture"), 0600); e != nil {
+			t.Fatal(e)
+		}
+		set := MailboxSettings{Enabled: true, SpaceID: space.ID, Directory: work, Sample: "report.txt"}
+		if e = core.MailboxConfigure(ctx, set); e != nil {
+			t.Fatal(e)
+		}
+		preview, e := A.MailboxPreview(ctx, chat.ID, core.CoreID(), "review", "material-"+core.CoreID(), "1", "")
+		if e != nil {
+			t.Fatal(e)
+		}
+		out, e := A.MailboxSend(ctx, preview)
+		if e != nil {
+			t.Fatal(e)
+		}
+		keys[core.CoreID()] = out.RequestKey
+		settings[core.CoreID()] = set
+	}
+	if keys[cores[1].CoreID()] == keys[cores[2].CoreID()] {
+		t.Fatal("delegations shared a request key")
+	}
+	if err = A.MailboxSync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, core := range cores[1:] {
+		if err = core.MailboxSync(ctx); err != nil {
+			t.Fatal(err)
+		}
+		key := mailboxBindingKey(A.CoreID(), keys[core.CoreID()])
+		var binding MailboxBinding
+		if err = metaRead(ctx, core.core.Store.db, key, &binding); err != nil {
+			t.Fatal(err)
+		}
+		if err = core.runMailbox(ctx, key, binding, settings[core.CoreID()]); err != nil {
+			t.Fatal(err)
+		}
+		if err = core.MailboxSync(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = A.MailboxSync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	results, err := A.MailboxOutgoing(ctx, chat.ID)
+	if err != nil || len(results) != 2 {
+		t.Fatal(results, err)
+	}
+	want := map[string]string{cores[1].CoreID(): labels[1], cores[2].CoreID(): labels[2]}
+	for _, out := range results {
+		if out.RequestKey != keys[out.Target] || out.Result == nil || out.Result.Text != want[out.Target] {
+			t.Fatal("wrong result binding", out)
+		}
+		delete(want, out.Target)
+	}
+	if len(want) != 0 || calls != [3]int{0, 1, 1} {
+		t.Fatal("missing or duplicate execution", calls, want)
+	}
+}
+
 func TestMailboxTwoCoresEndToEndAndExplicitSummary(t *testing.T) {
 	var aCalls, bCalls atomic.Int32
 	A := mailboxCore(t, modelFunc(func(ctx context.Context, r ModelRequest, _ func(string)) (ModelResponse, error) {

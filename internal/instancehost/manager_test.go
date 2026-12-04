@@ -209,6 +209,64 @@ type fakePairBackend struct {
 	paired int
 }
 
+type lifecycleFixture struct {
+	*fakeBackend
+	box              Mailbox
+	created, started int
+}
+
+func (f *lifecycleFixture) InspectMailbox(name string) (Mailbox, error) {
+	if f.box.CoreID == "" {
+		return Mailbox{Name: name, State: "absent"}, nil
+	}
+	return f.box, nil
+}
+func (f *lifecycleFixture) InitMailbox(_ context.Context, name string) (string, error) {
+	f.created++
+	f.box = Mailbox{Name: name, CoreID: "box-1", State: "stopped"}
+	return f.box.CoreID, nil
+}
+func (f *lifecycleFixture) StartMailbox(_ context.Context, name, id string) (int, error) {
+	f.started++
+	f.box.State = "running"
+	return 1, nil
+}
+func TestHostMailboxLifecycleLocalOnlyAndReplay(t *testing.T) {
+	m, base := hostFixture(t)
+	f := &lifecycleFixture{fakeBackend: base}
+	m.Backend = f
+	for _, op := range []string{"mailbox.init", "mailbox.start"} {
+		c := Command{Operation: op, Target: "review", RequestKey: "test_" + op[8:]}
+		if _, err := m.Preview(t.Context(), c, Actor{Public: true}); err == nil {
+			t.Fatal("public mailbox management", op)
+		}
+		req, err := m.Preview(t.Context(), c, Actor{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if op == "mailbox.start" {
+			f.box.CoreID = "replacement"
+			if _, e := m.Decide(t.Context(), command(req, "submit"), Actor{}); e == nil || f.started != 0 {
+				t.Fatal("replaced mailbox started")
+			}
+			f.box.CoreID = "box-1"
+		}
+		for range 2 {
+			res, e := m.Decide(t.Context(), command(req, "submit"), Actor{})
+			if e != nil || res.Status != "done" {
+				t.Fatal(res, e)
+			}
+		}
+		c.RequestKey += "-again"
+		if _, err = m.Preview(t.Context(), c, Actor{}); err == nil {
+			t.Fatal("accepted duplicate action", op)
+		}
+	}
+	if f.created != 1 || f.started != 1 {
+		t.Fatal("replayed", f.created, f.started)
+	}
+}
+
 func (f *fakePairBackend) Mailboxes() ([]Mailbox, error) {
 	return []Mailbox{{Name: "review", CoreID: f.boxID}}, nil
 }

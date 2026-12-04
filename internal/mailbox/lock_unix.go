@@ -15,7 +15,10 @@ func lockOwner(path string) (func(), error) {
 	}
 	if err = unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		f.Close()
-		return nil, errors.New("mailbox: service already running")
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, errOwnerBusy
+		}
+		return nil, err
 	}
 	return func() { _ = unix.Flock(int(f.Fd()), unix.LOCK_UN); _ = f.Close() }, nil
 }

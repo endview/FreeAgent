@@ -292,7 +292,29 @@ func (m *Manager) Configure(ctx context.Context, s Settings, revision uint64) er
 
 var keyPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{8,96}$`)
 
+func boxOperation(op string) bool { return op == "mailbox.init" || op == "mailbox.start" }
+func (m *Manager) boxTarget(op, name string) (Mailbox, error) {
+	backend, ok := m.Backend.(MailboxLifecycle)
+	if !ok {
+		return Mailbox{}, fail("unavailable", "此主机不支持邮箱管理")
+	}
+	b, e := backend.InspectMailbox(name)
+	if e != nil {
+		return Mailbox{}, e
+	}
+	if op == "mailbox.init" && b.State != "absent" {
+		return Mailbox{}, fail("conflict", "邮箱已存在，未覆盖")
+	}
+	if op == "mailbox.start" && (b.CoreID == "" || b.State != "stopped") {
+		return Mailbox{}, fail("state", "邮箱不存在、已运行或状态未核实")
+	}
+	return b, nil
+}
+
 func (m *Manager) Preview(ctx context.Context, c Command, a Actor) (Request, error) {
+	if a.Public && boxOperation(c.Operation) {
+		return Request{}, fail("local_only", "邮箱服务只能从本机管理")
+	}
 	if !keyPattern.MatchString(c.RequestKey) {
 		return Request{}, fail("input", "需要稳定的请求号")
 	}
@@ -332,7 +354,14 @@ func (m *Manager) Preview(ctx context.Context, c Command, a Actor) (Request, err
 		return Request{}, err
 	}
 	r := Request{ID: c.RequestKey, Operation: c.Operation, Target: c.Target, Revision: j.Settings.Revision, Status: "preview", Created: time.Now().UTC(), Expires: time.Now().UTC().Add(15 * time.Minute), Public: a.Public, AccountID: a.AccountID, Epoch: a.Epoch}
-	if c.Operation == "pair" {
+	if boxOperation(c.Operation) {
+		box, e := m.boxTarget(c.Operation, c.Target)
+		if e != nil {
+			return r, e
+		}
+		r.MailboxID = box.CoreID
+		r.TargetRevision = hash(box)
+	} else if c.Operation == "pair" {
 		if a.Public {
 			return r, fail("local_only", "配对只能在本机办理")
 		}
@@ -494,7 +523,15 @@ func (m *Manager) Decide(ctx context.Context, c Command, a Actor) (Request, erro
 		return r, err
 	}
 	at := slices.IndexFunc(rows, func(v View) bool { return v.Name == r.Target })
-	if r.Operation == "create" {
+	if boxOperation(r.Operation) {
+		if r.Public || a.Public {
+			return r, fail("local_only", "邮箱服务只能从本机管理")
+		}
+		box, e := m.boxTarget(r.Operation, r.Target)
+		if e != nil || hash(box) != r.TargetRevision {
+			return r, fail("stale_revision", "邮箱身份或状态已变化，请重新预览")
+		}
+	} else if r.Operation == "create" {
 		identity, e := fileops.DirectoryIdentity(j.Settings.WorkspaceRoot)
 		if e != nil || identity != j.Settings.WorkspaceID {
 			return r, fail("stale_revision", "工作区根目录身份已变化")
@@ -532,6 +569,10 @@ func (m *Manager) Decide(ctx context.Context, c Command, a Actor) (Request, erro
 		return r, err
 	}
 	switch r.Operation {
+	case "mailbox.init":
+		_, err = m.Backend.(MailboxLifecycle).InitMailbox(ctx, r.Target)
+	case "mailbox.start":
+		_, err = m.Backend.(MailboxLifecycle).StartMailbox(ctx, r.Target, r.MailboxID)
 	case "pair":
 		err = m.Backend.(PairBackend).Pair(ctx, r.Target, r.Mailbox, r.ModelSource)
 	case "create":

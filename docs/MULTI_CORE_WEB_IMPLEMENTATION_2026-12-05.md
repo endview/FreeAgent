@@ -1,5 +1,9 @@
 # 多 Core Web 首版实现
 
+后续变更：首次创建、启动邮箱也已经接入本机 Web，当前操作流程见[同机指南](MULTI_CORE_LOCAL.md#配对本机邮箱)。下文关于仅能使用 CLI 初始化的描述是首版历史状态。
+
+后续验证：`browser-instances.cjs` 从空邮箱列表完成创建、启动、刷新和配对，9 项真实浏览器检查通过（Windows、隔离托管 PG）。`TestMailboxOneSenderTwoRecipients` 验证同一邮箱里 A 分别寄给 B/C，两者只收到各自的信；`TestMailboxDelegateToTwoCores` 使用三个隔离 Core 和合成模型，从同一会话发起两个独立请求，验证两份结果按目标、请求号归档，调用数 A=0、B=1、C=1。这不是一张委派广播，也不是跨机实测。
+
 日期：2026-12-05。分支 `codex/multicore-local-mailbox`。此记录对应真实实现和隔离测试，不是静态原型；本轮不发布发行包、不合入 main、不更新 Hytron，也不发送 TG 消息。
 
 ## 实际入口

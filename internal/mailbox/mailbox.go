@@ -29,6 +29,21 @@ const MaxInput = 24 << 10
 const MaxResult = 16 << 10
 const QueueCapacity = 64
 
+var errOwnerBusy = errors.New("mailbox: service already running")
+
+// OwnerBusy probes only the local process lock; it does not open a PG connection.
+func OwnerBusy(data string) (bool, error) {
+	release, err := lockOwner(filepath.Join(data, "owner.lock"))
+	if errors.Is(err, errOwnerBusy) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	release()
+	return false, nil
+}
+
 type Error struct {
 	Code string `json:"code"`
 }

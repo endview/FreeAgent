@@ -70,13 +70,15 @@ type Snapshot = {
   instances: Instance[];
   requests: Request[];
   settings?: Settings;
-  mailboxes?: { name: string; coord_id: string }[];
+  mailboxes?: { name: string; coord_id: string; state: string }[];
 };
 const verbs: Record<string, string> = {
   create: "创建",
   start: "启动",
   stop: "停止",
   pair: "配对",
+  "mailbox.init": "创建邮箱",
+  "mailbox.start": "启动邮箱",
 };
 const states: Record<string, string> = {
   pending: "等待本机确认",
@@ -140,8 +142,8 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
       setBusy(false);
     }
   }
-  function open(action: string, i?: Instance, r?: Request) {
-    setMailbox(data?.mailboxes?.[0]?.name ?? "");
+  function open(action: string, i?: Instance, r?: Request, box?: string) {
+    setMailbox(data?.mailboxes?.find((b) => b.state === "running")?.name ?? "");
     setModelSource("");
     origin.current = document.activeElement as HTMLElement;
     setModal(action);
@@ -149,7 +151,7 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
     setName("");
     setRequest(r ?? null);
     key.current = crypto.randomUUID();
-    target.current = i?.name ?? "";
+    target.current = box ?? i?.name ?? "";
     if (action === "configure") {
       setRoot(data?.settings?.workspace_root ?? "");
       setPub(data?.settings?.public_enabled ?? false);
@@ -188,10 +190,6 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
         setNotice("主机管理设置已保存。");
         return;
       }
-      if (modal === "help") {
-        setModal(null);
-        return;
-      }
       if (!request) {
         if (modal === "pair" && (!mailbox || !modelSource)) {
           setError("请选择邮箱和此 Core 实际使用的模型来源。");
@@ -201,7 +199,10 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
           action: "preview",
           request_key: key.current,
           operation: modal,
-          target: modal === "create" ? name.trim() : target.current,
+          target:
+            modal === "create" || modal === "mailbox.init"
+              ? name.trim()
+              : target.current,
           ...(modal === "pair" ? { mailbox, model_source: modelSource } : {}),
         });
         setRequest(p);
@@ -222,6 +223,7 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
       setRequest(null);
       if (result.operation === "create" && result.status === "done")
         setSelected(result.target);
+      if (result.operation.startsWith("mailbox.")) setTab("mailboxes");
       if (result.status === "pending") setTab("requests");
       await reload();
     });
@@ -295,6 +297,14 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
           >
             实例列表
           </button>
+          {local && data?.supported && (
+            <button
+              aria-current={tab === "mailboxes" ? "page" : undefined}
+              onClick={() => setTab("mailboxes")}
+            >
+              协作邮箱
+            </button>
+          )}
           <button
             aria-current={tab === "requests" ? "page" : undefined}
             onClick={() => setTab("requests")}
@@ -442,7 +452,9 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
                     variant="ghost"
                     disabled={busy || !data?.enabled}
                     onClick={() =>
-                      open(data?.mailboxes?.length ? "pair" : "help", instance)
+                      data?.mailboxes?.some((b) => b.state === "running")
+                        ? open("pair", instance)
+                        : setTab("mailboxes")
                     }
                   >
                     协作接入
@@ -458,6 +470,60 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
               </p>
             </div>
           </div>
+        ) : tab === "mailboxes" && local ? (
+          <section aria-label="本机协作邮箱">
+            <div className="cw-title">
+              <h2>协作邮箱</h2>
+              <Button
+                variant="outline"
+                disabled={busy || !data?.enabled}
+                onClick={() => open("mailbox.init")}
+              >
+                <Plus />
+                创建邮箱
+              </Button>
+            </div>
+            {!data?.mailboxes?.length ? (
+              <p className="cw-note">尚未创建协作邮箱。</p>
+            ) : (
+              data.mailboxes.map((b) => (
+                <div className="cw-ticket" key={b.coord_id}>
+                  <Inbox size={18} />
+                  <div>
+                    <strong>{b.name}</strong>
+                    <small>
+                      {b.state === "running"
+                        ? "运行中"
+                        : b.state === "stopped"
+                          ? "已停止"
+                          : "状态未核实"}
+                    </small>
+                  </div>
+                  {b.state === "stopped" && (
+                    <Button
+                      variant="outline"
+                      disabled={busy || !data.enabled}
+                      onClick={() =>
+                        open("mailbox.start", undefined, undefined, b.name)
+                      }
+                    >
+                      <Play />
+                      启动邮箱
+                    </Button>
+                  )}
+                  {b.state === "running" && (
+                    <Button
+                      variant="outline"
+                      onClick={() => setTab("instances")}
+                    >
+                      选择要配对的 Core
+                      <ArrowRight />
+                    </Button>
+                  )}
+                </div>
+              ))
+            )}
+          </section>
         ) : tab === "requests" ? (
           <div className="cw-tickets">
             {!data?.requests.length ? (
@@ -548,8 +614,8 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
                 <DialogTitle>
                   {modal === "configure"
                     ? "主机设置"
-                    : modal === "help"
-                      ? "协作接入"
+                    : modal.startsWith("mailbox.")
+                      ? (request ? "确认" : "") + verbs[modal]
                       : modal === "approve"
                         ? "批准原管理请求"
                         : request
@@ -561,13 +627,15 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
                 <DialogDescription>
                   {modal === "configure"
                     ? "仅本机可更改。公网申请不会自动获得执行权限。"
-                    : modal === "help"
-                      ? "本机配对完成后，在目标 Core 的接单设置中选择专用空间和目录。"
-                      : request
-                        ? "请核对原操作。只执行此项，不开放接单、不继承凭据。"
-                        : local
-                          ? "先预览目标，再确认执行。"
-                          : "先预览，再提交给本机管理员确认。"}
+                    : modal === "mailbox.init"
+                      ? "创建独立的本机邮箱数据库，不会自动启动、配对或开启接单。"
+                      : modal === "mailbox.start"
+                        ? "启动所选邮箱的本机服务，不更改成员或接单权限。"
+                        : request
+                          ? "请核对原操作。只执行此项，不开放接单、不继承凭据。"
+                          : local
+                            ? "先预览目标，再确认执行。"
+                            : "先预览，再提交给本机管理员确认。"}
                 </DialogDescription>
               </DialogHeader>
               {modal === "configure" ? (
@@ -610,17 +678,6 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
                         </label>
                       ))}
                 </>
-              ) : modal === "help" ? (
-                <div className="cw-note">
-                  <p>在主机终端创建邮箱并配对，或使用已有邮箱：</p>
-                  <pre>
-                    <code>{`freeagent coord init review\nfreeagent coord start review\nfreeagent coord pair review --instance default --model-source official\nfreeagent coord pair review --instance ${target.current || "目标实例"} --model-source official`}</code>
-                  </pre>
-                  <p>
-                    模型来源请按实际选择 local、official 或
-                    relay。配对后需确认无在途任务再重启；此处不会自动配对或停止实例。
-                  </p>
-                </div>
               ) : request ? (
                 <dl className="cw-review">
                   <dt>目标</dt>
@@ -651,10 +708,9 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
                   <Choice
                     label="本机邮箱"
                     value={mailbox}
-                    options={(data?.mailboxes ?? []).map((b) => [
-                      b.name,
-                      b.name,
-                    ])}
+                    options={(data?.mailboxes ?? [])
+                      .filter((b) => b.state === "running")
+                      .map((b) => [b.name, b.name])}
                     onChange={setMailbox}
                   />
                   <Choice
@@ -672,21 +728,29 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
                     Core 需通过本机维护重启。不会自动开启接单。
                   </p>
                 </>
-              ) : modal === "create" ? (
+              ) : modal === "create" || modal === "mailbox.init" ? (
                 <Field
-                  label="实例名称"
-                  hint="小写字母开头，最多 48 位，可用数字和连字符。"
+                  label={modal === "mailbox.init" ? "邮箱名称" : "实例名称"}
+                  hint={
+                    modal === "mailbox.init"
+                      ? "小写字母开头，最多 40 位，可用数字和连字符。"
+                      : "小写字母开头，最多 48 位，可用数字和连字符。"
+                  }
                 >
                   <input
                     required
                     autoFocus
-                    maxLength={48}
+                    maxLength={modal === "mailbox.init" ? 40 : 48}
                     value={name}
                     onChange={(e) => {
                       setName(e.target.value);
                       key.current = crypto.randomUUID();
                     }}
-                    pattern="[a-z][a-z0-9-]{0,47}"
+                    pattern={
+                      modal === "mailbox.init"
+                        ? "[a-z][a-z0-9\\-]{0,39}"
+                        : "[a-z][a-z0-9\\-]{0,47}"
+                    }
                     placeholder="例如 research"
                   />
                 </Field>
@@ -710,15 +774,13 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
                     ? "正在处理…"
                     : modal === "configure"
                       ? "保存设置"
-                      : modal === "help"
-                        ? "知道了"
-                        : modal === "approve"
-                          ? "确认批准"
-                          : request
-                            ? local
-                              ? "确认执行"
-                              : "提交请求"
-                            : "预览操作"}
+                      : modal === "approve"
+                        ? "确认批准"
+                        : request
+                          ? local
+                            ? "确认执行"
+                            : "提交请求"
+                          : "预览操作"}
                 </Button>
               </DialogFooter>
             </form>

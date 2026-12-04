@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -49,19 +48,8 @@ func runCoord(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	}
 	switch action {
 	case "init":
-		if os.Getenv(postgres.ServiceFileEnv) != "" {
-			return errors.New("coord: unset FREEAGENT_PG_SERVICE_FILE; mailbox requires independent managed PostgreSQL")
-		}
-		id, e := mailbox.Init(ctx, data)
+		id, e := hostRuntime().InitMailbox(ctx, name)
 		if e != nil {
-			return e
-		}
-		store, e := mailbox.Open(ctx, data)
-		if e != nil {
-			return e
-		}
-		defer store.Close()
-		if e = coord.Install(ctx, data); e != nil {
 			return e
 		}
 		return writeJSON(stdout, map[string]string{"coord_id": id, "data_dir": data})
@@ -132,23 +120,16 @@ func runCoord(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		}
 		return writeJSON(stdout, map[string]bool{"stop_requested": true})
 	case "start":
-		exe, e := os.Executable()
+		rt := hostRuntime()
+		box, e := rt.InspectMailbox(name)
 		if e != nil {
 			return e
 		}
-		log, e := os.OpenFile(filepath.Join(data, "mailbox.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		pid, e := rt.StartMailbox(ctx, name, box.CoreID)
 		if e != nil {
 			return e
 		}
-		defer log.Close()
-		child := exec.Command(exe, "coord", "serve", name)
-		child.Stdout, child.Stderr = log, log
-		detachInstance(child)
-		if e = child.Start(); e != nil {
-			return e
-		}
-		go child.Wait()
-		return writeJSON(stdout, map[string]any{"pid": child.Process.Pid, "data_dir": data, "starting": true})
+		return writeJSON(stdout, map[string]any{"pid": pid, "data_dir": data, "running": true})
 	case "serve":
 		return serveCoord(ctx, data, stdout)
 	default:

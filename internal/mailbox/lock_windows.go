@@ -14,7 +14,10 @@ func lockOwner(path string) (func(), error) {
 	var lock windows.Overlapped
 	if err = windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &lock); err != nil {
 		f.Close()
-		return nil, errors.New("mailbox: service already running")
+		if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
+			return nil, errOwnerBusy
+		}
+		return nil, err
 	}
 	return func() { _ = windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, &lock); _ = f.Close() }, nil
 }
