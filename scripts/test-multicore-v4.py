@@ -148,7 +148,10 @@ def main():
         return child
 
     def stop_fixture_owner(child):
-        response = api(data, 'attach/handoff', {'cancel_active':False,'require_settled':True})
+        options = {'cancel_active': False}
+        if child.args[0] == engine:
+            options['require_settled'] = True
+        response = api(data, 'attach/handoff', options)
         assert response.get('accepted') and not response.get('cancel_requested')
         assert child.wait(timeout=30)==0
         assert not (data/'postgresql/postmaster.pid').exists()
