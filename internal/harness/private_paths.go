@@ -16,10 +16,15 @@ func privateApplicationPaths(dataDir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys, err := apppaths.KeysFile()
+	keys, err := apppaths.KeysFileFor(dataDir)
 	if err != nil {
 		return nil, err
 	}
+	registered, err := apppaths.RegisteredPrivatePaths()
+	if err != nil {
+		return nil, err
+	}
+	paths = append(paths, registered...)
 	return appendPrivatePaths(nil, append(paths, dataDir, keys, os.Getenv(postgres.ServiceFileEnv))...), nil
 }
 

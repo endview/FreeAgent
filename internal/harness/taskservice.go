@@ -44,11 +44,12 @@ func NewService(store *Store, config Config, adapters Adapters) *Service {
 // TaskService is the local product boundary used by callers. It deliberately
 // exposes task operations, not persistence tables or provider wire details.
 type TaskService struct {
-	mu      sync.Mutex
-	core    *Service
-	approve ApprovalFunc
-	emit    EventFunc
-	running map[string]*taskExecution
+	mailboxMu sync.Mutex
+	mu        sync.Mutex
+	core      *Service
+	approve   ApprovalFunc
+	emit      EventFunc
+	running   map[string]*taskExecution
 }
 
 // Backup uses the store's existing exclusive execution boundary, including
@@ -703,6 +704,9 @@ func (tasks *TaskService) execute(ctx context.Context, chat string, call func(co
 	if ctx == nil || tasks == nil || tasks.core == nil || chat == "" {
 		return RunResult{}, errors.New("harness: task service, conversation and context are required")
 	}
+	if binding, restricted := tasks.core.Store.mailboxSessions.Load(chat); restricted && ctx.Value(mailboxExecutionContextKey{}) != binding {
+		return RunResult{}, ErrControlledRun
+	}
 	tasks.mu.Lock()
 	if tasks.running[chat] != nil {
 		tasks.mu.Unlock()
@@ -782,6 +786,15 @@ func (tasks *TaskService) executeRun(ctx context.Context, runID string, call fun
 
 // CancelConversation never affects another conversation's execution.
 func (tasks *TaskService) CancelConversation(chat string) bool {
+	if tasks != nil && tasks.core != nil && tasks.core.Store != nil {
+		if _, restricted := tasks.core.Store.mailboxSessions.Load(chat); restricted {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := tasks.markMailboxStop(ctx, chat); err != nil {
+				return false
+			}
+		}
+	}
 	return tasks.cancelConversationWithReason(chat, "conversation_stopped")
 }
 
@@ -823,6 +836,7 @@ func (tasks *TaskService) Cancel() bool {
 }
 
 type RunOptions struct {
+	selectedReference bool
 	// Accepted runs only after the existing Run/message transaction commits.
 	// Transports use this receipt before discarding the user's input draft.
 	Accepted            func(Run) `json:"-"`
@@ -854,6 +868,9 @@ func (tasks *TaskService) SubmitWithOptions(ctx context.Context, conversationID,
 }
 
 func (tasks *TaskService) submitWithOptions(ctx context.Context, conversationID, requestKey, prompt string, options RunOptions) (RunResult, error) {
+	if _, restricted := tasks.core.Store.mailboxSessions.Load(conversationID); restricted {
+		return RunResult{}, ErrControlledRun
+	}
 	if conversationID != "" {
 		if err := tasks.core.Store.checkLiveConversation(ctx, conversationID); err != nil {
 			return RunResult{}, err
@@ -897,6 +914,7 @@ func (tasks *TaskService) submitWithOptions(ctx context.Context, conversationID,
 			core.reasoning = &selection
 		}
 		core.analysisOnly = options.analysisOnly
+		core.selectedReference = options.selectedReference
 		core.analysisSource = options.analysisSource
 		refs, err := tasks.resolveAttachments(ctx, conversationID, options.Attachments)
 		if err != nil {

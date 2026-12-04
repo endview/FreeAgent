@@ -40,12 +40,13 @@ const (
 	messageNotice    messageKind = "notification"
 	messagePublished messageKind = "published_content"
 	messageCandidate messageKind = "generated_candidate"
+	messageReference messageKind = "selected_reference"
 )
 
 func storedMessageKind(m ModelMessage) (messageKind, error) {
 	if m.Kind != "" {
 		switch m.Kind {
-		case messageUser, messageAssistant, messageTool, messageDelivery, messageNotice, messagePublished, messageCandidate:
+		case messageUser, messageAssistant, messageTool, messageDelivery, messageNotice, messagePublished, messageCandidate, messageReference:
 			return m.Kind, nil
 		}
 		return "", fmt.Errorf("%w: unsupported message kind", ErrStoreFormat)

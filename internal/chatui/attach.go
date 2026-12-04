@@ -38,6 +38,18 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		return true
 	}
 	switch {
+	case path == "mailbox" && request.Method == http.MethodPost:
+		var body harness.MailboxCommand
+		if !server.readBody(writer, request, &body) {
+			return true
+		}
+		result, err := server.tasks.MailboxCommand(request.Context(), body)
+		if err != nil {
+			server.fail(writer, err)
+			return true
+		}
+		server.writeJSON(writer, http.StatusOK, result)
+		return true
 	case path == "unresolved":
 		server.unresolvedAPI(writer, request)
 		return true

@@ -165,7 +165,7 @@ func providerAcceptance(t *testing.T, config ModelConfig, keys *KeyStore, keyEnv
 	if err := Restore(ctx, backup, restored); err != nil {
 		t.Fatal(err)
 	}
-	store, err := OpenStore(ctx, restored)
+	store, err := openRestoredTestStore(t, ctx, restored)
 	if err != nil {
 		t.Fatal(err)
 	}

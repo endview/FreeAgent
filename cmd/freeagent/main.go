@@ -43,6 +43,13 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if len(args) >= 2 && args[0] == "--instance" {
+		item, err := apppaths.FindInstance(args[1])
+		if err != nil {
+			return err
+		}
+		args = append(append([]string{}, args[2:]...), "--data-dir", item.DataDir)
+	}
 	if len(args) == 0 {
 		args = []string{"chat"}
 	} else if args[0] == "--data-dir" {
@@ -51,10 +58,21 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if ctx == nil || stdin == nil || stdout == nil || stderr == nil {
 		return usageErr("freeagent: context and input/output streams are required")
 	}
+	unscope, err := scopeInstance(args)
+	if err != nil {
+		return err
+	}
+	defer unscope()
 	if err := guardCLIIdentity(args); err != nil {
 		return err
 	}
 	switch args[0] {
+	case "instance":
+		return runInstance(ctx, args[1:], stdout, stderr)
+	case "coord":
+		return runCoord(ctx, args[1:], stdout, stderr)
+	case "mailbox":
+		return runMailbox(ctx, args[1:], stdin, stdout, stderr)
 	case "--version":
 		return runVersion(args[1:], stdout, currentBuildInfo())
 	case "help", "--help", "-h":
@@ -92,6 +110,13 @@ config memory [--knowledge] [--max-entries 16 --context-bytes 16384 --document-b
 memory <scopes|list|read|save|save-result|update|disable|enable|delete|copy|import|search|sources|select|clear|agent> [flags]
 chat [--resume <session>]
 web [--port <number>]
+instance create <name> --workspace <directory>
+instance <list|start|stop|url> [<name>]
+  --instance <name> before a runtime command selects its data, keys and Owner.
+coord <init|start|stop> <name>
+coord <pair|revoke|unpair> <name> --instance <member> [--model-source local|official|relay]
+mailbox <status|configure|sync|preview|send|resend|mute|cancel|redelegate|summarize|use> [flags]
+  Local-only, human-initiated Core delegation. See docs/MULTI_CORE_LOCAL.md.
 ext new [--out <directory>] <context|workflow|tool> <id>
 ext check [--path <directory>] [<directory>]
 ext test [--path <directory>] --fixture <file> [--host mock]
@@ -210,7 +235,7 @@ Exit codes: 0 completed, 1 failed, 2 usage or configuration error, 3 waiting for
 }
 
 func usageError() error {
-	return usageErr("usage: freeagent <init|key|config|control|memory|analyze|channel|chat|web|ext|public|attachments|owner|run|continue|sessions|conversations|inspect|preview|confirm|abandon|tools|collab|doctor|backup|backup-verify|restore|store-upgrade> [flags]; use --help")
+	return usageErr("usage: freeagent <init|instance|coord|mailbox|key|config|control|memory|analyze|channel|chat|web|ext|public|attachments|owner|run|continue|sessions|conversations|inspect|preview|confirm|abandon|tools|collab|doctor|backup|backup-verify|restore|store-upgrade> [flags]; use --help")
 }
 
 func runInit(ctx context.Context, args []string, stdout, stderr io.Writer) error {

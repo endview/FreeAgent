@@ -1,4 +1,53 @@
 /* Approved A+B workspace: dense navigation, quiet execution, continuous reading. */
+.mailbox-panel {
+  display: grid;
+  gap: 12px;
+  margin-block: 12px 24px;
+  font-size: 14px;
+}
+.mailbox-heading,
+.mailbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mailbox-actions {
+  justify-content: flex-start;
+  margin-top: 12px;
+}
+.mailbox-card {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--subtle);
+}
+.mailbox-card small,
+.mailbox-status,
+.mailbox-readonly {
+  color: var(--muted-foreground);
+}
+.mailbox-success {
+  color: var(--success);
+}
+.mailbox-card pre,
+.mailbox-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  max-height: 320px;
+  overflow: auto;
+}
+.mailbox-panel label {
+  display: grid;
+  gap: 4px;
+  margin-block: 12px;
+}
+.mailbox-readonly {
+  padding: 16px;
+}
 .sidebar {
   padding: 28px 15px 18px;
 }

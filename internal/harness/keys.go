@@ -35,6 +35,7 @@ const (
 	KeyProtocolLark             = "lark"
 	KeyProtocolQQ               = "qq"
 	KeyProtocolSearch           = "search"
+	KeyProtocolMailbox          = "mailbox"
 )
 
 const (
@@ -365,7 +366,7 @@ func normalizeKeyProtocol(protocol string) string {
 
 func validKeyProtocol(protocol string) bool {
 	protocol = normalizeKeyProtocol(protocol)
-	return protocol == KeyProtocolOpenAICompatible || protocol == KeyProtocolAnthropic || protocol == KeyProtocolSearch || IsChannelKeyProtocol(protocol)
+	return protocol == KeyProtocolOpenAICompatible || protocol == KeyProtocolAnthropic || protocol == KeyProtocolSearch || protocol == KeyProtocolMailbox || IsChannelKeyProtocol(protocol)
 }
 
 func IsChannelKeyProtocol(protocol string) bool {

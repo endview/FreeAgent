@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/endview/freeagent/internal/apppaths"
 	"github.com/endview/freeagent/internal/chatui"
 	"github.com/endview/freeagent/internal/handoff"
 	"github.com/endview/freeagent/internal/harness"
@@ -19,6 +20,7 @@ import (
 // localOwner serves the same authenticated surface for both web and terminal
 // owners. The caller retains the runtime lock until Close has drained requests.
 type localOwner struct {
+	stopMailbox   func()
 	channels      *channelProcess
 	publicSocket  *publicweb.SocketServer
 	publicHandler *chatui.PublicServer
@@ -38,6 +40,13 @@ func startLocalOwner(ctx context.Context, tasks *harness.TaskService, data strin
 }
 
 func startLocalOwnerMode(ctx context.Context, tasks *harness.TaskService, data string, port int, oneShot bool, mode string) (*localOwner, error) {
+	item, registered, err := apppaths.InstanceForData(data)
+	if err != nil {
+		return nil, err
+	}
+	if registered && item.Named && tasks.Config().PublicWeb.Effective().Enabled {
+		return nil, errors.New("instance: named instances only support loopback Web")
+	}
 	listener, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		return nil, err
@@ -58,6 +67,7 @@ func startLocalOwnerMode(ctx context.Context, tasks *harness.TaskService, data s
 	}
 	origin := "http://" + listener.Addr().String()
 	info := handoff.EngineInfo{Product: "FreeAgent", Origin: origin, Workspace: tasks.Config().Workspace,
+		CoreID:     tasks.CoreID(),
 		Generation: attachSecret[:16], PID: os.Getpid(), OwnerKind: mode}
 	if oneShot {
 		info.OwnerKind = "one_shot"
@@ -122,6 +132,13 @@ func startLocalOwnerMode(ctx context.Context, tasks *harness.TaskService, data s
 		owner.serveErr = owner.server.Serve(listener)
 		close(owner.done)
 	}()
+	if !oneShot {
+		owner.stopMailbox, err = tasks.StartMailbox(ctx)
+		if err != nil {
+			_ = owner.Close()
+			return nil, err
+		}
+	}
 	if mode != "service" {
 		owner.channels = startChannelProcess(ctx, data)
 	}
@@ -131,6 +148,9 @@ func startLocalOwnerMode(ctx context.Context, tasks *harness.TaskService, data s
 
 func (owner *localOwner) Close() error {
 	owner.once.Do(func() {
+		if owner.stopMailbox != nil {
+			owner.stopMailbox()
+		}
 		if owner.publicSocket != nil {
 			owner.result = errors.Join(owner.result, owner.publicSocket.Close())
 		}

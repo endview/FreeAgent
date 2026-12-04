@@ -5,11 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/endview/freeagent/internal/apppaths"
 	"github.com/endview/freeagent/internal/handoff"
 	"github.com/endview/freeagent/internal/harness"
+	"github.com/endview/freeagent/internal/postgres"
 )
 
 const attachPollInterval = 40 * time.Millisecond
@@ -18,6 +22,9 @@ func attachedOwner(ctx context.Context, dataDir string) (*handoff.Client, error)
 	info, secret, _, err := handoff.Read(dataDir)
 	if err != nil {
 		return nil, fmt.Errorf("owner discovery is unavailable: %w", err)
+	}
+	if err = validateDiscoveredInstance(dataDir, info); err != nil {
+		return nil, err
 	}
 	client, err := handoff.NewClient(info, secret)
 	if err != nil {
@@ -41,6 +48,9 @@ func interactiveOwner(ctx context.Context, dataDir string) (*handoff.Client, err
 	if err != nil {
 		return nil, fmt.Errorf("owner discovery is unavailable: %w", err)
 	}
+	if err = validateDiscoveredInstance(dataDir, info); err != nil {
+		return nil, err
+	}
 	_ = attachSecret
 	client, err := handoff.NewInteractiveClient(info, chatSecret)
 	if err != nil {
@@ -50,6 +60,25 @@ func interactiveOwner(ctx context.Context, dataDir string) (*handoff.Client, err
 		return nil, fmt.Errorf("owner interactive control is unavailable: %w", err)
 	}
 	return client, nil
+}
+
+func validateDiscoveredInstance(data string, info handoff.EngineInfo) error {
+	if _, err := os.Stat(filepath.Join(data, postgres.ConfigFile)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	c, err := postgres.Read(filepath.Join(data, postgres.ConfigFile))
+	if err != nil {
+		return err
+	}
+	if info.CoreID != "" && info.CoreID != c.CoreID {
+		return errors.New("owner discovery belongs to another Core")
+	}
+	keys, err := apppaths.KeysFileFor(data)
+	if err != nil {
+		return err
+	}
+	_, err = apppaths.RegisterInstance(apppaths.Instance{CoreID: c.CoreID, DataDir: data, KeysFile: keys})
+	return err
 }
 
 func runAttachedControl(ctx context.Context, client *handoff.Client, command, operationID, kind, arguments, conversationID, code string,

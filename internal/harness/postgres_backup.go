@@ -207,6 +207,18 @@ func Restore(ctx context.Context, source, target string) (returnErr error) {
 	if _, err := admin.ExecContext(ctx, `UPDATE fa.meta SET value=(document||jsonb_build_object('state','cancelled','reason','restored copy; explicit authorization required'))::text WHERE starts_with(key,'extension/wake/') AND document->>'state' IN ('queued','generating','generated','delivery_queued')`); err != nil {
 		return err
 	}
+	var hasMailbox bool
+	if err := admin.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM fa.meta WHERE starts_with(key,'mailbox/'))`).Scan(&hasMailbox); err != nil {
+		return err
+	}
+	if hasMailbox {
+		if _, err := admin.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES('mailbox/restore-guard','{"blocked":true}') ON CONFLICT(key) DO UPDATE SET value=excluded.value; UPDATE fa.meta SET value=jsonb_set(document,'{enabled}','false'::jsonb,true)::text WHERE key='mailbox/state'`); err != nil {
+			return err
+		}
+		if err := writeNewFile(filepath.Join(stage, "mailbox.json"), []byte(`{"restored":true}`)); err != nil {
+			return err
+		}
+	}
 	if err := copyInstructions(source, stage, config.Instructions); err != nil {
 		return err
 	}

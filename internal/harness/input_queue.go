@@ -84,6 +84,9 @@ func (tasks *TaskService) acceptInput(ctx context.Context, chat string, command 
 	if ctx == nil || tasks == nil || tasks.core == nil || (command.Action != "steer" && command.Action != "queue") || command.RequestKey == "" || len(command.RequestKey) > 128 || strings.TrimSpace(command.Prompt) == "" || len(command.Prompt) > tasks.Config().MaxContextBytes {
 		return PendingInput{}, ErrRequestKey
 	}
+	if _, restricted := tasks.core.Store.mailboxSessions.Load(chat); restricted {
+		return PendingInput{}, ErrControlledRun
+	}
 	if prior, err := tasks.core.Store.GetLatestRun(ctx, chat); err == nil {
 		var snap runSnapshot
 		if json.Unmarshal([]byte(prior.ConfigJSON), &snap) == nil && snap.ExtensionTrigger != nil && prior.Status == "running" {
@@ -398,6 +401,9 @@ func (tasks *TaskService) SteerInput(ctx context.Context, chat, key, runID strin
 func (tasks *TaskService) SteerInputWithOptions(ctx context.Context, chat, key, runID string, discardOptions bool) (PendingInput, error) {
 	if ctx == nil || tasks == nil || tasks.core == nil || chat == "" || key == "" || runID == "" {
 		return PendingInput{}, ErrRequestKey
+	}
+	if _, restricted := tasks.core.Store.mailboxSessions.Load(chat); restricted {
+		return PendingInput{}, ErrControlledRun
 	}
 	conversation, err := tasks.core.Store.GetConversation(ctx, chat)
 	if err != nil {

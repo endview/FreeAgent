@@ -42,6 +42,7 @@ def main():
     work, data = root / 'workspace', root / 'data'
     work.mkdir()
     env = dict(os.environ, FREEAGENT_KEYS_FILE=str(root / 'keys.json'),
+	           APPDATA=str(root / 'config'), XDG_CONFIG_HOME=str(root / 'config'),
                FREEAGENT_UI_TEST_ROOT=str(root), FREEAGENT_UI_ARTIFACTS=str(root / 'browser'),
                FREEAGENT_BROWSER_CHANNEL=args.channel, FREEAGENT_UI_API_ONLY='1' if args.api_only else '')
     if args.development_assets:
@@ -68,7 +69,7 @@ def main():
                 time.sleep(0.1)
             groups=['core', 'provider', 'tool-core', 'settings', 'interaction', 'continuity', 'bridge', 'browsers']
             names=['performance'] if args.benchmark else args.only.split(',') if args.only else groups
-            if any(name not in [*groups,'performance','affectweave','analysis','recheck','layout','usability','workbench','consistency','login','management','settings-navigation','search','automation','channels'] for name in names):
+            if any(name not in [*groups,'performance','affectweave','analysis','recheck','layout','usability','workbench','consistency','login','management','settings-navigation','search','automation','channels','mailbox'] for name in names):
                 raise ValueError('Unknown browser test group')
             for name in names:
                 result = subprocess.run(['node', str(repo / f'internal/chatui/scripts/browser-{name}.cjs')],

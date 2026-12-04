@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -31,6 +32,8 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	_ = os.Setenv(apppaths.KeysFileEnv, filepath.Join(dir, "keys.json"))
+	_ = os.Setenv("XDG_CONFIG_HOME", dir)
+	_ = os.Setenv("APPDATA", dir)
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
@@ -50,6 +53,26 @@ func testEchoConfig(workspace string) Config {
 func testKeyStore(t *testing.T) *KeyStore {
 	t.Helper()
 	return NewKeyStore(filepath.Join(t.TempDir(), "keys.json"))
+}
+
+// Restore continuity fixtures model recovery on an independent host. A copied
+// identity must not start alongside the registered source on the same host;
+// TestCopiedCoreCannotOpenBeforeRecovery separately enforces that boundary.
+func independentRestoreHost(t *testing.T) {
+	t.Helper()
+	root := t.TempDir()
+	t.Setenv("APPDATA", root)
+	t.Setenv("XDG_CONFIG_HOME", root)
+}
+func openRestoredTestStore(t *testing.T, ctx context.Context, data string) (*Store, error) {
+	t.Helper()
+	independentRestoreHost(t)
+	return OpenStore(ctx, data)
+}
+func openRestoredTestTasks(t *testing.T, ctx context.Context, data string, a Adapters) (*TaskService, func(), error) {
+	t.Helper()
+	independentRestoreHost(t)
+	return OpenTasks(ctx, data, a)
 }
 
 // Execution fixtures explicitly opt in; product defaults remain disabled.

@@ -34,6 +34,11 @@ const (
 )
 
 type Store struct {
+	coreID              string
+	mailboxWorkerMu     sync.Mutex
+	mailboxWorkerActive bool
+	mailboxRuns         sync.Map // Run ID -> permanent local binding key; ordinary Runs never query it.
+	mailboxSessions     sync.Map
 	adminGuard          atomic.Pointer[administratorGuard]
 	scheduledMu         sync.Mutex
 	scheduled           *scheduledOwner
@@ -63,15 +68,16 @@ type Store struct {
 }
 
 type Conversation struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Workspace string `json:"workspace"`
-	SpaceID   string `json:"space_id"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
-	ModelID   string `json:"model_id,omitempty"`
-	Pinned    bool   `json:"pinned"`
-	PinnedAt  string `json:"pinned_at,omitempty"`
+	Restricted bool   `json:"restricted,omitempty"`
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Workspace  string `json:"workspace"`
+	SpaceID    string `json:"space_id"`
+	CreatedAt  string `json:"created_at"`
+	UpdatedAt  string `json:"updated_at"`
+	ModelID    string `json:"model_id,omitempty"`
+	Pinned     bool   `json:"pinned"`
+	PinnedAt   string `json:"pinned_at,omitempty"`
 }
 
 // Space is the shared organizational boundary for local and external
@@ -169,6 +175,13 @@ func (store *Store) Close() error {
 	return err
 }
 func (store *Store) DataDir() string { return store.dataDir }
+
+func (tasks *TaskService) CoreID() string {
+	if tasks == nil || tasks.core == nil || tasks.core.Store == nil {
+		return ""
+	}
+	return tasks.core.Store.coreID
+}
 
 func (store *Store) CreateConversation(ctx context.Context, title, workspace string) (Conversation, error) {
 	return store.CreateConversationInSpace(ctx, LocalSpaceID, title, workspace)
@@ -419,9 +432,11 @@ func (store *Store) createRunWithTool(ctx context.Context, conversationID, reque
 	store.attachmentMu.Lock()
 	defer store.attachmentMu.Unlock()
 	var input struct {
-		InputAttachments []AttachmentRef
-		InputRequestID   string            `json:"input_request_id"`
-		ExtensionTrigger *ExtensionTrigger `json:"extension_trigger"`
+		SelectedReference bool             `json:"selected_reference,omitempty"`
+		Mailbox           *mailboxDelivery `json:"mailbox,omitempty"`
+		InputAttachments  []AttachmentRef
+		InputRequestID    string            `json:"input_request_id"`
+		ExtensionTrigger  *ExtensionTrigger `json:"extension_trigger"`
 	}
 	if json.Unmarshal([]byte(configJSON), &input) != nil {
 		return Run{}, false, ErrStoreFormat
@@ -434,6 +449,11 @@ func (store *Store) createRunWithTool(ctx context.Context, conversationID, reque
 		return Run{}, false, err
 	}
 	defer tx.Rollback()
+	if input.Mailbox != nil {
+		if err := store.startMailboxTx(ctx, tx, *input.Mailbox); err != nil {
+			return Run{}, false, err
+		}
+	}
 	if err := lockConversationTx(ctx, tx, conversationID); err != nil {
 		return Run{}, false, err
 	}
@@ -567,7 +587,11 @@ func (store *Store) createRunWithTool(ctx context.Context, conversationID, reque
 			return Run{}, false, ErrRequestKey
 		}
 	} else {
-		if err := insertMessage(ctx, tx, result, ModelMessage{Role: "user", Content: prompt, Attachments: input.InputAttachments, Public: channelOriginFromJSON(configJSON) != nil}); err != nil {
+		kind := messageKind("")
+		if input.SelectedReference {
+			kind = messageReference
+		}
+		if err := insertMessage(ctx, tx, result, ModelMessage{Kind: kind, Role: "user", Content: prompt, Attachments: input.InputAttachments, Public: channelOriginFromJSON(configJSON) != nil}); err != nil {
 			return Run{}, false, err
 		}
 	}
@@ -587,7 +611,18 @@ func (store *Store) createRunWithTool(ctx context.Context, conversationID, reque
 			return Run{}, false, err
 		}
 	}
-	return withModelFacts(result), true, tx.Commit()
+	if input.Mailbox != nil {
+		if err := store.bindMailboxRunTx(ctx, tx, input.Mailbox.Binding, result); err != nil {
+			return Run{}, false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Run{}, false, err
+	}
+	if input.Mailbox != nil {
+		store.mailboxRuns.Store(result.ID, input.Mailbox.Binding)
+	}
+	return withModelFacts(result), true, nil
 }
 
 func (store *Store) repeatedRun(ctx context.Context, conversationID, requestKey, prompt string) (Run, bool, error) {
@@ -634,6 +669,34 @@ func runByRequest(ctx context.Context, reader interface {
 }
 
 func (store *Store) FinishRun(ctx context.Context, id, status, reason string) error {
+	if store.isMailboxRun(id) {
+		tx, err := store.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if _, err = lockMailboxTx(ctx, tx); err != nil {
+			return err
+		}
+		value, _ := store.mailboxRuns.Load(id)
+		var b MailboxBinding
+		if err = metaRead(ctx, tx, value.(string), &b); err != nil {
+			return err
+		}
+		if b.ResultID != "" {
+			return nil
+		}
+		if status != "running" {
+			status, reason = mailboxTerminal(status, reason)
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE fa.runs SET status=$1,stop_reason=$2,updated_at=$3 WHERE id=$4`, status, reason, nowText(), id); err != nil {
+			return err
+		}
+		if err = store.completeMailboxTx(ctx, tx, id); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
 	_, err := store.db.ExecContext(ctx, `UPDATE fa.runs SET status=$1, stop_reason=$2, updated_at=$3 WHERE id=$4`, status, reason, nowText(), id)
 	return err
 }
@@ -914,7 +977,11 @@ func saveToolTxMode(ctx context.Context, tx *sql.Tx, run Run, attempt Attempt, c
 			return nil, outputErr
 		}
 		if outputErr != nil {
-			if _, err := tx.ExecContext(ctx, `UPDATE fa.runs SET status='limited',stop_reason=$1,updated_at=$2 WHERE id=$3`, safeError(outputErr), nowText(), run.ID); err != nil {
+			status, reason := "limited", safeError(outputErr)
+			if _, restricted := guard.(mailboxGuard); restricted {
+				status, reason = mailboxTerminal(status, reason)
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE fa.runs SET status=$1,stop_reason=$2,updated_at=$3 WHERE id=$4`, status, reason, nowText(), run.ID); err != nil {
 				return nil, err
 			}
 		}
@@ -923,6 +990,9 @@ func saveToolTxMode(ctx context.Context, tx *sql.Tx, run Run, attempt Attempt, c
 }
 
 func (store *Store) Abandon(ctx context.Context, runID string) error {
+	if store.isMailboxRun(runID) {
+		return ErrControlledRun
+	}
 	if !store.runMu.TryLock() {
 		return ErrActiveRun
 	}
@@ -1006,8 +1076,12 @@ func (store *Store) failModel(ctx context.Context, run Run, attempt Attempt, res
 	if _, err := tx.ExecContext(ctx, `UPDATE fa.attempts SET status='finished', response_json=$1 WHERE id=$2 AND status='dispatched'`, string(raw), attempt.ID); err != nil {
 		return err
 	}
-	if !isSupplementalAttempt(attempt) && !isCompactionAttempt(attempt) {
-		if _, err := tx.ExecContext(ctx, `UPDATE fa.runs SET status='failed', stop_reason=$1, updated_at=$2 WHERE id=$3`, safeError(failure), nowText(), run.ID); err != nil {
+	if !isSupplementalAttempt(attempt) && !isCompactionAttempt(attempt) || store.isMailboxRun(run.ID) && failure.Category == "mailbox_limit" {
+		reason := safeError(failure)
+		if store.isMailboxRun(run.ID) && failure.Category == "mailbox_limit" {
+			reason = "mailbox_limit_reached"
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE fa.runs SET status='failed', stop_reason=$1, updated_at=$2 WHERE id=$3`, reason, nowText(), run.ID); err != nil {
 			return err
 		}
 	}
@@ -1018,6 +1092,9 @@ func (store *Store) failModel(ctx context.Context, run Run, attempt Attempt, res
 		if outputErr != nil && !isOutputLimit(outputErr) {
 			return outputErr
 		}
+	}
+	if err := store.completeMailboxTx(ctx, tx, run.ID); err != nil {
+		return err
 	}
 	return errors.Join(outputErr, tx.Commit())
 }
@@ -1186,10 +1263,17 @@ func (store *Store) saveGuardedModel(ctx context.Context, run Run, attempt Attem
 			return outputErr
 		}
 		if outputErr != nil {
-			if _, err := tx.ExecContext(ctx, `UPDATE fa.runs SET status='limited',stop_reason=$1,updated_at=$2 WHERE id=$3`, safeError(outputErr), nowText(), run.ID); err != nil {
+			status, reason := "limited", safeError(outputErr)
+			if store.isMailboxRun(run.ID) {
+				status, reason = mailboxTerminal(status, reason)
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE fa.runs SET status=$1,stop_reason=$2,updated_at=$3 WHERE id=$4`, status, reason, nowText(), run.ID); err != nil {
 				return err
 			}
 		}
+	}
+	if err := store.completeMailboxTx(ctx, tx, run.ID); err != nil {
+		return err
 	}
 	return errors.Join(outputErr, tx.Commit())
 }
@@ -1347,6 +1431,9 @@ func (store *Store) saveGuardedTool(ctx context.Context, run Run, attempt Attemp
 	if err != nil {
 		return err
 	}
+	if err := store.completeMailboxTx(ctx, tx, run.ID); err != nil {
+		return err
+	}
 	return errors.Join(outputErr, tx.Commit())
 }
 
@@ -1427,6 +1514,9 @@ func (store *Store) executeLocalToolMode(ctx context.Context, run Run, attempt A
 }
 
 func (store *Store) markUnknown(ctx context.Context, attempt Attempt, reason string, record ...string) error {
+	if store.isMailboxRun(attempt.RunID) {
+		return store.FinishRun(ctx, attempt.RunID, "failed", "mailbox_interrupted")
+	}
 	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -1559,6 +1649,9 @@ func (store *Store) recover(ctx context.Context) error {
 		}
 	}
 	if err := recoverInterruptedWebReads(ctx, tx); err != nil {
+		return err
+	}
+	if err := store.recoverMailboxTx(ctx, tx); err != nil {
 		return err
 	}
 	statements := []string{

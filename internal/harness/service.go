@@ -41,6 +41,8 @@ type Event struct {
 }
 
 type Service struct {
+	selectedReference    bool
+	mailboxDelivery      *mailboxDelivery
 	controlProposalScope func(context.Context, Run, string, json.RawMessage) error
 	requestReferences    func(context.Context, Run) ([]ModelMessage, error)
 
@@ -280,6 +282,8 @@ func (service *Service) snapshotConfig(config Config) (string, error) {
 		return "", err
 	}
 	raw, err := json.Marshal(runSnapshot{ExtensionTrigger: service.extensionTrigger,
+		Mailbox:             service.mailboxDelivery,
+		SelectedReference:   service.selectedReference,
 		ContinuationOf:      service.continuationOf,
 		InputRequestID:      service.inputRequestID,
 		CommandRulesVersion: 1,
@@ -555,6 +559,9 @@ func (service *Service) RunExtensionWorkflow(ctx context.Context, run Run, exten
 }
 
 func (service *Service) Continue(ctx context.Context, runID string) (RunResult, error) {
+	if service != nil && service.Store != nil && service.Store.isMailboxRun(runID) {
+		return RunResult{}, ErrControlledRun
+	}
 	if err := service.validate(ctx); err != nil {
 		return RunResult{}, err
 	}
@@ -1065,6 +1072,16 @@ func (service *Service) dispatchModel(ctx context.Context, run Run, request Mode
 		}
 	})
 	response.LatencyMS = max(0, time.Since(providerStarted).Milliseconds())
+	if service.mailboxDelivery != nil && errors.Is(context.Cause(ctx), ErrTimeLimit) {
+		persist, done := context.WithTimeout(context.Background(), 5*time.Second)
+		defer done()
+		code := "mailbox_limit_reached"
+		if callErr != nil {
+			code = "mailbox_model_result_lost"
+		}
+		failure := &CallError{Category: "mailbox_limit", Code: code, Certain: callErr == nil, Retryable: false, Message: "mailbox execution time limit reached; an unreceived response may still be billed"}
+		return attempt, response, errors.Join(ErrTimeLimit, service.Store.failModel(persist, run, attempt, response, failure, service.guard, len(mustJSON(response))))
+	}
 	if callErr != nil && response.Content == "" {
 		response.Content = streamText.String()
 	}
@@ -1335,6 +1352,9 @@ func (service *Service) executeToolWithContext(ctx, parent context.Context, run 
 		return service.Store.saveToolNoMessage(ctx, run, attempt, call, result)
 	}
 	if service.needsApproval(prepared) || extensionAsk {
+		if service.mailboxDelivery != nil {
+			return service.Store.saveTool(ctx, run, attempt, call, ToolResult{IsError: true, Content: "未执行：该读取需要审批"})
+		}
 		if err := pause(); err != nil {
 			return err
 		}
@@ -1590,6 +1610,9 @@ func (service *Service) buildContext(ctx context.Context, run Run) (ModelRequest
 			return request, nil
 		}
 		err = buildErr
+	}
+	if service.mailboxDelivery != nil {
+		return ModelRequest{}, err
 	}
 	if (errors.Is(err, ErrContextLimit) || errors.Is(err, ErrSummaryStale)) && AutomaticCompactionEnabled(service.Config) && run.ID != "" {
 		result, compactErr := service.recoverContext(ctx, run, "history_read_or_stale")

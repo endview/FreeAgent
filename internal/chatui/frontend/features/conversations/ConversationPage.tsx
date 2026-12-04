@@ -22,7 +22,7 @@ import {
   WandSparkles,
   X,
 } from "lucide-react";
-import { api, APIError, headers, upload } from "@/lib/api/client";
+import { api, APIError, headers, upload, remote } from "@/lib/api/client";
 import type {
   Attachment,
   CapabilitySelection,
@@ -73,6 +73,7 @@ import { contextStopReason } from "../../lib/presentation/context.mjs";
 import { DeliveryPanel } from "./DeliveryPanel";
 import { UnresolvedPanel } from "./UnresolvedPanel";
 import { SourceAnalysis } from "./SourceAnalysis";
+import { MailboxPanel } from "./MailboxPanel";
 import { StickerPanel } from "./StickerPanel";
 import { Capabilities } from "./Capabilities";
 import { SlashCommands, type SlashEntry } from "./SlashCommands";
@@ -1255,6 +1256,18 @@ export default function ConversationPage({
         >
           <div className="reading-frame">
             <div className="reading-column">
+              {!remote &&
+                state.environment?.mailbox_paired &&
+                state.selected &&
+                state.spaces.find(
+                  (s) => s.id === state.snapshot?.view.conversation.space_id,
+                )?.source === "local" && (
+                  <MailboxPanel
+                    key={state.selected}
+                    chat={state.selected}
+                    onOpenChat={(id) => void onOpenChat(id)}
+                  />
+                )}
               {state.selected && (
                 <UnresolvedPanel
                   chat={state.selected}
@@ -1343,314 +1356,324 @@ export default function ConversationPage({
             />
           </div>
         </section>
-        <section className="composer-area">
-          <SlashCommands
-            query={commandQuery(draft)}
-            disabled={mutating}
-            onChoose={(entry) => void chooseCommand(entry)}
-          />
-          <div className="composer-column">
-            {!following && (
-              <button
-                className="latest-button"
-                onClick={() => setFollowing(true)}
-              >
-                <ArrowDown size={14} />
-                回到最新消息
-              </button>
-            )}
-            {inputs.entries.filter(
-              (item) =>
-                item.status === "pending" || item.status === "target_ended",
-            ).length > 0 && (
-              <div className="queue-list">
-                {inputs.entries
-                  .filter(
-                    (item) =>
-                      item.status === "pending" ||
-                      item.status === "target_ended",
-                  )
-                  .map((item) => (
-                    <div key={item.key}>
-                      <Clock3 size={14} />
-                      <span>
-                        {item.prompt || item.action}
-                        {item.action === "queue" && (
-                          <small>
-                            准备使用{" "}
-                            {item.model_id
-                              ? state.environment?.models[item.model_id]
-                                  ?.model || item.model_id
-                              : "会话默认模型"}
-                          </small>
-                        )}
-                      </span>
-                      {item.status === "target_ended" && (
-                        <span>目标任务已结束，尚未执行</span>
-                      )}
-                      {item.action === "queue" && latest && (
-                        <button onClick={() => inputAction("steer", item.key)}>
-                          转为引导
-                        </button>
-                      )}
-                      <button onClick={() => void restoreInput(item)}>
-                        退回输入框
-                      </button>
-                      <button
-                        aria-label="删除排队消息"
-                        onClick={() => inputAction("cancel", item.key)}
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  ))}
+        {state.snapshot?.view.conversation.restricted ? (
+          <section className="composer-area">
+            <p className="mailbox-readonly">
+              受限委派会话 · 仅供查看，不能输入或继续。运行中可在本轮详情停止。
+            </p>
+          </section>
+        ) : (
+          <section className="composer-area">
+            <SlashCommands
+              query={commandQuery(draft)}
+              disabled={mutating}
+              onChoose={(entry) => void chooseCommand(entry)}
+            />
+            <div className="composer-column">
+              {!following && (
                 <button
-                  onClick={() =>
-                    inputAction(inputs.paused ? "resume" : "pause")
-                  }
+                  className="latest-button"
+                  onClick={() => setFollowing(true)}
                 >
-                  {inputs.paused ? "恢复队列" : "暂停队列"}
+                  <ArrowDown size={14} />
+                  回到最新消息
                 </button>
-              </div>
-            )}
-            <div
-              className="composer"
-              onDragOver={(event) => {
-                if (event.dataTransfer.types.includes("Files"))
-                  event.preventDefault();
-              }}
-              onDrop={(event) => {
-                if (event.dataTransfer.files.length) {
-                  event.preventDefault();
-                  void addFiles(event.dataTransfer.files);
-                }
-              }}
-            >
-              <Divider
-                axis="y"
-                label="调整输入区最大高度"
-                value={composerMax}
-                min={88}
-                max={380}
-                reset={190}
-                onChange={onComposerMax}
-              />
-              {attachments.length > 0 && (
-                <div className="attachment-drafts">
-                  {attachments.map((ref) => (
-                    <span key={ref.id}>
-                      <FileText size={14} />
-                      {ref.name}
-                      <button
-                        aria-label={`移除 ${ref.name}`}
-                        onClick={() => {
-                          const values = attachments.filter(
-                            (item) => item.id !== ref.id,
-                          );
-                          saveAttachmentDraft(state.selected, values);
-                          setAttachments(values);
-                        }}
-                      >
-                        <X size={13} />
-                      </button>
-                    </span>
-                  ))}
+              )}
+              {inputs.entries.filter(
+                (item) =>
+                  item.status === "pending" || item.status === "target_ended",
+              ).length > 0 && (
+                <div className="queue-list">
+                  {inputs.entries
+                    .filter(
+                      (item) =>
+                        item.status === "pending" ||
+                        item.status === "target_ended",
+                    )
+                    .map((item) => (
+                      <div key={item.key}>
+                        <Clock3 size={14} />
+                        <span>
+                          {item.prompt || item.action}
+                          {item.action === "queue" && (
+                            <small>
+                              准备使用{" "}
+                              {item.model_id
+                                ? state.environment?.models[item.model_id]
+                                    ?.model || item.model_id
+                                : "会话默认模型"}
+                            </small>
+                          )}
+                        </span>
+                        {item.status === "target_ended" && (
+                          <span>目标任务已结束，尚未执行</span>
+                        )}
+                        {item.action === "queue" && latest && (
+                          <button
+                            onClick={() => inputAction("steer", item.key)}
+                          >
+                            转为引导
+                          </button>
+                        )}
+                        <button onClick={() => void restoreInput(item)}>
+                          退回输入框
+                        </button>
+                        <button
+                          aria-label="删除排队消息"
+                          onClick={() => inputAction("cancel", item.key)}
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  <button
+                    onClick={() =>
+                      inputAction(inputs.paused ? "resume" : "pause")
+                    }
+                  >
+                    {inputs.paused ? "恢复队列" : "暂停队列"}
+                  </button>
                 </div>
               )}
-              <textarea
-                aria-label="消息"
-                ref={textarea}
-                rows={2}
-                value={draft}
-                placeholder={
-                  runBusy
-                    ? "补充消息，先加入队列，也可转为引导…"
-                    : "说说接下来要做什么…"
-                }
-                onChange={(event) => changeDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !event.nativeEvent.isComposing &&
-                    event.keyCode !== 229
-                  ) {
+              <div
+                className="composer"
+                onDragOver={(event) => {
+                  if (event.dataTransfer.types.includes("Files"))
                     event.preventDefault();
-                    void send();
+                }}
+                onDrop={(event) => {
+                  if (event.dataTransfer.files.length) {
+                    event.preventDefault();
+                    void addFiles(event.dataTransfer.files);
                   }
                 }}
-              />
-              <div className="composer-tools">
-                <input
-                  hidden
-                  type="file"
-                  multiple
-                  ref={fileInput}
-                  onChange={(event) => {
-                    void addFiles(event.target.files);
-                    event.target.value = "";
+              >
+                <Divider
+                  axis="y"
+                  label="调整输入区最大高度"
+                  value={composerMax}
+                  min={88}
+                  max={380}
+                  reset={190}
+                  onChange={onComposerMax}
+                />
+                {attachments.length > 0 && (
+                  <div className="attachment-drafts">
+                    {attachments.map((ref) => (
+                      <span key={ref.id}>
+                        <FileText size={14} />
+                        {ref.name}
+                        <button
+                          aria-label={`移除 ${ref.name}`}
+                          onClick={() => {
+                            const values = attachments.filter(
+                              (item) => item.id !== ref.id,
+                            );
+                            saveAttachmentDraft(state.selected, values);
+                            setAttachments(values);
+                          }}
+                        >
+                          <X size={13} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <textarea
+                  aria-label="消息"
+                  ref={textarea}
+                  rows={2}
+                  value={draft}
+                  placeholder={
+                    runBusy
+                      ? "补充消息，先加入队列，也可转为引导…"
+                      : "说说接下来要做什么…"
+                  }
+                  onChange={(event) => changeDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      !event.shiftKey &&
+                      !event.nativeEvent.isComposing &&
+                      event.keyCode !== 229
+                    ) {
+                      event.preventDefault();
+                      void send();
+                    }
                   }}
                 />
-                <button
-                  aria-label="添加附件"
-                  disabled={mutating}
-                  onClick={() => fileInput.current?.click()}
-                >
-                  <Paperclip size={18} />
-                </button>
-                {modelOptions.length > 0 && (
-                  <Choice
-                    label="当前模型"
-                    prefix="模型："
-                    value={
-                      model ||
-                      state.snapshot?.view.model_id ||
-                      state.environment?.default_model ||
-                      modelOptions[0][0]
-                    }
-                    options={modelOptions}
-                    onChange={(value) => {
-                      setModel(value);
-                      setModelDirty(true);
+                <div className="composer-tools">
+                  <input
+                    hidden
+                    type="file"
+                    multiple
+                    ref={fileInput}
+                    onChange={(event) => {
+                      void addFiles(event.target.files);
+                      event.target.value = "";
                     }}
                   />
-                )}
-                <Choice
-                  label="当前权限"
-                  value={permission}
-                  onChange={(value) => void choosePermission(value)}
-                  options={[
-                    ["none", "仅聊天"],
-                    ["ask", "每次询问"],
-                    ["workspace", "工作区"],
-                    ["full", "Full access"],
-                  ]}
-                />
-                <ReasoningChoice
-                  info={
-                    state.environment?.models[
-                      model ||
+                  <button
+                    aria-label="添加附件"
+                    disabled={mutating}
+                    onClick={() => fileInput.current?.click()}
+                  >
+                    <Paperclip size={18} />
+                  </button>
+                  {modelOptions.length > 0 && (
+                    <Choice
+                      label="当前模型"
+                      prefix="模型："
+                      value={
+                        model ||
                         state.snapshot?.view.model_id ||
-                        state.environment.default_model
-                    ]?.reasoning_info
-                  }
-                  caps={
-                    state.environment?.models[
-                      model ||
-                        state.snapshot?.view.model_id ||
-                        state.environment.default_model
-                    ]?.capabilities?.reasoning as
-                      | ReasoningCapabilities
-                      | undefined
-                  }
-                  protocol={String(
-                    state.environment?.models[
-                      model ||
-                        state.snapshot?.view.model_id ||
-                        state.environment.default_model
-                    ]?.capabilities?.protocol || "chat",
+                        state.environment?.default_model ||
+                        modelOptions[0][0]
+                      }
+                      options={modelOptions}
+                      onChange={(value) => {
+                        setModel(value);
+                        setModelDirty(true);
+                      }}
+                    />
                   )}
-                  value={reasoning}
-                  onChange={setReasoning}
-                  onConfigure={onOpenModelSettings}
-                />
-                <Capabilities
-                  turnSettings={turnSettings}
-                  onTurnSettingsChange={setTurnSettings}
-                  builtin={state.environment?.enabled_tools}
-                  onManage={onOpenSettings}
-                  conversationID={state.selected}
-                  catalog={state.environment?.capabilities}
-                  selection={capabilities}
-                  busy={runBusy}
-                  saving={capabilitySaving}
-                  onChange={(next) => {
-                    void saveCapabilities(next);
-                  }}
-                />
-                <span className="composer-spacer" />
-                {runBusy ? (
-                  <>
+                  <Choice
+                    label="当前权限"
+                    value={permission}
+                    onChange={(value) => void choosePermission(value)}
+                    options={[
+                      ["none", "仅聊天"],
+                      ["ask", "每次询问"],
+                      ["workspace", "工作区"],
+                      ["full", "Full access"],
+                    ]}
+                  />
+                  <ReasoningChoice
+                    info={
+                      state.environment?.models[
+                        model ||
+                          state.snapshot?.view.model_id ||
+                          state.environment.default_model
+                      ]?.reasoning_info
+                    }
+                    caps={
+                      state.environment?.models[
+                        model ||
+                          state.snapshot?.view.model_id ||
+                          state.environment.default_model
+                      ]?.capabilities?.reasoning as
+                        | ReasoningCapabilities
+                        | undefined
+                    }
+                    protocol={String(
+                      state.environment?.models[
+                        model ||
+                          state.snapshot?.view.model_id ||
+                          state.environment.default_model
+                      ]?.capabilities?.protocol || "chat",
+                    )}
+                    value={reasoning}
+                    onChange={setReasoning}
+                    onConfigure={onOpenModelSettings}
+                  />
+                  <Capabilities
+                    turnSettings={turnSettings}
+                    onTurnSettingsChange={setTurnSettings}
+                    builtin={state.environment?.enabled_tools}
+                    onManage={onOpenSettings}
+                    conversationID={state.selected}
+                    catalog={state.environment?.capabilities}
+                    selection={capabilities}
+                    busy={runBusy}
+                    saving={capabilitySaving}
+                    onChange={(next) => {
+                      void saveCapabilities(next);
+                    }}
+                  />
+                  <span className="composer-spacer" />
+                  {runBusy ? (
+                    <>
+                      <button
+                        aria-label="加入队列"
+                        className="send-button"
+                        disabled={
+                          !draft.trim() ||
+                          mutating ||
+                          !state.ready ||
+                          (Boolean(state.selected) && !state.snapshot)
+                        }
+                        onClick={send}
+                      >
+                        <ArrowUp size={18} />
+                      </button>
+                      <button
+                        aria-label="停止运行"
+                        className="send-button stop-button"
+                        onClick={() =>
+                          api(`chats/${state.selected}/stop`, {})
+                            .then(refresh)
+                            .catch(report)
+                        }
+                      >
+                        <Square size={12} fill="currentColor" />
+                      </button>
+                    </>
+                  ) : (
                     <button
-                      aria-label="加入队列"
+                      aria-label="发送消息"
                       className="send-button"
                       disabled={
                         !draft.trim() ||
                         mutating ||
+                        !modelOptions.length ||
                         !state.ready ||
                         (Boolean(state.selected) && !state.snapshot)
                       }
                       onClick={send}
                     >
-                      <ArrowUp size={18} />
+                      {mutating ? (
+                        <LoaderCircle size={17} className="spin" />
+                      ) : (
+                        <ArrowUp size={20} />
+                      )}
                     </button>
-                    <button
-                      aria-label="停止运行"
-                      className="send-button stop-button"
-                      onClick={() =>
-                        api(`chats/${state.selected}/stop`, {})
-                          .then(refresh)
-                          .catch(report)
-                      }
-                    >
-                      <Square size={12} fill="currentColor" />
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    aria-label="发送消息"
-                    className="send-button"
-                    disabled={
-                      !draft.trim() ||
-                      mutating ||
-                      !modelOptions.length ||
-                      !state.ready ||
-                      (Boolean(state.selected) && !state.snapshot)
-                    }
-                    onClick={send}
-                  >
-                    {mutating ? (
-                      <LoaderCircle size={17} className="spin" />
-                    ) : (
-                      <ArrowUp size={20} />
-                    )}
-                  </button>
+                  )}
+                </div>
+              </div>
+              <div className="composer-meta">
+                <span
+                  className="next-model-note"
+                  title="用于后续任务，已开始的任务保留原配置"
+                >
+                  下次发送 ·{" "}
+                  {state.environment?.models[nextModel]?.model ||
+                    nextModel ||
+                    "先配置模型"}
+                </span>
+                {attachments.length > 0 && !draft.trim() && (
+                  <span>请补充你希望如何处理附件。</span>
                 )}
+                {(!state.ready || (state.selected && !state.snapshot)) && (
+                  <span>正在读取目标会话；输入会保留。</span>
+                )}
+                <span>
+                  <button
+                    disabled={!state.selected}
+                    onClick={() => setContextOpen(true)}
+                  >
+                    <History size={12} />
+                    上下文
+                  </button>
+                </span>
+                <span>
+                  {permission === "full"
+                    ? "Full access · 当前空间授权"
+                    : "Enter 发送 · Shift Enter 换行"}
+                </span>
               </div>
             </div>
-            <div className="composer-meta">
-              <span
-                className="next-model-note"
-                title="用于后续任务，已开始的任务保留原配置"
-              >
-                下次发送 ·{" "}
-                {state.environment?.models[nextModel]?.model ||
-                  nextModel ||
-                  "先配置模型"}
-              </span>
-              {attachments.length > 0 && !draft.trim() && (
-                <span>请补充你希望如何处理附件。</span>
-              )}
-              {(!state.ready || (state.selected && !state.snapshot)) && (
-                <span>正在读取目标会话；输入会保留。</span>
-              )}
-              <span>
-                <button
-                  disabled={!state.selected}
-                  onClick={() => setContextOpen(true)}
-                >
-                  <History size={12} />
-                  上下文
-                </button>
-              </span>
-              <span>
-                {permission === "full"
-                  ? "Full access · 当前空间授权"
-                  : "Enter 发送 · Shift Enter 换行"}
-              </span>
-            </div>
-          </div>
-        </section>
+          </section>
+        )}
       </div>
       <TurnOverview
         chat={state.selected}

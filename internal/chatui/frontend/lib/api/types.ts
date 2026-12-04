@@ -1,5 +1,6 @@
 export type Permission = "none" | "ask" | "workspace" | "full";
 export interface Conversation {
+  restricted?: boolean;
   id: string;
   title: string;
   workspace: string;
@@ -207,6 +208,7 @@ export interface ReasoningModelInfo {
   checked_at: string;
 }
 export interface Environment {
+  mailbox_paired?: boolean;
   server_version?: string;
   enabled_tools?: Record<string, boolean>;
   delivery_available?: boolean;

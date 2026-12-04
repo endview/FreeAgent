@@ -380,7 +380,7 @@ func TestCollaborationResultsRestoreWithoutSourceReplay(t *testing.T) {
 	if err := Restore(t.Context(), backup, restored); err != nil {
 		t.Fatal(err)
 	}
-	tasks, closeAll, err := OpenTasks(t.Context(), restored, Adapters{Model: model})
+	tasks, closeAll, err := openRestoredTestTasks(t, t.Context(), restored, Adapters{Model: model})
 	if err != nil {
 		t.Fatal(err)
 	}

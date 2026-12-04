@@ -33,6 +33,7 @@ func runWebWithBrowser(ctx context.Context, args []string, stdin io.Reader, stdo
 	port := flags.Int("port", 0, "loopback port; 0 chooses an available port")
 	open := flags.Bool("open-browser", false, "open the local Chat in the default Windows browser")
 	serviceMode := flags.Bool("service", false, "Linux non-root service; suppress private launch URL")
+	privateDaemon := flags.Bool("private-daemon", false, "suppress local launch capability in instance logs")
 	if err := parseFlags(flags, filtered); err != nil {
 		return err
 	}
@@ -87,7 +88,7 @@ func runWebWithBrowser(ctx context.Context, args []string, stdin io.Reader, stdo
 		}()
 	}
 	address := owner.address
-	if *serviceMode {
+	if *serviceMode || *privateDaemon {
 		_, _ = fmt.Fprintf(stdout, "FreeAgent service ready; generation=%s; use owner status/url locally\n", owner.publish.Info.Generation)
 	} else {
 		_, _ = fmt.Fprintln(stdout, address)

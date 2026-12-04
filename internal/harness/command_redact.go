@@ -11,7 +11,7 @@ func knownCommandSecrets(keys *KeyStore, config Config) []string {
 	if keys != nil {
 		if profiles, err := keys.List(); err == nil {
 			for _, profile := range profiles {
-				if !IsChannelKeyProtocol(profile.Protocol) && !config.Providers[profile.ID] {
+				if !IsChannelKeyProtocol(profile.Protocol) && profile.Protocol != KeyProtocolMailbox && !config.Providers[profile.ID] {
 					continue
 				}
 				if key, err := keys.Resolve(profile.ID); err == nil && key.secret != "" {

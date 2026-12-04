@@ -29,6 +29,9 @@ func (tools disabledMemoryToolRunner) Prepare(ctx context.Context, call ToolCall
 }
 
 func (service *Service) runtimeTools(runID, attemptID string) (result ToolRunner) {
+	if service.mailboxDelivery != nil {
+		return service.Tools
+	}
 	defer func() {
 		if service.replyExpressionsEnabled() {
 			result = replyExpressionTools{base: result, service: service, runID: runID, attemptID: attemptID}

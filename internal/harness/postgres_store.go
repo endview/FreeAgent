@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/endview/freeagent/internal/apppaths"
 	"github.com/endview/freeagent/internal/postgres"
 )
 
@@ -221,6 +222,23 @@ func openPostgresStore(ctx context.Context, dataDir string, readOnly bool) (_ *S
 			_ = fileOwner.release()
 		}
 	}()
+	if !readOnly {
+		identity, e := postgres.Read(filepath.Join(dataDir, postgres.ConfigFile))
+		if e != nil {
+			return nil, e
+		}
+		keys, e := apppaths.KeysFileFor(dataDir)
+		if e != nil {
+			return nil, e
+		}
+		registered, e := apppaths.RegisterInstance(apppaths.Instance{CoreID: identity.CoreID, DataDir: dataDir, KeysFile: keys})
+		if e != nil {
+			return nil, e
+		}
+		if registered.Named && (!identity.Managed || os.Getenv(postgres.ServiceFileEnv) != "") {
+			return nil, errors.New("instances: named instances require independent managed PostgreSQL; unset FREEAGENT_PG_SERVICE_FILE")
+		}
+	}
 	acquire := postgres.Acquire
 	if !readOnly {
 		acquire = postgres.AcquireOwner
@@ -246,7 +264,7 @@ func openPostgresStore(ctx context.Context, dataDir string, readOnly bool) (_ *S
 	if err := verifyPostgresFormat(ctx, db, c.CoreID, readOnly); err != nil {
 		return nil, err
 	}
-	store := &Store{dataDir: dataDir, db: &pgDatabase{DB: db}, owner: fileOwner, runtimeRelease: release}
+	store := &Store{coreID: c.CoreID, dataDir: dataDir, db: &pgDatabase{DB: db}, owner: fileOwner, runtimeRelease: release}
 	if readOnly {
 		return store, nil
 	}

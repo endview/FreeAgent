@@ -29,6 +29,8 @@ type ModelBinding struct {
 // Model and limit changes remain bounded data in the existing run snapshot.
 // The first binding is immutable; attempts record the actual dispatched binding.
 type runSnapshot struct {
+	SelectedReference   bool                `json:"selected_reference,omitempty"`
+	Mailbox             *mailboxDelivery    `json:"mailbox,omitempty"`
 	ExtensionTrigger    *ExtensionTrigger   `json:"extension_trigger,omitempty"`
 	AnalysisSource      json.RawMessage     `json:"analysis_source,omitempty"`
 	AnalysisOnly        bool                `json:"analysis_only,omitempty"`
@@ -397,6 +399,8 @@ func (service *Service) forRun(run Run) (*Service, error) {
 	}
 	copy := *service
 	copy.continuationOf = snapshot.ContinuationOf
+	copy.mailboxDelivery = snapshot.Mailbox
+	copy.selectedReference = snapshot.SelectedReference
 	copy.inputRequestID = snapshot.InputRequestID
 	copy.childBudget = snapshot.ChildBudget
 	if run.Status == "waiting_confirmation" && service.hasPendingToolApproval(run.ID) {

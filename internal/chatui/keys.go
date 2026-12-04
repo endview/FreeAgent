@@ -236,6 +236,9 @@ func (server *Server) listKeys(writer http.ResponseWriter, request *http.Request
 	}
 	views := make([]keyProfileView, 0, len(profiles))
 	for _, profile := range profiles {
+		if profile.Protocol == harness.KeyProtocolMailbox {
+			continue
+		}
 		needsReentry := false
 		if _, err := func() (harness.ResolvedKey, error) {
 			if !harness.IsChannelKeyProtocol(profile.Protocol) && !server.tasks.Config().Providers[profile.ID] {

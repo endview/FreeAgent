@@ -101,6 +101,9 @@ func (store *Store) controlledParent(ctx context.Context, runID string) (string,
 }
 
 func (store *Store) checkUncontrolled(ctx context.Context, conversationID string) error {
+	if _, restricted := store.mailboxSessions.Load(conversationID); restricted {
+		return ErrControlledRun
+	}
 	var count int
 	err := store.db.QueryRowContext(ctx, `SELECT count(*) FROM fa.runs r JOIN fa.meta m ON m.key='collaboration-run/'||r.id
 		WHERE r.conversation_id=$1 AND r.status NOT IN ('completed','failed','abandoned')`, conversationID).Scan(&count)

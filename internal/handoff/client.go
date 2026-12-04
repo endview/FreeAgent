@@ -15,12 +15,17 @@ import (
 )
 
 type Client struct {
+	CoreID     string
 	ClientID   string
 	Origin     string
 	Secret     string
 	Generation string
 	Header     string
 	HTTP       *http.Client
+}
+
+func (client *Client) Mailbox(ctx context.Context, input, output any) error {
+	return client.request(ctx, "POST", "/api/attach/mailbox", input, output)
 }
 
 type APIError struct {
@@ -83,7 +88,7 @@ func NewClient(info EngineInfo, secret string) (*Client, error) {
 	if len(secret) < 32 || strings.ContainsAny(secret, "\x00\r\n") {
 		return nil, errors.New("handoff: attach secret is invalid")
 	}
-	return &Client{Origin: strings.TrimRight(info.Origin, "/"), Secret: secret, Generation: info.Generation, Header: "X-FreeAgent-Attach",
+	return &Client{CoreID: info.CoreID, Origin: strings.TrimRight(info.Origin, "/"), Secret: secret, Generation: info.Generation, Header: "X-FreeAgent-Attach",
 		HTTP: &http.Client{Timeout: 30 * time.Second}}, nil
 }
 
@@ -136,6 +141,9 @@ func (client *Client) request(ctx context.Context, method, path string, input, o
 		_ = json.NewDecoder(response.Body).Decode(&detail)
 		code, _ := detail["code"].(string)
 		return &APIError{Status: response.StatusCode, Code: code}
+	}
+	if client.CoreID != "" && response.Header.Get("X-FreeAgent-Core") != client.CoreID {
+		return errors.New("handoff: wrong Core instance")
 	}
 	if output == nil {
 		return nil

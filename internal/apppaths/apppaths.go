@@ -1,5 +1,5 @@
 // Package apppaths locates FreeAgent's data for portable packages and normal
-// per-user installs. It is a leaf package: only the standard library and x/sys.
+// per-user installs. It depends only on filesystem utilities, not runtime state.
 package apppaths
 
 import (

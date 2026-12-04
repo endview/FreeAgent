@@ -19,7 +19,7 @@ func OpenRuntime(ctx context.Context, dataDir string, adapters Adapters) (Config
 		return Config{}, nil, nil, none, err
 	}
 	if adapters.Keys == nil {
-		path, err := apppaths.KeysFile()
+		path, err := apppaths.KeysFileFor(dataDir)
 		if err != nil {
 			return Config{}, nil, nil, none, err
 		}

@@ -26,6 +26,7 @@ const (
 )
 
 type EngineInfo struct {
+	CoreID      string `json:"core_id,omitempty"`
 	Protocol    string `json:"protocol"`
 	Product     string `json:"product"`
 	DataFormat  string `json:"data_format"`

@@ -413,7 +413,7 @@ func TestServiceBackupRecoveryDoesNotReopenParentOrAttach(t *testing.T) {
 	if err := Restore(t.Context(), backup, data); err != nil {
 		t.Fatal(err)
 	}
-	restored, closeTasks, err := OpenTasks(t.Context(), data, Adapters{Keys: NewKeyStore(filepath.Join(t.TempDir(), "keys.json"))})
+	restored, closeTasks, err := openRestoredTestTasks(t, t.Context(), data, Adapters{Keys: NewKeyStore(filepath.Join(t.TempDir(), "keys.json"))})
 	if err != nil {
 		t.Fatal(err)
 	}

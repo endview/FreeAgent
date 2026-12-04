@@ -128,7 +128,7 @@ func TestKnowledgeImportPreviewDuplicatesUpdateAndLifecycle(t *testing.T) {
 	if err := Restore(t.Context(), backup, restored); err != nil {
 		t.Fatal(err)
 	}
-	restoreStore, err := OpenStore(t.Context(), restored)
+	restoreStore, err := openRestoredTestStore(t, t.Context(), restored)
 	if err != nil {
 		t.Fatal(err)
 	}

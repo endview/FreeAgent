@@ -39,6 +39,9 @@ func (service *ControlService) validateProvider(raw []byte) error {
 	if IsChannelKeyProtocol(profile.Protocol) {
 		return errors.New("harness: channel credentials use channel switches")
 	}
+	if profile.Protocol == KeyProtocolMailbox {
+		return errors.New("harness: mailbox credentials are managed by local pairing, not model Providers")
+	}
 	return nil
 }
 

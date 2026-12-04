@@ -1,6 +1,6 @@
 # FreeAgent 多 Core 协作实施计划
 
-2026-12-04：基于 `5a32617` 重新冻结[同机邮箱 v1](FREEAGENT_COORD_V1.md)。这是 M1 实施基线，不复活 `f8fb108` 的启动许可方案。产品源码核对基线为 `v9.0.0-dev.9`（`aa0a4a9`）。M0 保持原计划，M1 运行时未实施。
+2026-12-04：基于 `5a32617` 重新冻结[同机邮箱 v1](FREEAGENT_COORD_V1.md)。这是 M1 实施基线，不复活 `f8fb108` 的启动许可方案。原产品源码核对基线为 `v9.0.0-dev.9`（`aa0a4a9`）；M0/M1a/M1c 已在独立分支 `codex/multicore-local-mailbox` 实现，基于 `899ebc9`，尚未合入 main 或部署。逐项改动和实际验收边界见[实施记录](MULTI_CORE_IMPLEMENTATION_2026-12-04.md)，使用见[同机指南](MULTI_CORE_LOCAL.md)。下文保留协议和放行要求，不能把历史前提测试当成本轮功能交付证据。
 
 **交付顺序：** M0 同机多 Core；M1a 先交付可独立验收的单笔只读委派；M1c 在 M1a 上补齐并发接单，再开放完整同机 v1。M1b 是另行验收的跨机部署，不是两段同机开发的先决条件。
 
@@ -202,7 +202,7 @@ M0 在独立分支开发；在 [v9.0 正式版](FREEAGENT_V9_0_CHANNEL_CHATBOT_P
 
 ### 5.1 一条表驱动验收：每种结项恰好一封结果信
 
-M1a 开发时新增 `TestMailboxFinalResultExactlyOnce`，用独立真实 PG、受限入口和固定模型，暂停发送 worker 以直接核对持久事实。六组分别建单：终态绑定 1 条、首次结项的 `result` outbox 行数**恰为 1**，原因和已验证证据符合实际。重复收尾、重启恢复、邮箱失联再补送后仍是同一 `result_id` 和哈希；恢复模型/工具派发增量均为 0。初始结果以外的人工重寄是投递副本，不是第二份逻辑结果。
+M1a 实现使用 `TestMailboxFinalResultExactlyOnce`，并以停止、限额、恢复、拒绝等独立测试覆盖下列六组；实际测试名和未覆盖窗口见[实施记录](MULTI_CORE_IMPLEMENTATION_2026-12-04.md)。使用独立真实 PG、受限入口和固定模型，暂停发送 worker 以核对持久事实。放行要求：终态绑定 1 条、首次结项的 `result` outbox 行数**恰为 1**，原因和已验证证据符合实际。重复收尾、重启恢复、邮箱失联再补送后仍是同一 `result_id` 和哈希；恢复模型/工具派发增量均为 0。初始结果以外的人工重寄是投递副本，不是第二份逻辑结果。下表是完整验收要求，不表示全部故障窗口已做实测。
 
 | 用例 ID／子例 | 输入与应有结果 |
 | --- | --- |
@@ -213,14 +213,14 @@ M1a 开发时新增 `TestMailboxFinalResultExactlyOnce`，用独立真实 PG、�
 | C5 `restart_interrupted` | 在 started 提交后、工具/模型派发无回包及已有部分证据时分别杀 Owner。新 Owner 首次结项为“已中断”；已提交的真实终态保持原样。一笔受限 Run 一封初始结果，恢复不新增调用。对每个 Attempt 逐项按 §4.2.1 验证：无回包的工具为 `finished＋mailbox_read_result_lost`、`IsError=true, Dispatched=true, CompletionKnown=false`；未派发为 `finished/not_run`；模型缺回包为 `finished＋mailbox_model_result_lost`，计费/用量未知。没有 pending/dispatched/unknown 遗留；连续重启不改哈希。 |
 | C6 `not_started` | M1a 以登记后、启动前目录授权失效或策略变更作拒绝夹具；M1c 再加队满、未开启、关闭排队、启动前取消。每个夹具验证 Run 0、started 0、模型调用 0、对应原因最终信 1。 |
 
-**两条硬断言（待相应阶段实施，不计入既有测试成绩）。**
+**两条硬断言（本轮已有对应测试；覆盖边界见实施记录，不混入历史前提测试成绩）。**
 
 - H1／M1a：`TestMailboxRunNeverWaitsForHuman`。采集从建 Run 到两次恢复的每次 Run/Attempt 状态写入；对照 §4.2.1 逐项断言最终枚举、响应类型、原因、派发和完成可信度。需批、撤权、错误、超时和中断分开注入。受限 Run 的 waiting_confirmation/unknown、确认卡、未决副作用项及受限 Attempt 的 unknown 写入均为 0；拒批不派发、工具调用配对完整、终态不可续办。普通会话对照仍可等待确认或核实 UNKNOWN。数据库不可写不伪造事实。
 - H2／M1c：`TestMailboxExitAuditWarnsWithoutRepair`。仅在测试库注入“Run 有终态但没有最终信也无送达证据”的坏记录。检查两次，只得一个可定位告警，初始 outbox 行数仍为 0；模型/工具新增调用为 0，绑定、真实终态与结果哈希不得改写。正常事务收尾、已有待发、已 ACK 或按策略清理的信不误报。普通 Run 的协作查询为 0。不要将这个诊断测试与初次终结中断 Run 的正常写入混为一谈。
 
 **上一轮已跑的通用前提检查（Windows／独立 PostgreSQL；不调用真实模型或 TG）：** [真实进程中断的四个窗口](../internal/harness/crash_test.go#L96)、[交接中断与迟到证据](../internal/harness/continuation_repair_test.go#L88)、[取消与适配器快照](../internal/harness/taskservice_test.go#L88)、[模型恢复只产出一份完整回答](../internal/harness/model_recovery_test.go#L23)、[限额结清后显式续办](../internal/harness/limit_continuation_test.go#L37)，五项既有顶层回归通过。它们是交互式普通 Run 的行为基线，不是 B 继续等待的理由，也未验证 M1 的结果信。
 
-**本轮基线复跑（Windows，隔离 PostgreSQL，模拟模型）。** 按顶层测试名：选中 **9 项，PASS 8、SKIP 1、FAIL 0**；子例不重复计数。`file_scope_test.go` 选中 4 项：双工具审批矩阵（4 个工具/路径子例，顶层只算 1 项）、派发后取消读取、宽授权保护私有子树，共 3 项 PASS；符号链接用例因当前 Windows 账号无创建权限 SKIP，不计通过。其他文件选中 5 项（进程中断恢复、普通限额后继、未决阻止普通续办、None 不继承 Full、重开保留普通审批/UNKNOWN），5 项 PASS。详见[审批矩阵](../internal/harness/file_scope_test.go#L223)及[只读失败回归](../internal/harness/file_scope_test.go#L284)。这些不是 M1a/M1c 功能验收；六组、H1/H2 与双 Owner 场景均为 `NOT_RUN`。
+**实施前基线复跑（Windows，隔离 PostgreSQL，模拟模型）。** 当时按顶层测试名：选中 **9 项，PASS 8、SKIP 1、FAIL 0**；子例不重复计数。`file_scope_test.go` 选中 4 项：双工具审批矩阵（4 个工具/路径子例，顶层只算 1 项）、派发后取消读取、宽授权保护私有子树，共 3 项 PASS；符号链接用例因当前 Windows 账号无创建权限 SKIP，不计通过。其他文件选中 5 项（进程中断恢复、普通限额后继、未决阻止普通续办、None 不继承 Full、重开保留普通审批/UNKNOWN），5 项 PASS。详见[审批矩阵](../internal/harness/file_scope_test.go#L223)及[只读失败回归](../internal/harness/file_scope_test.go#L284)。这些是历史前提证据；本轮 M0/M1 的成绩、H1/H2 与双 Owner 实测另见实施记录。
 
 **实施顺序：** M0 不变 → M1a → M1c；跨机 M1b 单列。以 §5 各阶段、子例、独立 E2E 判据和实测证据判定完成。[冻结邮箱 v1](FREEAGENT_COORD_V1.md) 的 3 个动作、4 类信、6 类错误不变。
 

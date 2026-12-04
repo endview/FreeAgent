@@ -32,6 +32,8 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	_ = os.Setenv(apppaths.KeysFileEnv, filepath.Join(dir, "keys.json"))
+	_ = os.Setenv("XDG_CONFIG_HOME", dir)
+	_ = os.Setenv("APPDATA", dir)
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)

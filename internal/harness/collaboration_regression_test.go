@@ -192,7 +192,7 @@ func TestCollaborationBackupRestoreRetainsPlanAndCounters(t *testing.T) {
 	if err := Restore(t.Context(), backup, restored); err != nil {
 		t.Fatal(err)
 	}
-	tasks, closeAll, err := OpenTasks(t.Context(), restored, Adapters{Model: modelFunc(readingChild)})
+	tasks, closeAll, err := openRestoredTestTasks(t, t.Context(), restored, Adapters{Model: modelFunc(readingChild)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestCollaborationRestoredKnownWorkContinuesWithoutReplay(t *testing.T) {
 	if err := Restore(t.Context(), backup, restored); err != nil {
 		t.Fatal(err)
 	}
-	tasks, closeAll, err := OpenTasks(t.Context(), restored, Adapters{Model: modelFunc(readingChild)})
+	tasks, closeAll, err := openRestoredTestTasks(t, t.Context(), restored, Adapters{Model: modelFunc(readingChild)})
 	if err != nil {
 		t.Fatal(err)
 	}

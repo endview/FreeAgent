@@ -110,9 +110,16 @@ func TestSettingsContractCoverage(t *testing.T) {
 		t.Errorf("settings contract missing operation %s", op)
 	}
 	for _, extra := range []string{"account.identity", "account.password", "account.sessions", "connector.credentials",
-		"telegram.group_settings", "telegram.confirmers", "telegram.admin_binding", "control.result", "control.revert"} {
+		"telegram.group_settings", "telegram.confirmers", "telegram.admin_binding", "control.result", "control.revert", "instance.identity", "instance.lifecycle", "mailbox.members", "mailbox.delegation"} {
 		if !extras[extra] {
 			t.Errorf("settings contract missing dedicated entry %s", extra)
+		}
+	}
+	mailboxFields := map[string]bool{}
+	configFieldPaths(reflect.TypeFor[harness.MailboxSettings](), "mailbox.receiving", mailboxFields)
+	for path := range mailboxFields {
+		if !extras[path] {
+			t.Errorf("unregistered mailbox setting %s", path)
 		}
 	}
 }

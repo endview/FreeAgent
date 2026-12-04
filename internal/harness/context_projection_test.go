@@ -79,6 +79,7 @@ func TestMessageKindsAreExplicitAndUnknownKindsFail(t *testing.T) {
 		messageNotice:    {Role: "assistant", Channel: &ChannelMessageSource{Purpose: "command"}},
 		messagePublished: {Role: "assistant", Channel: &ChannelMessageSource{Purpose: "published"}},
 		messageCandidate: {Kind: messageCandidate, Role: "assistant"},
+		messageReference: {Kind: messageReference, Role: "user"},
 	}
 	for expected, m := range cases {
 		got, err := storedMessageKind(m)

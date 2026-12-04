@@ -220,6 +220,7 @@ func (tasks *TaskService) Chat(ctx context.Context, conversationID, before strin
 	}
 	view := ChatView{Conversation: conversation, ModelID: model, Permission: permission,
 		Capabilities: capabilities, Turns: make([]ChatTurn, 0), HasEarlier: len(runs) > 32}
+	_, view.Conversation.Restricted = tasks.core.Store.mailboxSessions.Load(conversationID)
 	if len(runs) > 32 {
 		runs = runs[:32]
 	}
@@ -265,6 +266,9 @@ func (tasks *TaskService) Chat(ctx context.Context, conversationID, before strin
 			}
 		}
 		turn.CanContinue = (run.Status == "stopped" || run.Status == "limited" || run.Status == "waiting_confirmation") && turn.State != "unknown"
+		if tasks.core.Store.isMailboxRun(run.ID) {
+			turn.CanContinue = false
+		}
 		if run.LimitSettled && turn.State != "unknown" {
 			turn.State = "limited"
 			turn.LimitSettled = true

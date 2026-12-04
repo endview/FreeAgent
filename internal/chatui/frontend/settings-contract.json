@@ -1,6 +1,33 @@
 {
   "groups": [
     {
+      "id": "local-multi-core",
+      "owner": "Core instance registry and mailbox adapter",
+      "scope": "instance/mailbox",
+      "entry": "dedicated trusted-local CLI/Web; no AI or channel entry",
+      "save": "instance/coord CLI; TaskService.MailboxCommand configure with expected_revision; delegation preview then send exact hash",
+      "read": "instance list; POST /api/attach/mailbox status; mailbox CLI status",
+      "revision": "mailbox settings revision, current space permission, directory identity and exact delegation hash",
+      "effect": "next_delegation; close rejects queued work and preserves active execution",
+      "why": "M0 lifecycle/pairing require the trusted host; M1 delegation and acceptance are human-only and have no model tool schema",
+      "sensitive": "Member tokens stay in the per-instance Key file, hidden from Web key forms; local management PG stores hashes only",
+      "declared": "harness.MailboxSettings; directory_id and revision are host-derived",
+      "fields": [],
+      "operations": [],
+      "extras": [
+        "instance.identity",
+        "instance.lifecycle",
+        "mailbox.members",
+        "mailbox.delegation",
+        "mailbox.receiving.revision",
+        "mailbox.receiving.directory_id",
+        "mailbox.receiving.enabled",
+        "mailbox.receiving.space_id",
+        "mailbox.receiving.directory",
+        "mailbox.receiving.sample"
+      ]
+    },
+    {
       "id": "attachments",
       "owner": "Core",
       "scope": "instance",

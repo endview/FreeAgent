@@ -241,6 +241,9 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	header.Set("Cache-Control", "no-store")
 	header.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	_, public := publicRequestFrom(request.Context())
+	if !public {
+		header.Set("X-FreeAgent-Core", server.tasks.CoreID())
+	}
 	if !public && (!validLocalHost(request.Host) || request.Header.Get("Origin") != "" && request.Header.Get("Origin") != "http://"+request.Host ||
 		request.Header.Get("Sec-Fetch-Site") == "cross-site") {
 		server.writeError(writer, http.StatusForbidden, "origin", "请从本地 Chat 地址打开页面。")
@@ -375,7 +378,8 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 				return ""
 			}(),
 			"workspace": config.Workspace, "environment": server.tasks.EnvironmentID(), "server_version": buildinfo.Version,
-			"models": models, "auto": config.Auto.Enabled, "default_model": config.DefaultModel,
+			"mailbox_paired": !public && server.tasks.MailboxPaired(),
+			"models":         models, "auto": config.Auto.Enabled, "default_model": config.DefaultModel,
 			"providers":        config.Providers,
 			"permission_modes": []harness.PermissionMode{harness.PermissionNone, harness.PermissionAsk, harness.PermissionWorkspace, harness.PermissionFull},
 			"capabilities":     server.tasks.CapabilityCatalog(),

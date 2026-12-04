@@ -429,7 +429,7 @@ func (tasks *TaskService) PreviewConversationManagement(ctx context.Context, c M
 			return p, e
 		}
 		if s.Source != SpaceSourceLocal {
-			p.Warning += " 目标是渠道空间：确认后符合受众规则的历史正文和附件可用于该渠道后续回答。非 Owner 私聊空间撤销原私人能力选择并保存为空，不回退全局默认。"
+			p.Warning += " 目标是渠道空间：确认后符合受众规则的历史正文和附件可用于该渠道后续回答，人工选用的其他 Core 摘录也在此范围内。非 Owner 私聊空间撤销原私人能力选择并保存为空，不回退全局默认。"
 		}
 		p.TargetRevision, e = managementSpaceRevision(ctx, tasks.core.Store.db, c.SpaceID)
 		if e != nil {

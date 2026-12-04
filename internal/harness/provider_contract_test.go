@@ -132,7 +132,7 @@ func TestProviderMetadataMultilineSSEAndParallelToolItems(t *testing.T) {
 	if err := Restore(t.Context(), backup, restored); err != nil {
 		t.Fatal(err)
 	}
-	store, err := OpenStore(t.Context(), restored)
+	store, err := openRestoredTestStore(t, t.Context(), restored)
 	if err != nil {
 		t.Fatal(err)
 	}
