@@ -1,5 +1,7 @@
 # 多 Core Web 首版实现
 
+2026-12-06 后续变更：开启既有公网管理申请开关后，同一管理员可在 Web 提交并确认创建；启停仍须本机批准。最新入口、边界与测试见[操作手册](MULTI_CORE_GUIDE.zh-CN.md#公网-web-创建-core)。下文的公网审批限制记录首版行为。
+
 后续变更：首次创建、启动邮箱也已经接入本机 Web，当前操作流程见[同机指南](MULTI_CORE_LOCAL.md#配对本机邮箱)。下文关于仅能使用 CLI 初始化的描述是首版历史状态。
 
 后续验证：`browser-instances.cjs` 从空邮箱列表完成创建、启动、刷新和配对，9 项真实浏览器检查通过（Windows、隔离托管 PG）。`TestMailboxOneSenderTwoRecipients` 验证同一邮箱里 A 分别寄给 B/C，两者只收到各自的信；`TestMailboxDelegateToTwoCores` 使用三个隔离 Core 和合成模型，从同一会话发起两个独立请求，验证两份结果按目标、请求号归档，调用数 A=0、B=1、C=1。这不是一张委派广播，也不是跨机实测。

@@ -12,8 +12,11 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/endview/freeagent/internal/apppaths"
 	"github.com/endview/freeagent/internal/channelwire"
 	"github.com/endview/freeagent/internal/harness"
+	"github.com/endview/freeagent/internal/instancehost"
+	"github.com/endview/freeagent/internal/postgres"
 	"github.com/endview/freeagent/internal/webaccess"
 
 	"github.com/endview/freeagent/internal/publicweb"
@@ -23,6 +26,33 @@ import (
 // the actual public route table, password, cookies and CSRF over isolated TLS.
 func TestPublicSearchRealBrowser(t *testing.T) {
 	runPublicBrowser(t, "browser-public-search.cjs", nil, nil)
+}
+
+func TestPublicCoreCreationRealBrowser(t *testing.T) {
+	t.Setenv(postgres.ServiceFileEnv, "") // Named instances require their own managed PostgreSQL.
+	var m *instancehost.Manager
+	workspaces := filepath.Join(t.TempDir(), "workspaces")
+	runPublicBrowser(t, "browser-public-core-creation.cjs", nil, func(f *publicFixture) {
+		m = &instancehost.Manager{CoreID: f.ui.tasks.CoreID(), Backend: instancehost.Runtime{}}
+		if err := m.Configure(t.Context(), instancehost.Settings{WorkspaceRoot: workspaces, PublicEnabled: true}, 0); err != nil {
+			t.Fatal(err)
+		}
+		f.ui.server.SetHostManagement(m)
+	})
+	const name = "browser-review"
+	item, err := apppaths.FindInstance(name)
+	if err != nil || !item.Named || item.CoreID == m.CoreID {
+		t.Fatalf("expected independent named instance: %v", err)
+	}
+	cfg, err := harness.LoadConfig(item.DataDir)
+	if err != nil || cfg.Workspace != filepath.Join(workspaces, name) || cfg.DefaultModel != "" || len(cfg.Models) != 0 {
+		t.Fatalf("expected fresh instance in registered workspace with no inherited model: %v", err)
+	}
+	for _, path := range []string{item.KeysFile, filepath.Join(item.DataDir, "mailbox.json"), filepath.Join(item.DataDir, "engine.json")} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("creation must not copy keys, pair or start an Owner: %v", err)
+		}
+	}
 }
 
 func TestPublicAdminSettingsRealBrowser(t *testing.T) {

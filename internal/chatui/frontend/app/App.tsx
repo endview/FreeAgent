@@ -149,7 +149,11 @@ function WorkspaceApp() {
     const params = new URLSearchParams(location.search);
     if (nextView === "chat") params.delete("view");
     else params.set("view", nextView);
-    if (nextView === "settings") params.set("section", nextSection);
+    if (
+      nextView === "settings" ||
+      (nextView === "cores" && ["requests", "mailboxes"].includes(nextSection))
+    )
+      params.set("section", nextSection);
     else params.delete("section");
     if (nextView === "settings" && isSpaceSettings(nextSection) && space)
       params.set("space", space);
@@ -400,7 +404,7 @@ function WorkspaceApp() {
         <button
           className={`nav-settings ${view === "cores" ? "active" : ""}`}
           aria-current={view === "cores" ? "page" : undefined}
-          onClick={() => route("cores")}
+          onClick={() => route("cores", "instances")}
         >
           <Boxes size={17} />多 Core
           <ChevronRight className="nav-settings-chevron" size={15} />
@@ -582,6 +586,8 @@ function WorkspaceApp() {
             fallback={<p className="loading-label">正在打开多 Core…</p>}
           >
             <CorePage
+              section={section}
+              onSection={(next) => route("cores", next)}
               onChat={() =>
                 void loadEnvironment()
                   .then(() => openChat(state.selected))
@@ -609,6 +615,7 @@ function WorkspaceApp() {
               space={managementSpace}
               initialSelected={managementSelected}
               onOpenChat={(id) => void openChat(id).catch(report)}
+              onCoreRequests={() => route("cores", "requests")}
               onReturnChat={() => void openChat(state.selected).catch(report)}
               preferences={{
                 theme,

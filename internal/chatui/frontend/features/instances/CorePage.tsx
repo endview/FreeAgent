@@ -93,15 +93,30 @@ const states: Record<string, string> = {
   unverified: "结果待核实",
   preview: "预览尚未提交",
 };
-export default function CorePage({ onChat }: { onChat: () => void }) {
+function requestState(r: Request, data: Snapshot | null) {
+  if (r.status === "pending" && data && !data.local) {
+    if (!data.enabled) return "公网管理已关闭";
+    if (r.revision !== data.revision) return "主机设置已变化";
+    if (r.operation === "create") return "待确认创建";
+  }
+  return states[r.status] ?? r.status;
+}
+export default function CorePage({
+  section,
+  onSection: setTab,
+  onChat,
+}: {
+  section: string;
+  onSection: (section: string) => void;
+  onChat: () => void;
+}) {
   const [creating, setCreating] = useState(false);
   const [resumeWizard, setResumeWizard] = useState<CoreWizard | undefined>();
   const [data, setData] = useState<Snapshot | null>(null),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState("instances"),
-    [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState("");
   const [modal, setModal] = useState<string | null>(null),
     [name, setName] = useState(""),
     [request, setRequest] = useState<Request | null>(null);
@@ -135,6 +150,12 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
     data?.instances[0];
   const pending =
     data?.requests.filter((r) => r.status === "pending").length ?? 0;
+  const local = data?.local === true;
+  const tab =
+    section === "requests" || (local && section === "mailboxes")
+      ? section
+      : "instances";
+  const confirmingPublicCreate = !local && modal === "approve";
   async function perform(fn: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -223,18 +244,19 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
       setNotice(
         result.operation === "pair" && result.status === "done"
           ? "配对已保存；创建向导会自动激活，已有实例可在会话协作设置中激活。不会自动开启接单。"
-          : (states[result.status] ?? result.status),
+          : result.operation === "create" && result.status === "done"
+            ? "Core 已创建，尚未启动。"
+            : requestState(result, data),
       );
       setModal(null);
       setRequest(null);
-      if (result.operation === "create" && result.status === "done")
+      if (local && result.operation === "create" && result.status === "done")
         setSelected(result.target);
       if (result.operation.startsWith("mailbox.")) setTab("mailboxes");
       if (result.status === "pending") setTab("requests");
       await reload();
     });
   }
-  const local = data?.local === true;
   return (
     <section
       className="settings-detail core-workbench"
@@ -586,44 +608,50 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
                       {verbs[r.operation]} {r.target}
                     </strong>
                     <small>
-                      {states[r.status] ?? r.status} ·{" "}
+                      {requestState(r, data)} ·{" "}
                       {new Date(r.created).toLocaleString()}
                     </small>
                     <small>请求 {r.id}</small>
                     {r.reason && <p>{r.reason}</p>}
                   </div>
-                  {local && r.status === "pending" && (
-                    <div className="cw-actions">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => open("approve", undefined, r)}
-                      >
-                        <Check />
-                        核对
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() =>
-                          void perform(async () => {
-                            await api("instances", {
-                              action: "reject",
-                              id: r.id,
-                              hash: r.hash,
-                              revision: r.revision,
-                            });
-                            await reload();
-                          })
-                        }
-                      >
-                        <X />
-                        拒绝
-                      </Button>
-                    </div>
-                  )}
+                  {r.status === "pending" &&
+                    (local ||
+                      (data?.enabled &&
+                        r.operation === "create" &&
+                        r.revision === data.revision)) && (
+                      <div className="cw-actions">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => open("approve", undefined, r)}
+                        >
+                          <Check />
+                          {local ? "核对" : "确认创建"}
+                        </Button>
+                        {local && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() =>
+                              void perform(async () => {
+                                await api("instances", {
+                                  action: "reject",
+                                  id: r.id,
+                                  hash: r.hash,
+                                  revision: r.revision,
+                                });
+                                await reload();
+                              })
+                            }
+                          >
+                            <X />
+                            拒绝
+                          </Button>
+                        )}
+                      </div>
+                    )}
                 </div>
               ))
             )}
@@ -673,27 +701,35 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
                     : modal.startsWith("mailbox.")
                       ? (request ? "确认" : "") + verbs[modal]
                       : modal === "approve"
-                        ? "批准原管理请求"
+                        ? confirmingPublicCreate
+                          ? "确认创建 Core"
+                          : "批准原管理请求"
                         : request
                           ? "确认 " +
                             (verbs[request.operation] ?? "") +
                             request.target
-                          : (verbs[modal] ?? "") + " Core"}
+                          : !local && modal === "create"
+                            ? "申请创建 Core"
+                            : (verbs[modal] ?? "") + " Core"}
                 </DialogTitle>
                 <DialogDescription>
                   {modal === "configure"
-                    ? "仅本机可更改。公网申请不会自动获得执行权限。"
+                    ? "仅本机可更改。启停申请仍须本机确认。"
                     : modal === "disable"
                       ? "关闭此 Core 接单，排空本地任务，撤销它的邮箱凭据并停止。保留目录和资源共享授权；重新接入需重新配对。"
                       : modal === "mailbox.init"
                         ? "创建独立的本机邮箱数据库，不会自动启动、配对或开启接单。"
                         : modal === "mailbox.start"
                           ? "启动所选邮箱的本机服务，不更改成员或接单权限。"
-                          : request
-                            ? "请核对原操作。只执行此项，不开放接单、不继承凭据。"
-                            : local
-                              ? "先预览目标，再确认执行。"
-                              : "先预览，再提交给本机管理员确认。"}
+                          : confirmingPublicCreate
+                            ? "新 Core 保持停止，不继承凭据、不加入邮箱，也不会自动在公网显示。"
+                            : request
+                              ? "请核对原操作。只执行此项，不开放接单、不继承凭据。"
+                              : local
+                                ? "先预览目标，再确认执行。"
+                                : modal === "create"
+                                  ? "预览后提交创建申请。确认前不会创建实例。"
+                                  : "先预览，再提交给本机管理员确认。"}
                 </DialogDescription>
               </DialogHeader>
               {modal === "configure" ? (
@@ -714,7 +750,7 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
                       checked={pub}
                       onChange={(e) => setPub(e.target.checked)}
                     />
-                    允许已登录公网管理员申请创建和启停
+                    允许公网管理员申请并确认创建 Core、提交启停申请
                   </label>
                   {pub &&
                     data?.instances
@@ -833,7 +869,9 @@ export default function CorePage({ onChat }: { onChat: () => void }) {
                     : modal === "configure"
                       ? "保存设置"
                       : modal === "approve"
-                        ? "确认批准"
+                        ? confirmingPublicCreate
+                          ? "确认创建"
+                          : "确认批准"
                         : request
                           ? local
                             ? "确认执行"

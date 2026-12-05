@@ -3,6 +3,7 @@ package instancehost
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -68,9 +69,6 @@ func TestHostRequestPersistenceReplayAndAuthority(t *testing.T) {
 	if err != nil || r.Status != "pending" || f.calls != 0 {
 		t.Fatal(r, err)
 	}
-	if _, err = m.Decide(t.Context(), command(r, "approve"), a); err == nil {
-		t.Fatal("public self-approval")
-	}
 	// A new manager instance reads the exact pending request after reload/restart.
 	fresh := *m
 	s, err := fresh.Snapshot(t.Context(), Actor{})
@@ -80,11 +78,13 @@ func TestHostRequestPersistenceReplayAndAuthority(t *testing.T) {
 	r = s.Requests[0]
 	wrong := command(r, "approve")
 	wrong.Hash = "different"
-	if _, err = m.Decide(t.Context(), wrong, Actor{}); err == nil {
+	if _, err = fresh.Decide(t.Context(), wrong, a); err == nil {
 		t.Fatal("wrong preview accepted")
 	}
-	if _, err = m.Decide(t.Context(), command(r, "approve"), Actor{}); err != nil {
-		t.Fatal(err)
+	approved, err := fresh.Decide(t.Context(), command(r, "approve"), a)
+	if err != nil || approved.Status != "done" || approved.Workspace != "" || approved.AccountID != "" || approved.Epoch != "" ||
+		len(f.rows) != 3 || f.rows[2].Name != c.Target || f.rows[2].State != "stopped" {
+		t.Fatal("public confirmation after reload", approved, err, f.rows)
 	}
 	if _, err = m.Decide(t.Context(), command(r, "approve"), Actor{}); err != nil || f.calls != 1 {
 		t.Fatal("duplicate execution", err, f.calls)
@@ -98,6 +98,104 @@ func TestHostRequestPersistenceReplayAndAuthority(t *testing.T) {
 	c.Target = "another"
 	if _, err = m.Preview(t.Context(), c, a); err == nil {
 		t.Fatal("same key different content")
+	}
+}
+
+func TestHostPublicCreateApprovalRequiresOriginalPendingRequest(t *testing.T) {
+	for _, tt := range []struct{ scenario, want string }{
+		{"preview", "not_submitted"},
+		{"local", "not_found"},
+		{"identity", "not_found"},
+		{"epoch", "not_found"},
+		{"digest", "stale_revision"},
+		{"revision", "stale_revision"},
+		{"host_policy", "stale_revision"},
+		{"workspace", "stale_revision"},
+		{"expiry", ""},
+		{"start", "local_only"},
+		{"stop", "local_only"},
+	} {
+		t.Run(tt.scenario, func(t *testing.T) {
+			m, f := hostFixture(t)
+			a := Actor{Public: true, AccountID: "admin", Epoch: "epoch"}
+			issuer := a
+			c := Command{RequestKey: "public-approval-test", Operation: "create", Target: "research"}
+			switch tt.scenario {
+			case "local":
+				issuer = Actor{}
+			case "start", "stop":
+				c.Operation, c.Target = tt.scenario, "review"
+				if c.Operation == "stop" {
+					f.rows[1].State = "running"
+				}
+			}
+			r, err := m.Preview(t.Context(), c, issuer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.scenario != "preview" && tt.scenario != "local" {
+				r, err = m.Decide(t.Context(), command(r, "submit"), a)
+				if err != nil || r.Status != "pending" {
+					t.Fatal(r, err)
+				}
+			}
+			decision := command(r, "approve")
+			// Authorization must consult the saved operation, not the body.
+			decision.Operation = "create"
+			switch tt.scenario {
+			case "identity":
+				a.AccountID = "different"
+			case "epoch":
+				a.Epoch = "rotated"
+			case "digest":
+				decision.Hash = "different"
+			case "revision":
+				decision.Revision++
+			case "host_policy", "workspace", "expiry":
+				j, path, release, err := m.load()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tt.scenario == "expiry" {
+					j.Requests[0].Expires = time.Now().Add(-time.Second)
+					err = save(path, j)
+				}
+				release()
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch tt.scenario {
+				case "host_policy":
+					settings := j.Settings
+					settings.PublicEnabled = false
+					if err := m.Configure(t.Context(), settings, r.Revision); err != nil {
+						t.Fatal(err)
+					}
+				case "workspace":
+					dir := j.Settings.WorkspaceRoot
+					if err := os.Rename(dir, dir+"-former"); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Mkdir(dir, 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			result, err := m.Decide(t.Context(), decision, a)
+			if tt.want == "" {
+				if err != nil || result.Status != "expired" {
+					t.Fatal(result, err)
+				}
+			} else {
+				var failure *Failure
+				if !errors.As(err, &failure) || failure.Code != tt.want {
+					t.Fatalf("want %s, got %v", tt.want, err)
+				}
+			}
+			if f.calls != 0 {
+				t.Fatal("invalid confirmation executed", f.calls)
+			}
+		})
 	}
 }
 func TestHostScopeStaleRotationAndUncertainResult(t *testing.T) {

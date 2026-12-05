@@ -479,14 +479,19 @@ func (m *Manager) Decide(ctx context.Context, c Command, a Actor) (Request, erro
 		return Request{}, fail("not_found", "管理请求不存在")
 	}
 	r := j.Requests[i]
-	if a.Public && (r.AccountID != a.AccountID || r.Epoch != a.Epoch || !r.Public) {
-		return Request{}, fail("not_found", "管理请求不存在")
+	if a.Public {
+		if !r.Public || a.AccountID == "" || a.Epoch == "" || r.AccountID != a.AccountID || r.Epoch != a.Epoch {
+			return Request{}, fail("not_found", "管理请求不存在")
+		}
+		if c.Action != "submit" && (c.Action != "approve" || r.Operation != "create") {
+			return Request{}, fail("local_only", "只有创建申请可以在公网确认；其他决定请在本机办理")
+		}
+		if c.Action == "approve" && r.Status == "preview" {
+			return Request{}, fail("not_submitted", "请先提交原创建申请")
+		}
 	}
 	if r.Hash != c.Hash || r.Revision != c.Revision {
 		return Request{}, fail("stale_revision", "请核对原请求和预览摘要")
-	}
-	if a.Public && c.Action != "submit" {
-		return Request{}, fail("local_only", "公网只能提交申请，本机才能决定")
 	}
 	output := func() (Request, error) {
 		j.Requests[i] = r
@@ -513,9 +518,6 @@ func (m *Manager) Decide(ctx context.Context, c Command, a Actor) (Request, erro
 		return output()
 	}
 	if c.Action == "reject" {
-		if a.Public {
-			return r, fail("local_only", "只能在本机拒绝")
-		}
 		r.Status = "rejected"
 		return output()
 	}
@@ -526,13 +528,15 @@ func (m *Manager) Decide(ctx context.Context, c Command, a Actor) (Request, erro
 		if !j.Settings.PublicEnabled {
 			return r, fail("disabled", "公网管理申请已关闭")
 		}
-		r.Status = "pending"
-		return output()
+		if c.Action == "submit" {
+			r.Status = "pending"
+			return output()
+		}
 	}
 	if c.Action != "approve" && c.Action != "submit" {
 		return r, fail("action", "无效的决定")
 	}
-	if r.Public {
+	if r.Public && !a.Public {
 		if r.Operation == "disable" {
 			return r, fail("local_only", "停用只限本机管理员")
 		}

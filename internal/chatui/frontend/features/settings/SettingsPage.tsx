@@ -84,6 +84,7 @@ export default function SettingsPage({
   space,
   initialSelected,
   onOpenChat,
+  onCoreRequests,
   onReturnChat,
 }: {
   section: string;
@@ -94,6 +95,7 @@ export default function SettingsPage({
   space: string;
   initialSelected: string;
   onOpenChat: (id: string) => void;
+  onCoreRequests: () => void;
   onReturnChat: () => void;
 }) {
   // The old spaces URL remains a direct link to its existing settings form.
@@ -335,7 +337,7 @@ export default function SettingsPage({
             ) : section === "delivery" ? (
               <DeliverySettings />
             ) : section === "public" ? (
-              <PublicSettings />
+              <PublicSettings onCoreRequests={onCoreRequests} />
             ) : section === "memory" ? (
               <MemorySettings />
             ) : section === "attachments" ? (

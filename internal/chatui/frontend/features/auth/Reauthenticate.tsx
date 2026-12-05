@@ -43,14 +43,12 @@ export function Reauthenticate() {
             {verified ? "已验证密码" : "再次验证管理员密码"}
           </DialogTitle>
           <DialogDescription>
-            {verified
-              ? "尚未保存。请返回表单核对并重新提交。"
-              : "当前设置尚未保存。"}
+            {verified ? "请返回核对并重新提交。" : "本次操作尚未完成。"}
           </DialogDescription>
         </DialogHeader>
         {verified ? (
           <DialogFooter>
-            <Button onClick={() => setOpen(false)}>返回设置</Button>
+            <Button onClick={() => setOpen(false)}>返回核对</Button>
           </DialogFooter>
         ) : (
           <form

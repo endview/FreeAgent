@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ClipboardList } from "lucide-react";
 import { api, remote, setCSRF } from "@/lib/api/client";
 import { clearDrafts, clearFormDraft } from "@/lib/drafts";
 import { resetRuntime } from "@/lib/store/runtime";
@@ -70,15 +71,25 @@ const numbers = [
   ["global_window_minutes", "全局窗口分钟", 1, 1440],
   ["global_lock_minutes", "全局锁定分钟", 1, 1440],
 ] as const;
-export default function PublicSettings() {
+export default function PublicSettings({
+  onCoreRequests,
+}: {
+  onCoreRequests: () => void;
+}) {
   const resource = useResource<PublicInfo>("public-settings");
   return resource.value ? (
-    <Editor initial={resource.value} />
+    <Editor initial={resource.value} onCoreRequests={onCoreRequests} />
   ) : (
     <Loading error={resource.error} />
   );
 }
-function Editor({ initial }: { initial: PublicInfo }) {
+function Editor({
+  initial,
+  onCoreRequests,
+}: {
+  initial: PublicInfo;
+  onCoreRequests: () => void;
+}) {
   const [form, change, dirty] = useFormDraft<Config>(
     "public-settings",
     {
@@ -129,7 +140,7 @@ function Editor({ initial }: { initial: PublicInfo }) {
         {info.credential_ready ? "已设置" : "尚未设置"}
         {info.restart_required ? " · 需要重启 Owner" : ""}
       </p>
-      {remote && <AdminSessions />}
+      {remote && <AdminSessions onCoreRequests={onCoreRequests} />}
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -460,7 +471,7 @@ function requireLogin() {
 }
 
 type AdminSession = { id: string; active: string; current: boolean };
-function AdminSessions() {
+function AdminSessions({ onCoreRequests }: { onCoreRequests: () => void }) {
   const resource = useResource<{
     account: { username: string };
     sessions: AdminSession[];
@@ -484,6 +495,10 @@ function AdminSessions() {
   return (
     <section className="settings-section">
       <h2>管理账号</h2>
+      <Button variant="outline" onClick={onCoreRequests}>
+        <ClipboardList />
+        Core 管理请求
+      </Button>
       <form
         onSubmit={(event) => {
           event.preventDefault();

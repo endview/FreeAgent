@@ -78,7 +78,7 @@ func (s *Server) instancesAPI(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	// The public whitelist admits one narrow endpoint; each action is checked again.
-	if remote && c.Action != "preview" && c.Action != "submit" {
+	if remote && c.Action != "preview" && c.Action != "submit" && c.Action != "approve" {
 		s.writeError(w, 403, "local_only", "此操作只能在本机办理")
 		return true
 	}
