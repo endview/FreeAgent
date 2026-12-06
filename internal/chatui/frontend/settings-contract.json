@@ -5,7 +5,7 @@
       "owner": "Host instance manager",
       "scope": "host",
       "entry": "dedicated local CLI/Web; authenticated public proposals only after local enable; no AI/channel",
-      "save": "POST /api/instances preview then submit/approve exact request hash; instance host configure/approve/reject",
+      "save": "POST /api/instances preview then submit/approve exact lifecycle request hash; rename changes only a visible instance display label with stable ID and name revision",
       "read": "GET /api/instances; instance host status",
       "revision": "host settings revision, target identity/generation, workspace directory identity and request hash",
       "effect": "explicit one-time host lifecycle operation",
@@ -20,7 +20,8 @@
         "host.workspace_root",
         "host.workspace_id",
         "host.public_enabled",
-        "host.public_names"
+        "host.public_names",
+        "host.member_display_name"
       ]
     },
     {
@@ -768,7 +769,7 @@
       "owner": "Core coordination adapter and coordination service",
       "scope": "instance and explicitly shared resource",
       "entry": "local human Web/CLI; authenticated member service API; model delegates require original requester confirmation",
-      "save": "POST /api/attach/coordination; coordinate CLI; coord local administration",
+      "save": "POST /api/attach/coordination; coordinate CLI; coord local administration; room owner administrator edits only a member display label at PUT /api/group-room/member-name with audience and names revisions",
       "read": "coordinate settings/document.list/job.list/room.list/write.list",
       "revision": "adapter revision, resource revision, B exact preview digest",
       "effect": "next_dispatch",
@@ -778,6 +779,8 @@
         "coordination.revision",
         "coordination.enabled",
         "coordination.rooms",
+        "coordination.room_tools",
+        "coordination.member_display_name",
         "coordination.writes",
         "coordination.space_id",
         "coordination.documents",

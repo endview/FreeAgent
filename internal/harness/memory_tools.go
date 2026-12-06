@@ -29,6 +29,9 @@ func (tools disabledMemoryToolRunner) Prepare(ctx context.Context, call ToolCall
 }
 
 func (service *Service) runtimeTools(runID, attemptID string) (result ToolRunner) {
+	if service.roomTurn != nil && service.analysisOnly {
+		return roomRunTools{service}
+	}
 	if service.mailboxDelivery != nil {
 		return service.Tools
 	}

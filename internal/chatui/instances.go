@@ -33,7 +33,7 @@ func (s *Server) instancesAPI(w http.ResponseWriter, r *http.Request) bool {
 	m := s.hostManagement
 	if m == nil {
 		if r.Method == http.MethodGet {
-			s.writeJSON(w, 200, instancehost.Snapshot{Local: !remote, Instances: []instancehost.View{{Name: "当前 Core", CoreID: s.tasks.CoreID(), Current: true, State: "running", Model: s.tasks.Config().DefaultModel}}, Requests: []instancehost.Request{}})
+			s.writeJSON(w, 200, instancehost.Snapshot{Local: !remote, Instances: []instancehost.View{{Name: "当前 Core", CoreID: s.tasks.CoreID(), Current: true, State: "running", Paired: s.tasks.MailboxPaired(), Model: s.tasks.Config().DefaultModel}}, Requests: []instancehost.Request{}})
 		} else {
 			s.writeError(w, 403, "host_management_unavailable", "请从默认 Core 的本机管理入口办理")
 		}
@@ -78,7 +78,7 @@ func (s *Server) instancesAPI(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	// The public whitelist admits one narrow endpoint; each action is checked again.
-	if remote && c.Action != "preview" && c.Action != "submit" && c.Action != "approve" {
+	if remote && c.Action != "preview" && c.Action != "submit" && c.Action != "approve" && c.Action != "rename" {
 		s.writeError(w, 403, "local_only", "此操作只能在本机办理")
 		return true
 	}
@@ -93,6 +93,12 @@ func (s *Server) instancesAPI(w http.ResponseWriter, r *http.Request) bool {
 	ctx, cancel := context.WithTimeout(s.ctx, 90*time.Second)
 	defer cancel()
 	switch c.Action {
+	case "rename":
+		if err := m.Rename(ctx, c, actor); err != nil {
+			failure(err)
+		} else {
+			s.writeJSON(w, 200, map[string]bool{"saved": true})
+		}
 	case "wizard.preview", "wizard.step":
 		result, err := m.WizardCommand(ctx, c, actor)
 		if err != nil {

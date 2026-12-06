@@ -188,7 +188,7 @@ export function CoordinationPanel({
               setRooms(e.target.checked);
             }}
           />
-          接收讨论室点名（无工具回答）
+          接收讨论室点名
         </label>
         <label>
           <input
@@ -202,6 +202,7 @@ export function CoordinationPanel({
           接收逐项人工确认的文件操作
         </label>
         <p>
+          普通讨论室不使用工具；默认群聊的资料工具在「多 Core → 协作组」单独设置。
           文件操作限定为本 Core
           已登记的目录；默认关闭。开启协作不会修改接单开关或空间权限。
         </p>

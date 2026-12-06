@@ -103,6 +103,18 @@ const { chromium } = require("playwright");
     assert.equal(after.requests[0].status, "done");
     assert.equal(after.instances.length, 1);
     assert(after.instances[0].current);
+    await button("实例列表").click();
+    await button("成员改名").click();
+    const rename = page.getByRole("dialog", {name:"成员改名"});
+    await rename.getByLabel("成员显示名").fill("站长");
+    await button("保存显示名",rename).click();
+    await page.getByRole("heading",{name:"站长",exact:true}).waitFor();
+    await page.reload();
+    await page.getByRole("heading",{name:"站长",exact:true}).waitFor();
+    const renamed=(await snapshot()).instances[0];
+    assert.equal(renamed.display_name,"站长");
+    assert.equal(renamed.name,after.instances[0].name);
+    assert.equal(renamed.core_id,after.instances[0].core_id);
     assert.deepEqual(errors, []);
     console.log("Administrator shortcut, pending request, password verification and original confirmation passed at 1440/768/375/320px.");
   } finally {

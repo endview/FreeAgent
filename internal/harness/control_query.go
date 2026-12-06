@@ -213,6 +213,9 @@ func controlOnlyDefinitions(definitions []ToolDefinition) bool {
 }
 
 func (service *Service) passiveToolAllowed(name string) bool {
+	if service.roomTurn != nil {
+		return service.analysisOnly && isRoomSourceTool(name)
+	}
 	return isControlToolName(name) && service.controlToolsEnabled() || name == "reply_expression" && service.replyExpressionsEnabled()
 }
 
@@ -223,6 +226,9 @@ func (service *Service) passiveDefinitions() []ToolDefinition {
 		return nil
 	}
 	var definitions []ToolDefinition
+	if service.roomTurn != nil && service.analysisOnly {
+		return service.roomTurn.Definitions()
+	}
 	if service.controlToolsEnabled() {
 		definitions = (&controlTools{service: service}).controlDefinitions()
 	}

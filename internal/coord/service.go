@@ -23,6 +23,12 @@ import (
 const Version = "freeagent-coordination-v1"
 
 type Command struct {
+	NamesRevision  int64          `json:"names_revision,omitempty"`
+	Upload         *MaterialInput `json:"upload,omitempty"`
+	MaterialID     string         `json:"material_id,omitempty"`
+	UseRoomTools   bool           `json:"use_room_tools,omitempty"`
+	UsedTools      []string       `json:"used_tools,omitempty"`
+	roomPost       *Post
 	Action         string          `json:"action"`
 	ID             string          `json:"id,omitempty"`
 	Revision       int64           `json:"revision"`
@@ -72,18 +78,26 @@ type Job struct {
 	Result          json.RawMessage `json:"result,omitempty"`
 }
 type Room struct {
-	Title   string   `json:"title"`
-	Members []string `json:"members"`
-	Paused  bool     `json:"paused"`
+	MemberNames   map[string]string `json:"member_names,omitempty"`
+	NamesRevision int64             `json:"names_revision,omitempty"`
+	Title         string            `json:"title"`
+	Members       []string          `json:"members"`
+	Paused        bool              `json:"paused"`
+	Group         bool              `json:"group,omitempty"`
+	Web           bool              `json:"web,omitempty"`
 }
 type Post struct {
-	Room    string   `json:"room"`
-	Root    string   `json:"root"`
-	Parent  string   `json:"parent"`
-	Text    string   `json:"text"`
-	Targets []string `json:"targets"`
-	Depth   int      `json:"depth"`
-	Kind    string   `json:"kind"`
+	Material     *MaterialRef `json:"material,omitempty"`
+	UseTools     bool         `json:"use_tools,omitempty"`
+	RoomRevision int64        `json:"room_revision,omitempty"`
+	UsedTools    []string     `json:"used_tools,omitempty"`
+	Room         string       `json:"room"`
+	Root         string       `json:"root"`
+	Parent       string       `json:"parent"`
+	Text         string       `json:"text"`
+	Targets      []string     `json:"targets"`
+	Depth        int          `json:"depth"`
+	Kind         string       `json:"kind"`
 }
 type Write struct {
 	Target    string          `json:"target"`
@@ -202,6 +216,18 @@ func (s *Server) Command(ctx context.Context, core string, c Command) (any, erro
 		return nil, err
 	}
 	commit := func(v any) (any, error) { return v, tx.Commit() }
+	if strings.HasPrefix(c.Action, "group.") {
+		state, next, err := s.groupCommand(ctx, tx, core, c)
+		if err != nil {
+			return nil, err
+		}
+		if next == nil {
+			return commit(state)
+		}
+		// Carry the checked audience and room into the existing post operation
+		// without releasing the lock between authorization and read/write.
+		c = *next
+	}
 	if c.Action == "profile.set" {
 		r := Record{ID: "profile-" + core, Kind: "profile", Owner: core}
 		if old, e := load(ctx, tx, r.ID); e == nil {
@@ -410,6 +436,9 @@ func (s *Server) Command(ctx context.Context, core string, c Command) (any, erro
 		return commit(r)
 	case "room.save", "room.pause":
 		var v Room
+		if c.ID == s.groupRoomID() && (c.Action == "room.save" || !exists) {
+			return nil, fail("forbidden")
+		}
 		if exists {
 			if r.Kind != "room" || r.Owner != core {
 				return nil, fail("forbidden")
@@ -451,6 +480,9 @@ func (s *Server) Command(ctx context.Context, core string, c Command) (any, erro
 			}
 		}
 		p := Post{Room: room.ID, Root: c.ID, Text: c.Text, Targets: c.Targets, Kind: "human"}
+		if c.roomPost != nil {
+			p.Material, p.UseTools, p.RoomRevision = c.roomPost.Material, c.roomPost.UseTools, c.roomPost.RoomRevision
+		}
 		if c.Parent != "" {
 			parent, e := load(ctx, tx, c.Parent)
 			if e != nil || parent.Kind != "post" {
@@ -460,6 +492,20 @@ func (s *Server) Command(ctx context.Context, core string, c Command) (any, erro
 			_ = json.Unmarshal(parent.Body, &prior)
 			if prior.Room != room.ID {
 				return nil, fail("forbidden")
+			}
+			if prior.UseTools {
+				if !v.Group || prior.RoomRevision != room.Revision || c.Revision != room.Revision {
+					return nil, fail("stale_revision")
+				}
+				if !memberTarget(prior.Targets, core) || len(c.UsedTools) > 2 {
+					return nil, fail("forbidden")
+				}
+				for _, name := range c.UsedTools {
+					if name != "room_search" && name != "room_material_read" {
+						return nil, fail("forbidden")
+					}
+				}
+				p.UsedTools = c.UsedTools
 			}
 			p.Root, p.Parent, p.Depth, p.Kind = prior.Root, c.Parent, prior.Depth+1, "agent"
 			if p.Depth > 8 {

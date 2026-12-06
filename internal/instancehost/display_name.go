@@ -1,0 +1,87 @@
+package instancehost
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/endview/freeagent/internal/corename"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type displayName struct {
+	Name     string `json:"name"`
+	Revision uint64 `json:"revision"`
+}
+
+// Keep new metadata out of the host journal: older binaries read it strictly.
+func namesPath(journal string) string {
+	return filepath.Join(filepath.Dir(journal), "core-display-names.json")
+}
+func loadDisplayNames(journal string) (map[string]displayName, error) {
+	path := namesPath(journal)
+	names := map[string]displayName{}
+	fi, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return names, nil
+	}
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > 1<<20 {
+		return nil, fail("storage", "实例显示名记录不可用")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(b, &names) != nil || names == nil {
+		return nil, fail("storage", "实例显示名记录不可用")
+	}
+	return names, nil
+}
+
+func (m *Manager) Rename(ctx context.Context, c Command, a Actor) error {
+	j, path, release, err := m.load()
+	if err != nil {
+		return err
+	}
+	defer release()
+	if a.Public && (!j.Settings.PublicEnabled || j.Settings.CoreID != m.CoreID || a.AccountID == "" || a.Epoch == "") {
+		return fail("disabled", "公网主机管理未开启")
+	}
+	rows, err := m.Backend.List(ctx)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, v := range rows {
+		v.Current = v.CoreID == m.CoreID
+		if c.ID != "" && v.CoreID == c.ID && v.Name == c.Target && visible(j.Settings, v, a) {
+			found = true
+		}
+	}
+	if !found {
+		return fail("target", "实例不在管理范围内")
+	}
+	names, err := loadDisplayNames(path)
+	if err != nil {
+		return err
+	}
+	old := names[c.ID]
+	if c.Revision != old.Revision {
+		return fail("stale_revision", "显示名已变化，请刷新后重试")
+	}
+	if c.DisplayName == nil {
+		return fail("input", "缺少显示名")
+	}
+	name, valid := corename.Normalize(*c.DisplayName)
+	if !valid {
+		return fail("input", "限 1–32 个中英文字、数字、短横线或下划线")
+	}
+	for _, v := range rows {
+		if name != "" && v.CoreID != c.ID && (strings.EqualFold(v.Name, name) || strings.EqualFold(names[v.CoreID].Name, name) || strings.EqualFold(v.CoreID, name)) {
+			return fail("duplicate_member_name", "此显示名不可用，请换一个名字")
+		}
+	}
+	if old.Name == name {
+		return nil
+	}
+	names[c.ID] = displayName{name, old.Revision + 1}
+	return saveState(namesPath(path), names)
+}

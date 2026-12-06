@@ -29,6 +29,7 @@ type ModelBinding struct {
 // Model and limit changes remain bounded data in the existing run snapshot.
 // The first binding is immutable; attempts record the actual dispatched binding.
 type runSnapshot struct {
+	RoomSources         bool                `json:"room_sources,omitempty"`
 	SelectedReference   bool                `json:"selected_reference,omitempty"`
 	Mailbox             *mailboxDelivery    `json:"mailbox,omitempty"`
 	ExtensionTrigger    *ExtensionTrigger   `json:"extension_trigger,omitempty"`
@@ -391,6 +392,9 @@ func (service *Service) hasPendingToolApproval(runID string) bool {
 
 func (service *Service) forRun(run Run) (*Service, error) {
 	snapshot, err := decodeRunSnapshot(run.ConfigJSON)
+	if snapshot.RoomSources {
+		return nil, ErrControlledRun
+	} // Only the live mention worker owns this capability.
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,178 @@
+package coord
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/endview/freeagent/internal/mailbox"
+)
+
+func TestGroupMemberRename(t *testing.T) {
+	s := fixture(t)
+	ctx := t.Context()
+	gid := s.Mailbox.CoordID
+	call := func(core string, c Command) GroupView {
+		t.Helper()
+		v, e := s.Command(ctx, core, c)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return v.(GroupView)
+	}
+	deny := func(core string, c Command, code string) {
+		t.Helper()
+		_, err := s.Command(ctx, core, c)
+		if !mailbox.Is(err, code) {
+			t.Fatalf("expected %s, got %v", code, err)
+		}
+	}
+	cfg := Command{Action: "group.configure", Target: gid, Members: []string{"B"}}
+	call("A", cfg)
+	n := Command{Action: "group.web.rename", Target: gid, ID: "B", Title: "核对员", Revision: 1}
+	deny("A", n, "forbidden")
+	cfg.Enabled = true
+	cfg.Revision = 1
+	call("A", cfg)
+	n.Revision = 2
+	deny("B", n, "forbidden")
+	deny("C", n, "forbidden")
+	bad := n
+	bad.ID = "C"
+	deny("A", bad, "forbidden")
+	for _, name := range []string{"A", "a"} {
+		bad = n
+		bad.Title = name
+		deny("A", bad, "duplicate_member_name")
+	}
+	for _, name := range []string{"含 空格", "@", strings.Repeat("字", 33)} {
+		bad = n
+		bad.Title = name
+		deny("A", bad, "invalid_member_name")
+	}
+	v := call("A", n)
+	if v.Revision != 2 || v.NamesRevision != 1 || v.MemberNames["B"] != "核对员" {
+		t.Fatal(v)
+	}
+	deny("A", n, "stale_revision")
+	v = call("B", Command{Action: "group.web.get"})
+	if v.MemberNames["B"] != "核对员" || !slices.Contains(v.Members, "B") {
+		t.Fatal(v)
+	}
+	bad = n
+	bad.ID = "A"
+	bad.NamesRevision = 1
+	deny("A", bad, "duplicate_member_name")
+	n.NamesRevision = 1
+	n.Title = ""
+	v = call("A", n)
+	if _, ok := v.MemberNames["B"]; ok || v.NamesRevision != 2 {
+		t.Fatal(v)
+	}
+	n.Title = "Review"
+	n.NamesRevision = 2
+	call("A", n)
+	cfg.Revision = 2
+	cfg.Members = []string{"C"}
+	call("A", cfg)
+	if v = call("C", Command{Action: "group.web.get"}); v.MemberNames["B"] != "" {
+		t.Fatal("removed name still visible")
+	}
+}
+
+func TestDefaultRoomAudienceAndReplay(t *testing.T) {
+	s := fixture(t)
+	groupID := s.Mailbox.CoordID
+	call := func(core string, c Command) any {
+		t.Helper()
+		v, err := s.Command(t.Context(), core, c)
+		if err != nil {
+			t.Fatal(c.Action, err)
+		}
+		return v
+	}
+	denied := func(core string, c Command, code string) {
+		t.Helper()
+		_, err := s.Command(t.Context(), core, c)
+		if !mailbox.Is(err, code) {
+			t.Fatalf("%s: want %s, got %v", c.Action, code, err)
+		}
+	}
+	read := func(core string) GroupView { return call(core, Command{Action: "group.web.get"}).(GroupView) }
+	local := call("A", Command{Action: "group.get"}).(GroupView)
+	if local.State != "unconfigured" || !slices.Equal(local.Paired, []string{"A", "B", "C"}) {
+		t.Fatal(local)
+	}
+	private := command(t, s, "A", Command{Action: "room.save", ID: "private-room", Members: []string{"B"}})
+	command(t, s, "A", Command{Action: "post.append", ID: "private-note", Target: private.ID, Text: "private evidence"})
+	denied("A", Command{Action: "room.save", ID: s.groupRoomID()}, "forbidden")
+	config := Command{Action: "group.configure", Target: groupID, Members: []string{"B"}}
+	v := call("A", config).(GroupView)
+	if v.Revision != 1 || read("A").State != "unavailable" {
+		t.Fatal("group was published implicitly")
+	}
+	denied("A", Command{Action: "group.web.posts", Target: groupID}, "forbidden")
+	config.Enabled, config.Revision = true, 1
+	call("A", config)
+	if a, b := read("A"), read("B"); a.Revision != 2 || a.GroupID != b.GroupID || a.GroupID != groupID || !slices.Equal(b.Members, []string{"A", "B"}) || b.Paired != nil {
+		t.Fatal(a, b)
+	}
+	if c := read("C"); c.State != "unavailable" || c.Owner != "" || c.Members != nil || c.GroupID != "" {
+		t.Fatal("nonmember got room metadata", c)
+	}
+	denied("B", Command{Action: "group.web.configure", Target: groupID, Revision: 2}, "forbidden")
+	denied("B", Command{Action: "group.web.pause", Target: groupID, Revision: 2, Enabled: true}, "forbidden")
+	denied("B", Command{Action: "group.web.posts", Target: private.ID}, "stale_revision")
+	post := Command{Action: "group.web.send", Target: groupID, ID: "one", Revision: 2, Text: "hello", Targets: []string{"A"}}
+	denied("C", post, "forbidden")
+	p := call("B", post).(Record)
+	if again := call("B", post).(Record); again.Sequence != p.Sequence {
+		t.Fatal("replayed message")
+	}
+	other := post
+	other.Targets = []string{"C"}
+	denied("B", other, "forbidden")
+	other = post
+	other.Text = "different"
+	denied("B", other, "conflict")
+	readPosts := Command{Action: "group.web.posts", Target: groupID}
+	h := call("A", readPosts).(GroupHistory)
+	if len(h.Posts) != 1 || h.Posts[0].Text != "hello" || h.Posts[0].Kind != "human" {
+		t.Fatal(h)
+	}
+	for i := range 53 {
+		next := post
+		next.ID = fmt.Sprintf("page-%d", i)
+		call("A", next)
+	}
+	h = call("B", readPosts).(GroupHistory)
+	if len(h.Posts) != 50 || !h.More || h.Posts[0].Sequence >= h.Posts[49].Sequence {
+		t.Fatal("latest page")
+	}
+	readPosts.After = h.Posts[0].Sequence
+	old := call("B", readPosts).(GroupHistory)
+	if old.More || len(old.Posts) != 4 || old.Posts[0].Sequence != p.Sequence {
+		t.Fatal("earlier page")
+	}
+	pause := Command{Action: "group.web.pause", Target: groupID, Revision: 2, Enabled: true}
+	call("A", pause)
+	post.Revision = 3
+	denied("B", post, "stale_revision")
+	pause.Enabled, pause.Revision = false, 3
+	call("A", pause)
+	config.Members, config.Revision = []string{"C"}, 4
+	call("A", config)
+	denied("B", readPosts, "forbidden")
+	post.Revision = 4
+	denied("A", post, "stale_revision")
+	config.Enabled, config.Revision = false, 5
+	call("A", config)
+	if read("C").State != "unavailable" {
+		t.Fatal("sharing not revoked")
+	}
+	denied("A", readPosts, "forbidden")
+	config.Revision = 6
+	config.Members = []string{"unpaired"}
+	denied("A", config, "invalid_members")
+}

@@ -36,6 +36,7 @@ type ModelMessage struct {
 }
 
 type ModelRequest struct {
+	roomSources    bool
 	SearchDecision *SearchDecision `json:",omitempty"`
 	// Nil preserves legacy declared Responses search. New search policy always
 	// supplies an explicit choice, including false for auxiliary requests.

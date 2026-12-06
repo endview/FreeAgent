@@ -1,0 +1,165 @@
+// A loopback management page and the real isolated HTTPS administrator adapter.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright");
+
+(async () => {
+  const origin = process.env.FREEAGENT_PUBLIC_SEARCH_ORIGIN;
+  const local = process.env.FREEAGENT_TEST_LOCAL_ORIGIN;
+  assert.equal(new URL(origin).hostname, "127.0.0.1");
+  assert.equal(new URL(local).hostname, "127.0.0.1");
+  const browser = await chromium.launch({
+    headless: true,
+    channel: process.env.FREEAGENT_BROWSER_CHANNEL || "chrome",
+  });
+  const shot = process.env.FREEAGENT_UI_ARTIFACTS;
+  if (shot) fs.mkdirSync(shot, { recursive: true });
+  try {
+    const desk = await browser.newPage({
+      viewport: { width: 1280, height: 900 },
+    });
+    const page = await browser.newPage({
+      ignoreHTTPSErrors: true,
+      viewport: { width: 1280, height: 900 },
+    });
+    const errors = [];
+    for (const p of [desk, page])
+      p.on("pageerror", (e) => errors.push(e.message));
+    const button = (p, name) => p.getByRole("button", { name, exact: true });
+    let unopenedRequests = 0;
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname.startsWith("/api/group-room"))
+        unopenedRequests++;
+    });
+    await page.goto(origin);
+    await page
+      .getByLabel("管理员密码", { exact: true })
+      .fill("public fixture only password");
+    await button(page, "进入工作台").click();
+    await button(page, "讨论室").waitFor();
+    assert.equal(unopenedRequests, 0);
+    await button(page, "讨论室").click();
+    await page
+      .getByText("当前 Core 没有可访问的默认讨论室。", { exact: true })
+      .waitFor();
+    await button(page, "查看协作组").click();
+    await page.getByRole("region", { name: "协作组设置" }).waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: "启用默认讨论室" }).count(),
+      0,
+    );
+
+    await desk.goto(
+      local +
+        "/?view=cores&section=group#key=" +
+        encodeURIComponent(process.env.FREEAGENT_TEST_LOCAL_KEY),
+    );
+    const settings = desk.getByRole("region", { name: "协作组设置" });
+    await settings.getByLabel("review", { exact: true }).check();
+    await settings.getByLabel("允许已登录的公网管理员读写此讨论室").check();
+    await button(settings, "启用默认讨论室").click();
+    await settings.getByText("协作组设置已保存。").waitFor();
+    await settings.getByText("本 Core 的点名回复", { exact: true }).click();
+    await settings.getByLabel("接收讨论室点名", { exact: true }).check();
+    await settings.getByLabel("允许使用房间资料工具", { exact: true }).check();
+    await settings
+      .getByRole("combobox", { name: "讨论室专用本地空间" })
+      .click();
+    await desk.getByRole("option", { name: "讨论室专用空间" }).click();
+    await button(settings, "保存点名设置").click();
+    await settings.getByText("点名回复设置已保存。").waitFor();
+    if (shot)
+      await desk.screenshot({ path: path.join(shot, "group-settings.png") });
+    await page.reload();
+    await button(page, "进入讨论室").click();
+    const messages = page.getByRole("list", { name: "房间消息" });
+    await page.getByLabel("房间发言").fill("先记一条，不点名。");
+    await button(page, "发送发言").click();
+    await messages.getByText("先记一条，不点名。").waitFor();
+    await button(page, "点名成员").click();
+    await page.getByRole("checkbox", { name: /本 Core/ }).check();
+    await page.getByLabel("房间发言").fill("请回复这个问题。");
+    await button(page, "发送发言").click();
+    await messages.getByText("已收到讨论室点名。").waitFor();
+    await page.reload();
+    await messages.getByText("已收到讨论室点名。").waitFor();
+    assert.equal(await messages.getByText("请回复这个问题。").count(), 1);
+    await button(page,"协作组").click();
+    await button(page,"成员改名").click();
+    const rename=page.getByRole("dialog");
+    await rename.getByLabel("成员显示名").fill("资料核对员");
+    await button(rename,"保存显示名").click();
+    await page.getByText("成员显示名已保存。").waitFor();
+    await button(page,"进入讨论室").click();
+    await messages.getByText("资料核对员",{exact:true}).waitFor();
+    await page.reload();
+    await messages.getByText("资料核对员",{exact:true}).waitFor();
+    await button(page, "添加资料").click();
+    const material = page.getByRole("dialog");
+    await material
+      .getByLabel("选择文本文件")
+      .setInputFiles({
+        name: "验收报告.md",
+        mimeType: "text/markdown",
+        buffer: Buffer.from("case-42：已通过，样本数 17。", "utf8"),
+      });
+    assert.equal(
+      await messages.getByText("验收报告.md", { exact: true }).count(),
+      0,
+      "selecting a file shared it before sending",
+    );
+    await page.getByLabel("房间发言").fill("@资料核对员 请查一下本次验收结果，附来源。");
+    await button(page, "房间工具").click();
+    await button(page, "发送发言").click();
+    await messages
+      .getByText("验收记录：case-42 已通过。", { exact: true })
+      .waitFor();
+    await messages.getByText("已读取资料", { exact: true }).waitFor();
+    await messages.getByText("已搜索房间", { exact: true }).waitFor();
+    await button(page, "共享资料").click();
+    await material.getByRole("button", { name: /验收报告.md/ }).click();
+    await material
+      .getByText("case-42：已通过，样本数 17。", { exact: true })
+      .waitFor();
+    await button(material, "用于这条消息").click();
+    await button(page, "移除资料 验收报告.md").click();
+    if (shot)
+      await page.screenshot({ path: path.join(shot, "group-desktop.png") });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await button(page, "打开导航").click();
+    await button(page.getByRole("dialog"), "讨论室").click();
+    await messages.getByText("先记一条，不点名。").waitFor();
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1,
+      ),
+    );
+    if (shot)
+      await page.screenshot({ path: path.join(shot, "group-mobile.png") });
+    await button(page, "暂停讨论").click();
+    await button(page, "恢复讨论").waitFor();
+    assert(await page.getByLabel("房间发言").isDisabled());
+    await button(page, "恢复讨论").click();
+    await button(page, "暂停讨论").waitFor();
+    // The separate local view must reload the new revision before changing access.
+    await desk.reload();
+    await settings.getByLabel("允许已登录的公网管理员读写此讨论室").uncheck();
+    await button(settings, "保存成员与可见性").click();
+    await settings.getByText("协作组设置已保存。").waitFor();
+    await button(page, "刷新讨论室").click();
+    await page
+      .getByText("当前 Core 没有可访问的默认讨论室。", { exact: true })
+      .waitFor();
+    assert.equal(await messages.count(), 0);
+    assert.deepEqual(errors, []);
+    console.log(
+      "Public group: local opt-in, chat-only reply, sharing, real search/read tool execution, attachment reuse, mobile, pause and revocation passed.",
+    );
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

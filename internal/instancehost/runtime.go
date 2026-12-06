@@ -22,16 +22,18 @@ import (
 )
 
 type View struct {
-	Name      string `json:"name"`
-	CoreID    string `json:"core_id"`
-	Named     bool   `json:"named"`
-	Current   bool   `json:"current"`
-	State     string `json:"state"`
-	Model     string `json:"model"`
-	Paired    bool   `json:"paired"`
-	MailboxID string `json:"mailbox_id,omitempty"`
-	Receiving bool   `json:"receiving"`
-	Revision  string `json:"revision"`
+	DisplayName  string `json:"display_name,omitempty"`
+	NameRevision uint64 `json:"name_revision,omitempty"`
+	Name         string `json:"name"`
+	CoreID       string `json:"core_id"`
+	Named        bool   `json:"named"`
+	Current      bool   `json:"current"`
+	State        string `json:"state"`
+	Model        string `json:"model"`
+	Paired       bool   `json:"paired"`
+	MailboxID    string `json:"mailbox_id,omitempty"`
+	Receiving    bool   `json:"receiving"`
+	Revision     string `json:"revision"`
 }
 
 func (r Runtime) ReceiveReady(ctx context.Context, name, id string) bool {

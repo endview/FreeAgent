@@ -318,6 +318,9 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	if server.instancesAPI(writer, request) {
 		return
 	}
+	if server.groupRoomAPI(writer, request) {
+		return
+	}
 	if server.controlAPI(writer, request) {
 		return
 	}

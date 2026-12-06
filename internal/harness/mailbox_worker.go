@@ -54,8 +54,12 @@ func (tasks *TaskService) mailboxClient(ctx context.Context) (*mailbox.Client, e
 	if err != nil {
 		return nil, err
 	}
-	if _, err = client.Fetch(ctx, 0, 0, true); err != nil {
+	identity, err := client.Fetch(ctx, 0, 0, true)
+	if err != nil {
 		return nil, err
+	}
+	if identity.CoreID != tasks.CoreID() {
+		return nil, ErrPermissionDenied
 	}
 	return client, nil
 }

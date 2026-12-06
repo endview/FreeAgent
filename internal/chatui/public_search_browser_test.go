@@ -151,6 +151,9 @@ func runPublicBrowser(t *testing.T, script string, model harness.ModelClient, co
 	if script == "browser-public-approval.cjs" {
 		command.Env = append(command.Env, "FREEAGENT_PUBLIC_APPROVAL_CHAT="+f.ui.create(t))
 	}
+	if script == "browser-public-group.cjs" {
+		command.Env = append(command.Env, "FREEAGENT_TEST_LOCAL_ORIGIN="+f.ui.http.URL, "FREEAGENT_TEST_LOCAL_KEY="+f.ui.server.token)
+	}
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("public browser acceptance: %v\n%s", err, output)
 	} else {

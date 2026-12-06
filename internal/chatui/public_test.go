@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/endview/freeagent/internal/apppaths"
 	"github.com/endview/freeagent/internal/harness"
 	"github.com/endview/freeagent/internal/publicweb"
 )
@@ -39,6 +40,10 @@ func newPublicFixtureAt(t *testing.T, model harness.ModelClient, origin string) 
 	t.Helper()
 	root := t.TempDir()
 	data, work := filepath.Join(root, "data"), filepath.Join(root, "work")
+	t.Setenv("APPDATA", filepath.Join(root, "config"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	// Keep CLI pairing and the fixture's injected TaskService key store aligned.
+	t.Setenv(apppaths.KeysFileEnv, filepath.Join(root, "keys.json"))
 	if err := os.Mkdir(work, 0700); err != nil {
 		t.Fatal(err)
 	}

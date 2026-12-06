@@ -54,6 +54,46 @@ func hostFixture(t *testing.T) (*Manager, *fakeBackend) {
 func command(r Request, action string) Command {
 	return Command{Action: action, ID: r.ID, Hash: r.Hash, Revision: r.Revision}
 }
+
+func TestHostMemberDisplayName(t *testing.T) {
+	m, f := hostFixture(t)
+	ctx := t.Context()
+	a := Actor{Public: true, AccountID: "admin", Epoch: "epoch"}
+	name := "分析员"
+	c := Command{ID: "review", Target: "review", DisplayName: &name}
+	if err := m.Rename(ctx, c, a); err != nil {
+		t.Fatal(err)
+	}
+	fresh := *m
+	s, err := fresh.Snapshot(ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := s.Instances[1]; v.DisplayName != name || v.CoreID != "review" || v.Name != "review" || v.NameRevision != 1 || v.State != "stopped" || f.calls != 0 {
+		t.Fatal(v)
+	}
+	if err = m.Rename(ctx, c, a); err == nil {
+		t.Fatal("stale name accepted")
+	}
+	c.Revision = 1
+	name = "Default"
+	if err = m.Rename(ctx, c, a); err == nil {
+		t.Fatal("instance name stolen")
+	}
+	name = ""
+	if err = m.Rename(ctx, c, Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	f.rows = append(f.rows, View{Name: "hidden", CoreID: "private", Named: true})
+	c.Target, c.ID, c.Revision = "hidden", "private", 0
+	if err = m.Rename(ctx, c, a); err == nil {
+		t.Fatal("hidden instance editable")
+	}
+	c.Target, c.ID, c.Revision = "review", "other", 0
+	if err = m.Rename(ctx, c, Actor{}); err == nil {
+		t.Fatal("mismatched identity")
+	}
+}
 func TestHostRequestPersistenceReplayAndAuthority(t *testing.T) {
 	m, f := hostFixture(t)
 	a := Actor{Public: true, AccountID: "admin", Epoch: "epoch"}

@@ -11,6 +11,7 @@ import {
   Monitor,
   Play,
   Plus,
+  Pencil,
   RefreshCw,
   Server,
   Settings2,
@@ -28,10 +29,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { api } from "@/lib/api/client";
-import { Field, Result } from "@/features/settings/shared";
+import { Field, Result, useResource } from "@/features/settings/shared";
 import "./core-page.css";
 import { CreateCore, type CoreDefaults, type CoreWizard } from "./CreateCore";
+import { GroupSettings, type RoomGroup } from "./DiscussionPage";
+import {
+  MemberRename,
+  DisplayNameField,
+  invalidDisplayName,
+} from "./MemberRename";
 type Instance = {
+  display_name?: string;
+  name_revision?: number;
   name: string;
   core_id: string;
   named: boolean;
@@ -105,10 +114,12 @@ export default function CorePage({
   section,
   onSection: setTab,
   onChat,
+  onRoom,
 }: {
   section: string;
   onSection: (section: string) => void;
   onChat: () => void;
+  onRoom: () => void;
 }) {
   const [creating, setCreating] = useState(false);
   const [resumeWizard, setResumeWizard] = useState<CoreWizard | undefined>();
@@ -151,8 +162,17 @@ export default function CorePage({
   const pending =
     data?.requests.filter((r) => r.status === "pending").length ?? 0;
   const local = data?.local === true;
+  const group = useResource<RoomGroup>(
+    "group-room",
+    section === "group" || Boolean(data?.instances.some((i) => i.paired)),
+  );
+  const instanceLabel = (i: Instance) =>
+    group.value?.member_names?.[i.core_id] || i.display_name || i.name;
+  const renameBase = useRef<Instance | undefined>(undefined);
   const tab =
-    section === "requests" || (local && section === "mailboxes")
+    section === "requests" ||
+    section === "group" ||
+    (local && section === "mailboxes")
       ? section
       : "instances";
   const confirmingPublicCreate = !local && modal === "approve";
@@ -179,6 +199,10 @@ export default function CorePage({
     setRequest(r ?? null);
     key.current = crypto.randomUUID();
     target.current = box ?? i?.name ?? "";
+    if (action === "rename" && i) {
+      renameBase.current = i;
+      setName(i.display_name ?? "");
+    }
     if (action === "configure") {
       setRoot(data?.settings?.workspace_root ?? "");
       setPub(data?.settings?.public_enabled ?? false);
@@ -202,6 +226,20 @@ export default function CorePage({
   }
   async function submit() {
     await perform(async () => {
+      if (modal === "rename" && renameBase.current) {
+        const i = renameBase.current;
+        await api("instances", {
+          action: "rename",
+          id: i.core_id,
+          target: i.name,
+          display_name: name.trim().normalize("NFC"),
+          revision: i.name_revision ?? 0,
+        });
+        setModal(null);
+        await reload();
+        setNotice("成员显示名已保存。");
+        return;
+      }
       if (modal === "configure") {
         await api("instances", {
           action: "configure",
@@ -329,6 +367,12 @@ export default function CorePage({
           >
             实例列表
           </button>
+          <button
+            aria-current={tab === "group" ? "page" : undefined}
+            onClick={() => setTab("group")}
+          >
+            协作组
+          </button>
           {local && data?.supported && (
             <button
               aria-current={tab === "mailboxes" ? "page" : undefined}
@@ -367,7 +411,16 @@ export default function CorePage({
                 </Button>
               </div>
             ))}
-        {tab === "instances" && instance ? (
+        {tab === "group" ? (
+          <GroupSettings
+            resource={group}
+            onRoom={onRoom}
+            onMailboxes={
+              local && data?.supported ? () => setTab("mailboxes") : undefined
+            }
+            instances={data?.instances ?? []}
+          />
+        ) : tab === "instances" && instance ? (
           <div className="cw-columns">
             <div className="cw-roster" aria-label="实例列表">
               {data?.instances.map((i) => (
@@ -379,7 +432,7 @@ export default function CorePage({
                 >
                   <Box size={18} />
                   <span>
-                    <strong>{i.name}</strong>
+                    <strong>{instanceLabel(i)}</strong>
                     <small>
                       {i.current
                         ? "当前 Core"
@@ -395,7 +448,7 @@ export default function CorePage({
             <div className="cw-details">
               <div className="cw-ident">
                 <div>
-                  <h2>{instance.name}</h2>
+                  <h2>{instanceLabel(instance)}</h2>
                   <p>
                     {instance.current
                       ? "当前实例"
@@ -403,6 +456,9 @@ export default function CorePage({
                         ? "独立实例"
                         : "默认实例"}
                   </p>
+                  {instanceLabel(instance) !== instance.name && (
+                    <small>实例名：{instance.name}</small>
+                  )}
                 </div>
                 <span
                   className={
@@ -458,6 +514,31 @@ export default function CorePage({
                 ))}
               </dl>
               <div className="cw-actions">
+                {group.value?.members?.includes(instance.core_id) ? (
+                  <MemberRename
+                    group={group.value}
+                    member={instance.core_id}
+                    label={() => instanceLabel(instance)}
+                    saved={(v) => {
+                      group.setValue(v);
+                      setNotice("成员显示名已保存。");
+                    }}
+                    reload={group.reload}
+                  />
+                ) : (
+                  data?.supported &&
+                  (local || data.enabled) &&
+                  (!data.instances.some((i) => i.paired) || group.value) && (
+                    <Button
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => open("rename", instance)}
+                    >
+                      <Pencil />
+                      成员改名
+                    </Button>
+                  )
+                )}
                 {local &&
                   instance.named &&
                   !instance.current &&
@@ -696,43 +777,56 @@ export default function CorePage({
             >
               <DialogHeader>
                 <DialogTitle>
-                  {modal === "configure"
-                    ? "主机设置"
-                    : modal.startsWith("mailbox.")
-                      ? (request ? "确认" : "") + verbs[modal]
-                      : modal === "approve"
-                        ? confirmingPublicCreate
-                          ? "确认创建 Core"
-                          : "批准原管理请求"
-                        : request
-                          ? "确认 " +
-                            (verbs[request.operation] ?? "") +
-                            request.target
-                          : !local && modal === "create"
-                            ? "申请创建 Core"
-                            : (verbs[modal] ?? "") + " Core"}
+                  {modal === "rename"
+                    ? "成员改名"
+                    : modal === "configure"
+                      ? "主机设置"
+                      : modal.startsWith("mailbox.")
+                        ? (request ? "确认" : "") + verbs[modal]
+                        : modal === "approve"
+                          ? confirmingPublicCreate
+                            ? "确认创建 Core"
+                            : "批准原管理请求"
+                          : request
+                            ? "确认 " +
+                              (verbs[request.operation] ?? "") +
+                              request.target
+                            : !local && modal === "create"
+                              ? "申请创建 Core"
+                              : (verbs[modal] ?? "") + " Core"}
                 </DialogTitle>
                 <DialogDescription>
-                  {modal === "configure"
-                    ? "仅本机可更改。启停申请仍须本机确认。"
-                    : modal === "disable"
-                      ? "关闭此 Core 接单，排空本地任务，撤销它的邮箱凭据并停止。保留目录和资源共享授权；重新接入需重新配对。"
-                      : modal === "mailbox.init"
-                        ? "创建独立的本机邮箱数据库，不会自动启动、配对或开启接单。"
-                        : modal === "mailbox.start"
-                          ? "启动所选邮箱的本机服务，不更改成员或接单权限。"
-                          : confirmingPublicCreate
-                            ? "新 Core 保持停止，不继承凭据、不加入邮箱，也不会自动在公网显示。"
-                            : request
-                              ? "请核对原操作。只执行此项，不开放接单、不继承凭据。"
-                              : local
-                                ? "先预览目标，再确认执行。"
-                                : modal === "create"
-                                  ? "预览后提交创建申请。确认前不会创建实例。"
-                                  : "先预览，再提交给本机管理员确认。"}
+                  {modal === "rename"
+                    ? "实例名：" +
+                      target.current +
+                      "。只修改显示名，不改变实例身份。"
+                    : modal === "configure"
+                      ? "仅本机可更改。启停申请仍须本机确认。"
+                      : modal === "disable"
+                        ? "关闭此 Core 接单，排空本地任务，撤销它的邮箱凭据并停止。保留目录和资源共享授权；重新接入需重新配对。"
+                        : modal === "mailbox.init"
+                          ? "创建独立的本机邮箱数据库，不会自动启动、配对或开启接单。"
+                          : modal === "mailbox.start"
+                            ? "启动所选邮箱的本机服务，不更改成员或接单权限。"
+                            : confirmingPublicCreate
+                              ? "新 Core 保持停止，不继承凭据、不加入邮箱，也不会自动在公网显示。"
+                              : request
+                                ? "请核对原操作。只执行此项，不开放接单、不继承凭据。"
+                                : local
+                                  ? "先预览目标，再确认执行。"
+                                  : modal === "create"
+                                    ? "预览后提交创建申请。确认前不会创建实例。"
+                                    : "先预览，再提交给本机管理员确认。"}
                 </DialogDescription>
               </DialogHeader>
-              {modal === "configure" ? (
+              {modal === "rename" ? (
+                <DisplayNameField
+                  draft={name}
+                  setDraft={setName}
+                  placeholder={target.current}
+                  disabled={busy}
+                />
+              ) : modal === "configure" ? (
                 <>
                   <Field
                     label="新实例工作区根目录"
@@ -863,20 +957,31 @@ export default function CorePage({
                 >
                   取消
                 </Button>
-                <Button type="submit" disabled={busy}>
+                <Button
+                  type="submit"
+                  disabled={
+                    busy ||
+                    (modal === "rename" &&
+                      (invalidDisplayName(name) ||
+                        name.trim() ===
+                          (renameBase.current?.display_name ?? "")))
+                  }
+                >
                   {busy
                     ? "正在处理…"
-                    : modal === "configure"
-                      ? "保存设置"
-                      : modal === "approve"
-                        ? confirmingPublicCreate
-                          ? "确认创建"
-                          : "确认批准"
-                        : request
-                          ? local
-                            ? "确认执行"
-                            : "提交请求"
-                          : "预览操作"}
+                    : modal === "rename"
+                      ? "保存显示名"
+                      : modal === "configure"
+                        ? "保存设置"
+                        : modal === "approve"
+                          ? confirmingPublicCreate
+                            ? "确认创建"
+                            : "确认批准"
+                          : request
+                            ? local
+                              ? "确认执行"
+                              : "提交请求"
+                            : "预览操作"}
                 </Button>
               </DialogFooter>
             </form>

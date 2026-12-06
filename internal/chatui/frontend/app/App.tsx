@@ -19,6 +19,7 @@ import {
   X,
   RefreshCw,
   Boxes,
+  MessagesSquare,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -68,6 +69,9 @@ import {
 } from "@/lib/presentation/settings-route.mjs";
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"));
 const CorePage = lazy(() => import("@/features/instances/CorePage"));
+const DiscussionPage = lazy(
+  () => import("@/features/instances/DiscussionPage"),
+);
 
 export default function App() {
   return (
@@ -151,7 +155,8 @@ function WorkspaceApp() {
     else params.set("view", nextView);
     if (
       nextView === "settings" ||
-      (nextView === "cores" && ["requests", "mailboxes"].includes(nextSection))
+      (nextView === "cores" &&
+        ["requests", "mailboxes", "group"].includes(nextSection))
     )
       params.set("section", nextSection);
     else params.delete("section");
@@ -402,6 +407,15 @@ function WorkspaceApp() {
           <span>{state.connected ? "已连接" : "重新连接中"}</span>
         </span>
         <button
+          className={`nav-settings ${view === "rooms" ? "active" : ""}`}
+          aria-current={view === "rooms" ? "page" : undefined}
+          onClick={() => route("rooms", "")}
+        >
+          <MessagesSquare size={17} />
+          讨论室
+          <ChevronRight className="nav-settings-chevron" size={15} />
+        </button>
+        <button
           className={`nav-settings ${view === "cores" ? "active" : ""}`}
           aria-current={view === "cores" ? "page" : undefined}
           onClick={() => route("cores", "instances")}
@@ -412,7 +426,7 @@ function WorkspaceApp() {
         <button
           className={`nav-settings ${view === "settings" ? "active" : ""}`}
           onClick={() => {
-            route("settings");
+            route("settings", view === "settings" ? section : "providers");
             const url = new URL(location.href);
             url.searchParams.delete("section");
             history.replaceState({}, "", url);
@@ -450,20 +464,24 @@ function WorkspaceApp() {
         </button>
         <Folder size={16} />
         <span>
-          {view === "cores"
-            ? "主机管理"
-            : (selected?.space_id &&
-                state.spaces.find((space) => space.id === selected.space_id)
-                  ?.title) ||
-              "本地空间"}
+          {view === "rooms"
+            ? "多 Core"
+            : view === "cores"
+              ? "主机管理"
+              : (selected?.space_id &&
+                  state.spaces.find((space) => space.id === selected.space_id)
+                    ?.title) ||
+                "本地空间"}
         </span>
         <ChevronRight size={13} />
         <strong>
-          {view === "cores"
-            ? "多 Core"
-            : view === "settings"
-              ? "设置"
-              : selected?.title || "新对话"}
+          {view === "rooms"
+            ? "讨论室"
+            : view === "cores"
+              ? "多 Core"
+              : view === "settings"
+                ? "设置"
+                : selected?.title || "新对话"}
         </strong>
       </div>
       <div className="header-actions">
@@ -486,14 +504,16 @@ function WorkspaceApp() {
           </button>
         )}
         {selected && view === "chat" && <ConversationMenu chat={selected} />}
-        <button
-          aria-label="刷新记录"
-          onClick={() =>
-            Promise.all([loadNavigation(), loadSnapshot()]).catch(report)
-          }
-        >
-          <RefreshCw size={16} />
-        </button>
+        {view !== "rooms" && (
+          <button
+            aria-label="刷新记录"
+            onClick={() =>
+              Promise.all([loadNavigation(), loadSnapshot()]).catch(report)
+            }
+          >
+            <RefreshCw size={16} />
+          </button>
+        )}
       </div>
     </header>
   );
@@ -581,11 +601,16 @@ function WorkspaceApp() {
             </button>
           </div>
         )}
-        {view === "cores" ? (
+        {view === "rooms" ? (
+          <Suspense fallback={<p className="loading-label">正在打开讨论室…</p>}>
+            <DiscussionPage onGroup={() => route("cores", "group")} />
+          </Suspense>
+        ) : view === "cores" ? (
           <Suspense
             fallback={<p className="loading-label">正在打开多 Core…</p>}
           >
             <CorePage
+              onRoom={() => route("rooms", "")}
               section={section}
               onSection={(next) => route("cores", next)}
               onChat={() =>

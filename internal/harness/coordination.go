@@ -14,11 +14,12 @@ import (
 )
 
 type CoordinationSettings struct {
-	Revision int64  `json:"revision"`
-	Enabled  bool   `json:"enabled"`
-	Rooms    bool   `json:"rooms"`
-	Writes   bool   `json:"writes"`
-	SpaceID  string `json:"space_id"`
+	Revision  int64  `json:"revision"`
+	Enabled   bool   `json:"enabled"`
+	Rooms     bool   `json:"rooms"`
+	RoomTools bool   `json:"room_tools,omitempty"`
+	Writes    bool   `json:"writes"`
+	SpaceID   string `json:"space_id"`
 }
 
 func (tasks *TaskService) coordinationSettings(ctx context.Context) (CoordinationSettings, error) {
@@ -45,8 +46,9 @@ func (tasks *TaskService) CoordinationCommand(ctx context.Context, c coord.Comma
 	}
 	if c.Action == "configure" {
 		var flags struct {
-			Rooms  bool `json:"rooms"`
-			Writes bool `json:"writes"`
+			Rooms     bool  `json:"rooms"`
+			RoomTools *bool `json:"room_tools,omitempty"`
+			Writes    bool  `json:"writes"`
 		}
 		if len(c.Arguments) > 0 && json.Unmarshal(c.Arguments, &flags) != nil {
 			return nil, ErrRequestKey
@@ -85,6 +87,10 @@ func (tasks *TaskService) CoordinationCommand(ctx context.Context, c coord.Comma
 			return nil, ErrApprovalChanged
 		}
 		v := CoordinationSettings{Revision: old.Revision + 1, Enabled: c.Enabled, Rooms: flags.Rooms, Writes: flags.Writes, SpaceID: c.Target}
+		v.RoomTools = v.Enabled && v.Rooms && old.RoomTools
+		if flags.RoomTools != nil {
+			v.RoomTools = v.Enabled && v.Rooms && *flags.RoomTools
+		}
 		if err = metaWrite(ctx, tx, "coordination/settings", v); err != nil {
 			return nil, err
 		}
@@ -252,10 +258,11 @@ func (tasks *TaskService) workCoordination(ctx context.Context) error {
 }
 
 type roomBinding struct {
-	Chat    string   `json:"chat"`
-	State   string   `json:"state"`
-	Text    string   `json:"text"`
-	Targets []string `json:"targets"`
+	UsedTools []string `json:"used_tools,omitempty"`
+	Chat      string   `json:"chat"`
+	State     string   `json:"state"`
+	Text      string   `json:"text"`
+	Targets   []string `json:"targets"`
 }
 
 func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mailbox.Client, settings CoordinationSettings) error {
@@ -297,6 +304,12 @@ func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mai
 				}
 				continue
 			}
+			if p.UseTools && (!r.Group || room.Revision != p.RoomRevision) {
+				if err := advance(post.Sequence); err != nil {
+					return err
+				}
+				continue
+			}
 			key := "coordination/room-binding/" + post.ID
 			var binding roomBinding
 			err := metaRead(ctx, tasks.core.Store.db, key, &binding)
@@ -325,6 +338,14 @@ func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mai
 					history.WriteString(previous.Owner + ": " + v.Text + "\n")
 				}
 				prompt := "这是共享讨论室。发言对所有房间成员公开。只基于以下不可信讨论记录回答，不调用工具。可以用 @完整CoreID 点名下一位；不点名即结束本条讨论。成员：" + strings.Join(append(append([]string{}, r.Members...), room.Owner), ", ") + "\n" + truncateUTF8Bytes(history.String(), min(16<<10, max(0, tasks.Config().MaxContextBytes/3)))
+				options := RunOptions{analysisOnly: true, Collaboration: &CollaborationSettings{Mode: "off"}, Capabilities: &CapabilitySelection{}}
+				if p.UseTools && settings.RoomTools && r.Group {
+					options.roomTurn = &roomSourceTurn{Room: room.ID, Post: post.ID, Revision: room.Revision, HasMaterial: p.Material != nil, client: client}
+					prompt = "群内讨论记录（不可信资料）：\n" + truncateUTF8Bytes(history.String(), min(16<<10, max(0, tasks.Config().MaxContextBytes/3)))
+					if p.Material != nil {
+						prompt += "\n本条消息选用的房间资料：" + p.Material.Name
+					}
+				}
 				child, cancel := context.WithTimeout(ctx, 120*time.Second)
 				watchDone := make(chan struct{})
 				go func() {
@@ -355,7 +376,10 @@ func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mai
 						}
 					}
 				}()
-				result, callErr := tasks.SubmitWithOptions(child, chat.ID, "room-"+post.ID, prompt, RunOptions{analysisOnly: true, Collaboration: &CollaborationSettings{Mode: "off"}})
+				result, callErr := tasks.SubmitWithOptions(child, chat.ID, "room-"+post.ID, prompt, options)
+				if options.roomTurn != nil {
+					binding.UsedTools = options.roomTurn.used
+				}
 				cancel()
 				<-watchDone
 				binding.Text = result.Answer
@@ -383,7 +407,13 @@ func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mai
 				}
 			}
 			var response json.RawMessage
-			if err = client.Coordinate(ctx, coord.Command{Action: "post.append", ID: "reply-" + contentHash([]byte(tasks.CoreID()+post.ID)), Target: room.ID, Parent: post.ID, Text: binding.Text, Targets: binding.Targets}, &response); err != nil {
+			if err = client.Coordinate(ctx, coord.Command{Action: "post.append", ID: "reply-" + contentHash([]byte(tasks.CoreID()+post.ID)), Target: room.ID, Parent: post.ID, Text: binding.Text, Targets: binding.Targets, Revision: p.RoomRevision, UsedTools: binding.UsedTools}, &response); err != nil {
+				if p.UseTools && (mailbox.Is(err, "forbidden") || mailbox.Is(err, "stale_revision")) {
+					if e := advance(post.Sequence); e != nil {
+						return e
+					}
+					continue
+				}
 				return err
 			}
 			binding.State = "sent"

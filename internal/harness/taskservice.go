@@ -836,6 +836,7 @@ func (tasks *TaskService) Cancel() bool {
 }
 
 type RunOptions struct {
+	roomTurn          *roomSourceTurn
 	selectedReference bool
 	// Accepted runs only after the existing Run/message transaction commits.
 	// Transports use this receipt before discarding the user's input draft.
@@ -914,6 +915,7 @@ func (tasks *TaskService) submitWithOptions(ctx context.Context, conversationID,
 			core.reasoning = &selection
 		}
 		core.analysisOnly = options.analysisOnly
+		core.roomTurn = options.roomTurn
 		core.selectedReference = options.selectedReference
 		core.analysisSource = options.analysisSource
 		refs, err := tasks.resolveAttachments(ctx, conversationID, options.Attachments)

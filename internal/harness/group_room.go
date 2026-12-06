@@ -1,0 +1,105 @@
+package harness
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+
+	"github.com/endview/freeagent/internal/coord"
+)
+
+// GroupRoomRequest is deliberately not a coordination or attach command.
+type GroupRoomRequest struct {
+	MemberID      string               `json:"member_id,omitempty"`
+	DisplayName   string               `json:"display_name,omitempty"`
+	NamesRevision int64                `json:"names_revision,omitempty"`
+	Upload        *coord.MaterialInput `json:"upload,omitempty"`
+	MaterialID    string               `json:"material_id,omitempty"`
+	UseTools      bool                 `json:"use_tools,omitempty"`
+	GroupID       string               `json:"group_id"`
+	Revision      int64                `json:"revision"`
+	RequestID     string               `json:"request_id"`
+	Text          string               `json:"text"`
+	Targets       []string             `json:"targets"`
+	Members       []string             `json:"members"`
+	Web           bool                 `json:"web"`
+	Paused        bool                 `json:"paused"`
+	Before        int64                `json:"before"`
+}
+
+// GroupRoom is an interactive Web surface. An unverified remote principal
+// cannot turn it into a trusted-local command by omitting an identity field.
+func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomRequest) (any, error) {
+	_, remote := PublicEntryFrom(ctx)
+	prefix := "group."
+	if remote {
+		admin, ok := publicAdministratorFrom(ctx)
+		if !ok || op == "configure" {
+			return nil, ErrPermissionDenied
+		}
+		release, err := admin.begin(false)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		prefix = "group.web."
+	}
+	switch op {
+	case "get", "posts", "send", "configure", "pause", "materials", "material", "rename":
+	default:
+		return nil, ErrPermissionDenied
+	}
+	if _, err := os.Stat(filepath.Join(tasks.DataDir(), "mailbox.json")); errors.Is(err, os.ErrNotExist) && op == "get" {
+		return coord.GroupView{State: "unpaired"}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	client, err := tasks.mailboxClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c := coord.Command{Action: prefix + op, Target: q.GroupID, Revision: q.Revision}
+	switch op {
+	case "get", "configure", "pause", "rename":
+		c.Members, c.Enabled = q.Members, q.Web
+		if op == "pause" {
+			c.Enabled = q.Paused
+		}
+		if op == "rename" {
+			c.ID, c.Title, c.NamesRevision = q.MemberID, q.DisplayName, q.NamesRevision
+		}
+		var v coord.GroupView
+		if err := client.Coordinate(ctx, c, &v); err != nil {
+			return nil, err
+		}
+		return v, nil
+	case "posts":
+		c.After = q.Before
+		var v coord.GroupHistory
+		if err := client.Coordinate(ctx, c, &v); err != nil {
+			return nil, err
+		}
+		return v, nil
+	case "materials":
+		c.After = q.Before
+		var v coord.MaterialPage
+		err := client.Coordinate(ctx, c, &v)
+		return v, err
+	case "material":
+		c.ID = q.MaterialID
+		var v coord.RoomMaterial
+		err := client.Coordinate(ctx, c, &v)
+		return v, err
+	default:
+		c.Upload, c.MaterialID, c.UseRoomTools = q.Upload, q.MaterialID, q.UseTools
+		c.ID, c.Text, c.Targets = q.RequestID, q.Text, q.Targets
+		var record coord.Record
+		if err := client.Coordinate(ctx, c, &record); err != nil {
+			return nil, err
+		}
+		return struct {
+			ID string `json:"id"`
+		}{record.ID}, nil
+	}
+}

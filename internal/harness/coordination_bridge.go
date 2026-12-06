@@ -57,7 +57,8 @@ func (tasks *TaskService) coordinationBridgeCommand(ctx context.Context, c coord
 			room = candidate
 		}
 	}
-	if room.ID == "" || room.Owner != tasks.CoreID() {
+	var audience coord.Room
+	if room.ID == "" || room.Owner != tasks.CoreID() || json.Unmarshal(room.Body, &audience) != nil || audience.Group {
 		return nil, ErrPermissionDenied
 	}
 	grant, err := tasks.telegramDeliveryGrant(ctx, target, "", true)

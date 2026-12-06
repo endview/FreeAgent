@@ -48,6 +48,7 @@ type Service struct {
 
 	extensionTrigger *ExtensionTrigger
 	analysisOnly     bool
+	roomTurn         *roomSourceTurn
 	analysisSource   json.RawMessage
 	reasoning        *ReasoningSelection
 	inputRequestID   string
@@ -294,6 +295,7 @@ func (service *Service) snapshotConfig(config Config) (string, error) {
 		Memory: service.memory, Permission: permission, Capabilities: capabilities, Channel: service.channel,
 		Reasoning:      service.reasoning,
 		AnalysisOnly:   service.analysisOnly,
+		RoomSources:    service.roomTurn != nil,
 		AnalysisSource: service.analysisSource,
 		ToolGeneration: policy.Generation, EnabledTools: policy.EnabledTools, CommandPolicy: policy.Commands, HTTPPolicy: policy.HTTP, FilePolicy: policy.File,
 		ExecutionProfile: profile,
@@ -927,6 +929,14 @@ func (service *Service) embed(ctx context.Context, run Run, purpose string, inpu
 // All model work, including bounded routing/planning/synthesis, uses this
 // dispatch and persistence boundary. Auxiliary responses stay in Attempts.
 func (service *Service) generate(ctx context.Context, run Run, request ModelRequest) (Attempt, ModelResponse, error) {
+	if service.roomTurn != nil {
+		if !service.analysisOnly || request.Purpose != "" {
+			return Attempt{}, ModelResponse{}, ErrPermissionDenied
+		}
+		if err := service.roomTurn.authorize(ctx, service); err != nil {
+			return Attempt{}, ModelResponse{}, err
+		}
+	}
 	if service.operationsDenied() {
 		request.Tools, request.Extensions = nil, nil
 		if request.Purpose == "" {
@@ -972,7 +982,13 @@ func (service *Service) generate(ctx context.Context, run Run, request ModelRequ
 		return Attempt{}, ModelResponse{}, ErrModelCapability
 	}
 	var rebuild func(*ConversationSummary) (ModelRequest, error)
-	if request.Purpose == "" {
+	if service.roomTurn != nil {
+		// No normal history, passive extensions, attachments or private reference injectors.
+		request.Extensions = nil
+		request.Memory = nil
+		off := false
+		request.WebSearch = &off
+	} else if request.Purpose == "" {
 		request, err = service.prepareContextRequest(ctx, run, request, binding, &rebuild)
 	} else if request.SupplementalKey == "" && request.Purpose != "compaction" && request.Purpose != "verification" {
 		request, err = service.prepareExtensionStep(ctx, run, request)
@@ -1638,7 +1654,11 @@ func (service *Service) buildContextWithSummary(ctx context.Context, run Run, su
 		if err != nil {
 			return ModelRequest{}, err
 		}
-		return ModelRequest{DenyOperations: true, ModelID: binding.ID, ModelRevision: binding.Revision, MaxOutputTokens: limits.MaxOutputTokens, Messages: []ModelMessage{{Role: "system", Content: executionInvariant + "\nAnalyze only the explicitly selected method and source payload in this Run. No other history, memory or extension context is included."}, {Role: "user", Content: run.Prompt}}}, nil
+		request := ModelRequest{DenyOperations: true, ModelID: binding.ID, ModelRevision: binding.Revision, MaxOutputTokens: limits.MaxOutputTokens, Messages: []ModelMessage{{Role: "system", Content: executionInvariant + "\nAnalyze only the explicitly selected method and source payload in this Run. No other history, memory or extension context is included."}, {Role: "user", Content: run.Prompt}}}
+		if service.roomTurn != nil {
+			return service.roomTurn.transcript(ctx, service, run, request)
+		}
+		return request, nil
 	}
 	if service.scopedHistory() && summary != nil && summary.Scope != service.publicSummaryScope() {
 		summary = nil
@@ -1846,16 +1866,27 @@ func validateModelRequest(config ModelConfig, request ModelRequest) error {
 		return err
 	}
 	if request.DenyOperations {
-		if request.Purpose != "" && len(request.Extensions) != 0 || len(request.Tools) > 0 && (request.Purpose != "" || !controlOnlyDefinitions(request.Tools)) {
+		allowed := func(name string) bool {
+			if request.roomSources {
+				return isRoomSourceTool(name)
+			}
+			return isControlToolName(name) || name == "reply_expression"
+		}
+		for _, d := range request.Tools {
+			if !allowed(d.Name) {
+				return ErrModelCapability
+			}
+		}
+		if request.Purpose != "" && (len(request.Extensions) != 0 || len(request.Tools) > 0) {
 			return ErrModelCapability
 		}
 		replyCalls := map[string]bool{}
 		for _, message := range request.Messages {
-			if len(message.ProviderItems) != 0 || len(message.ToolCalls) > 0 && !controlOnlyDefinitions(request.Tools) {
+			if len(message.ProviderItems) != 0 {
 				return ErrModelCapability
 			}
 			for _, call := range message.ToolCalls {
-				if call.Name != "reply_expression" && !isControlToolName(call.Name) {
+				if !allowed(call.Name) {
 					return ErrModelCapability
 				}
 				replyCalls[call.ID] = true

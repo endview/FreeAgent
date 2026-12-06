@@ -35,6 +35,7 @@ type Actor struct {
 	AccountID, Epoch string
 }
 type Command struct {
+	DisplayName *string        `json:"display_name,omitempty"`
 	Action      string         `json:"action"`
 	RequestKey  string         `json:"request_key"`
 	Operation   string         `json:"operation"`
@@ -130,7 +131,10 @@ func (m *Manager) load() (journal, string, func(), error) {
 	return j, path, release, nil
 }
 func save(path string, j journal) error {
-	raw, err := json.MarshalIndent(j, "", "  ")
+	return saveState(path, j)
+}
+func saveState(path string, state any) error {
+	raw, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -167,7 +171,7 @@ func publicCopy(r Request) Request {
 	return r
 }
 func (m *Manager) Snapshot(ctx context.Context, a Actor) (Snapshot, error) {
-	j, _, release, err := m.load()
+	j, path, release, err := m.load()
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -181,9 +185,14 @@ func (m *Manager) Snapshot(ctx context.Context, a Actor) (Snapshot, error) {
 		result.Enabled = false
 	}
 	result.Supported = true
+	names, err := loadDisplayNames(path)
+	if err != nil {
+		return Snapshot{}, err
+	}
 	for _, v := range rows {
 		v.Current = v.CoreID == m.CoreID
 		if visible(j.Settings, v, a) {
+			v.DisplayName, v.NameRevision = names[v.CoreID].Name, names[v.CoreID].Revision
 			if a.Public {
 				v.MailboxID = ""
 			}
