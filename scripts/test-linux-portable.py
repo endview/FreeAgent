@@ -327,7 +327,17 @@ def main():
         run('backup', '--out', str(backup))
         run('backup-verify', '--source', str(backup))
         run('restore', '--source', str(backup), '--data-dir', str(restored))
-        restored_page = run('sessions', '--data-dir', str(restored))
+        refused = run('sessions', '--data-dir', str(restored), success=False)
+        require(refused.returncode != 0 and 'duplicate core identity' in refused.stderr,
+                'The original host did not refuse a second copy of the same Core')
+        # A restore becomes serviceable on a separate host, with its own registry.
+        restored_cli = root / 'restore-host' / 'freeagent'
+        restored_cli.parent.mkdir()
+        shutil.copy2(cli, restored_cli)
+        restore_env = dict(env, XDG_CONFIG_HOME=str(root/'restore-config'),
+                           FREEAGENT_POSTGRES_BIN=str(package/'runtime/postgresql/bin'))
+        restored_page = json.loads(subprocess.check_output(
+            [restored_cli, 'sessions', '--data-dir', str(restored)], env=restore_env, cwd=root, timeout=35))
         restored_chats = restored_page['items']
         require(any(item['id'] == chat for item in restored_chats), 'Restored store lost conversation identity')
         checks['backup_restore'] = True

@@ -31,6 +31,11 @@ function Invoke-CliProcess {
     $start.FileName = $Executable
     $start.WorkingDirectory = $Root
     $start.UseShellExecute = $false
+    $start.EnvironmentVariables['APPDATA'] = Join-Path $Root $fixtureConfig
+    $start.EnvironmentVariables['XDG_CONFIG_HOME'] = Join-Path $Root $fixtureConfig
+    $start.EnvironmentVariables['LOCALAPPDATA'] = Join-Path $Root 'cache'
+    $start.EnvironmentVariables['XDG_CACHE_HOME'] = Join-Path $Root 'cache'
+    if ($fixturePg) { $start.EnvironmentVariables['FREEAGENT_POSTGRES_BIN'] = $fixturePg }
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
@@ -69,6 +74,10 @@ function Set-Utf8NoBomContent {
     [IO.File]::WriteAllText($Path, $Content, [Text.UTF8Encoding]::new($false))
 }
 
+$fixtureConfig = 'host-config'
+$fixturePg = $env:FREEAGENT_POSTGRES_BIN
+$packagePg = Join-Path (Split-Path (Split-Path $Executable -Parent) -Parent) 'runtime/postgresql/bin'
+if (Test-Path -LiteralPath (Join-Path $packagePg 'postgres.exe')) { $fixturePg = $packagePg }
 try {
 $version = & $Executable --version
 if ($LASTEXITCODE -ne 0) { throw 'Version check failed' }
@@ -84,7 +93,7 @@ if (-not $duplicate.duplicate -or $duplicate.run.id -ne $first.run.id) { throw '
 # The following operation/input-source checks explicitly run as Ask. A model
 # configuration or a memory selection must not grant space permission.
 $null = Invoke-Harness -Arguments @('spaces', 'permission', '--data-dir', $data, '--space', 'local', '--mode', 'ask', '--yes')
-$key = Invoke-Harness -Arguments @('key', 'add', '--name', 'smoke', '--url', 'https://example.invalid',
+$key = Invoke-Harness -Arguments @('key', 'add', '--data-dir', $data, '--name', 'smoke', '--url', 'https://example.invalid',
     '--key-env', 'FREEAGENT_SMOKE_UNRESOLVED_KEY')
 $configured = Invoke-Harness -Arguments @('config', 'model', '--data-dir', $data, '--id', 'smoke', '--key', 'smoke', '--model', 'smoke-model')
 $shown = Invoke-Harness -Arguments @('config', 'show', '--data-dir', $data)
@@ -254,7 +263,7 @@ $doctor = Invoke-Harness -Arguments @('doctor', '--data-dir', $data)
 if ($doctor.keys_file -ne $keysFile -or $null -eq $doctor.encrypted -or @($doctor.keys).Count -ne 1) {
     throw 'Doctor did not report the isolated key file'
 }
-$keyList = @(Invoke-Harness -Arguments @('key', 'list', '--json'))
+$keyList = @(Invoke-Harness -Arguments @('key', 'list', '--data-dir', $data, '--json'))
 if ($keyList.Count -ne 1 -or $keyList[0].name -ne 'smoke' -or $keyList[0].source -ne 'env' -or
     @($keyList | Where-Object { $_.PSObject.Properties.Name -contains 'data' }).Count -ne 0) {
     throw 'Key list was not limited to profile metadata'
@@ -262,6 +271,17 @@ if ($keyList.Count -ne 1 -or $keyList[0].name -ne 'smoke' -or $keyList[0].source
 $backupResult = Invoke-Harness -Arguments @('backup', '--data-dir', $data, '--out', $backup)
 $verify = Invoke-Harness -Arguments @('backup-verify', '--source', $backup)
 $restoreResult = Invoke-Harness -Arguments @('restore', '--source', $backup, '--data-dir', $restored)
+# A restored copy keeps the same ID. Refuse two directories on one host, then
+# inspect the restored database under a separate executable and private index.
+$refusedCopy = $false
+try { $null = Invoke-Harness -Arguments @('doctor', '--data-dir', $restored) }
+catch { if ($_.Exception.Message -notmatch 'duplicate core identity') {throw}; $refusedCopy = $true }
+if (-not $refusedCopy) { throw 'Concurrent restored identity was not rejected' }
+$restoreHost = New-Item -ItemType Directory -Path (Join-Path $Root 'restore-host')
+$restoreExecutable = Join-Path $restoreHost.FullName 'freeagent.exe'
+Copy-Item -LiteralPath $Executable -Destination $restoreExecutable
+$Executable = $restoreExecutable
+$fixtureConfig = 'restore-config'
 $restoredDoctor = Invoke-Harness -Arguments @('doctor', '--data-dir', $restored)
 $restoredPage = Invoke-Harness -Arguments @('sessions', '--data-dir', $restored, '--show', $session)
 $restoredHistory = @($restoredPage.items)
