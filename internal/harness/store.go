@@ -153,7 +153,16 @@ type Attempt struct {
 	Sequence      int64  `json:"sequence,omitempty"`
 }
 
-func InitStore(ctx context.Context, dataDir string) error { return initPostgresStore(ctx, dataDir) }
+func InitStore(ctx context.Context, dataDir string) error {
+	return initPostgresStore(ctx, dataDir, PermissionNone)
+}
+
+// InitWorkspaceStore initializes a new instance after its workspace is chosen.
+// Only its built-in local space starts with workspace files and approval.
+func InitWorkspaceStore(ctx context.Context, dataDir string) error {
+	return initPostgresStore(ctx, dataDir, PermissionAsk)
+}
+
 func OpenStore(ctx context.Context, dataDir string) (*Store, error) {
 	return openPostgresStore(ctx, dataDir, false)
 }
@@ -1717,7 +1726,7 @@ func incrementStep(ctx context.Context, tx *sql.Tx, runID string, maxSteps int) 
 	return nil
 }
 
-func seedLocalSpace(ctx context.Context, db *sql.DB) error {
+func seedLocalSpace(ctx context.Context, db *sql.DB, mode PermissionMode) error {
 	now := nowText()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1730,7 +1739,7 @@ func seedLocalSpace(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES($1,$2)`, "space/permission/"+LocalSpaceID, string(mustJSON(PermissionSelection{SpaceID: LocalSpaceID, Source: "space", Mode: PermissionNone}))); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES($1,$2)`, "space/permission/"+LocalSpaceID, string(mustJSON(PermissionSelection{SpaceID: LocalSpaceID, Source: "space", Mode: mode}))); err != nil {
 		return err
 	}
 	return tx.Commit()

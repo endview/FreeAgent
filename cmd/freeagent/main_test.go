@@ -40,9 +40,6 @@ func initCLI(t *testing.T) (string, string) {
 	if _, _, err := invoke(t, "", "config", "model", "--data-dir", data, "--id", "default", "--default", "--provider", "echo"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := invoke(t, "", "spaces", "permission", "--data-dir", data, "--mode", "ask", "--yes"); err != nil {
-		t.Fatal(err)
-	}
 	return data, workspace
 }
 
@@ -255,6 +252,27 @@ func TestInitWithoutModel(t *testing.T) {
 	config, err := harness.LoadConfig(data)
 	if err != nil || len(config.Models) != 0 || config.DefaultModel != "" {
 		t.Fatalf("config=%+v err=%v", config, err)
+	}
+	tools := harness.EffectiveBuiltinTools(config)
+	if !tools.File || !tools.Network || tools.CommandRun || config.HTTP.Enabled ||
+		harness.EffectiveFileScope(config) != harness.FileScopeWorkspace {
+		t.Fatal("fresh Core must offer workspace files and search without commands or general HTTP")
+	}
+	if config.WebSearch == nil || config.WebSearch.Mode != "auto" ||
+		config.WebSearch.DefaultConnection != "" || len(config.WebSearch.Connections) != 0 {
+		t.Fatal("fresh Core must use auto search without an injected connection")
+	}
+	if config.PublicWeb.Enabled || config.PublicWeb.MaxPermission != harness.PermissionAsk {
+		t.Fatal("fresh Core must keep public Web off with an Ask ceiling")
+	}
+	store, err := harness.OpenStore(t.Context(), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	local, err := harness.NewTaskService(&harness.Service{Store: store}).SpacePermission(t.Context(), harness.LocalSpaceID)
+	if err != nil || local.Mode != harness.PermissionAsk {
+		t.Fatalf("fresh local permission=%+v err=%v", local, err)
 	}
 }
 

@@ -311,10 +311,10 @@ func (r Runtime) Create(ctx context.Context, name, workspace string) error {
 		return err
 	}
 	files.Close()
-	if err = harness.InitStore(ctx, data); err != nil {
+	if err = harness.InitWorkspaceStore(ctx, data); err != nil {
 		return err
 	}
-	if err = harness.WriteConfig(data, harness.DefaultConfig(work)); err != nil {
+	if err = harness.WriteConfig(data, harness.InitialWorkspaceConfig(work)); err != nil {
 		return err
 	}
 	c, err := postgres.Read(filepath.Join(data, postgres.ConfigFile))

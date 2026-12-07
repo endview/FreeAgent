@@ -34,12 +34,16 @@ notice. Closing the browser or notice does not cancel work. Use
 `bin\freeagent.exe owner stop` to stop it explicitly. The launch address and
 token are private to that local process.
 
-The first start has no configured model. Open Key management, save a Provider
-profile, explicitly enable its switch, and add/select a model. Test connection
-and model discovery are optional explicit requests; saving or enabling a
-Provider makes no request. Keys are stored in
+The first start has no configured model. From Chat, choose Configure model,
+enter the address and Key, and select a model from Test connection or enter its
+ID. Save and use model enables the connection and returns to Chat. Saving or
+enabling a Provider does not probe the network. Keys are stored in
 `data\keys.json`, encrypted with Windows DPAPI for the current Windows user.
 Another Windows user or another computer must enter the Key again.
+
+On a new Core, the built-in local space reads from the workspace and asks before
+writing. Auto search requires a supported native model or a configured
+[search connection](WEB_SEARCH.md). Existing data directories keep their settings.
 
 Stop does not undo completed side effects. An interrupted request can remain
 UNKNOWN and is never automatically replayed.

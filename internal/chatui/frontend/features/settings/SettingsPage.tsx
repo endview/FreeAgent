@@ -345,7 +345,7 @@ export default function SettingsPage({
             ) : section === "data" || section === "diagnosis" ? (
               <DataSettings key={section} diagnosis={section === "diagnosis"} />
             ) : section === "providers" ? (
-              <Providers />
+              <Providers onUseModel={onReturnChat} />
             ) : section === "mcp" ? (
               <MCPSettings />
             ) : section === "skills" ? (

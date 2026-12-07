@@ -405,14 +405,14 @@ func (r Runtime) createReserved(ctx context.Context, w *Wizard) error {
 		if entries, re := os.ReadDir(data); re == nil && len(entries) > 0 {
 			return fail("incomplete", "数据库初始化未完成；保留目录，请在本机核对")
 		}
-		if e = harness.InitStore(ctx, data); e != nil {
+		if e = harness.InitWorkspaceStore(ctx, data); e != nil {
 			return e
 		}
 	} else if e != nil {
 		return e
 	}
 	if _, e = os.Stat(filepath.Join(data, "config.json")); errors.Is(e, os.ErrNotExist) {
-		e = harness.WriteConfig(data, harness.DefaultConfig(w.Options.Workspace))
+		e = harness.WriteConfig(data, harness.InitialWorkspaceConfig(w.Options.Workspace))
 	}
 	if e != nil {
 		return e

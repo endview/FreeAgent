@@ -127,7 +127,8 @@ def build(target, go, output, allow_dirty=False, postgres_runtime=None):
         'FRONTEND_ARCHITECTURE_V8_1.md','FRONTEND_DEVELOPMENT_GUIDE_V8_1.md',
         'MULTI_CORE_LOCAL.md','MULTI_CORE_EXPERIMENTAL.md','MULTI_CORE_IMPLEMENTATION_2026-12-04.md','DEVELOPMENT_V9_1_0_DEV_1.md',
         'TEST_PLAN_V9_1_0_DEV_1.md','RELEASE_NOTES_V9_1_0_DEV_2.md','MULTI_CORE_GUIDE.zh-CN.md',
-        'TEST_PLAN_V9_1_0_DEV_3.md','RELEASE_NOTES_V9_1_0_DEV_3.md','RELEASE_NOTES_V9_1_0_DEV_5.md')})
+        'TEST_PLAN_V9_1_0_DEV_3.md','RELEASE_NOTES_V9_1_0_DEV_3.md','RELEASE_NOTES_V9_1_0_DEV_5.md',
+        'RELEASE_NOTES_V9_1_0_DEV_6.md','VALIDATION_FIRST_USE_2026-12-07.md')})
     if goos=='linux':
         files.update({'deploy/freeagent.service':'deploy/freeagent.service',
                       'deploy/freeagent-channel.service':'deploy/freeagent-channel.service',

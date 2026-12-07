@@ -265,11 +265,11 @@ func runInit(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err != nil {
 		return err
 	}
-	config := harness.DefaultConfig(workspacePath)
+	config := harness.InitialWorkspaceConfig(workspacePath)
 	if err := config.Validate(); err != nil {
 		return err
 	}
-	if err := harness.InitStore(ctx, *dataDir); err != nil {
+	if err := harness.InitWorkspaceStore(ctx, *dataDir); err != nil {
 		return fmt.Errorf("freeagent init: %w", err)
 	}
 	if err := harness.WriteConfig(*dataDir, config); err != nil {

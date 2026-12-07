@@ -27,11 +27,15 @@ The first start creates `data/Harness-pg-v1` and `workspace`. Open the printed
 Keep that address private. Ctrl+C or SIGTERM stops the Owner and its owned
 commands/services. Closing a browser tab does not stop execution.
 
-The package starts without a model. Add a Provider profile and model in the Web
-UI, and explicitly enable the Provider switch. Saving/enabling does not probe
-the network; connection tests and model discovery are explicit operations.
-The default local space has None permission: it can chat but cannot operate
-tools until explicitly granted. Keys live in `data/keys.json`. Linux saved
+The package starts without a model. From Chat, choose Configure model, enter its
+connection, and select a model returned by Test connection or fill in a model
+ID. Save and use model enables the connection and returns to Chat. Saving does
+not probe the network.
+
+In a new Core, the built-in local space can read workspace files and asks before
+writing. Auto search requires a supported native model or a
+[search connection](WEB_SEARCH.md). Existing installations keep their settings.
+Keys live in `data/keys.json`. Linux saved
 keys use a mode-0600 plaintext file; they are not Windows DPAPI-encrypted.
 Environment-reference credentials are available through the existing key CLI.
 
@@ -63,7 +67,7 @@ Optional public Web stays off until locally configured with an administrator
 password, exact HTTPS Origin and restricted Unix socket. Caddy supplies TLS;
 the certificate must cover the actual domain or IP. Follow `docs/PUBLIC_WEB.md`
 instead of forwarding the private Owner routes or token. Remote maximum
-permission defaults to Full and intersects the space/requester's permission;
+permission ceiling for newly initialized Cores is Ask and intersects the space/requester's permission;
 new spaces still default to None. The CLI remains a local recovery entrance.
 
 ## CLI and shared records

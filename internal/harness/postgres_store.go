@@ -131,7 +131,7 @@ func (store *Store) watchPGOwner(o *pgOwner) {
 	}
 }
 
-func initPostgresStore(ctx context.Context, dataDir string) (returnErr error) {
+func initPostgresStore(ctx context.Context, dataDir string, localPermission PermissionMode) (returnErr error) {
 	dataDir, err := canonicalDir(dataDir)
 	if err != nil {
 		return err
@@ -168,7 +168,7 @@ func initPostgresStore(ctx context.Context, dataDir string) (returnErr error) {
 	if _, err := admin.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES('schema/source',$1)`, contentHash([]byte(postgresSchema+conversationLifecycleSchema))); err != nil {
 		return err
 	}
-	if err := seedLocalSpace(ctx, admin); err != nil {
+	if err := seedLocalSpace(ctx, admin, localPermission); err != nil {
 		return err
 	}
 	identity, err := schemaIdentity(ctx, admin)

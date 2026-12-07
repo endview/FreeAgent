@@ -491,8 +491,26 @@ export default function ConversationPage({
   const [turnSettings, setTurnSettings] =
     useState<CapabilitySelection["extension_settings"]>();
   useEffect(() => setReasoning("inherit"), [model, state.selected]);
-  const [permission, setPermission] = useState<Permission>("none");
-  const [fullConfirmed, setFullConfirmed] = useState(false);
+  const [draftPermission, setDraftPermission] = useState<{
+    space: string;
+    mode: Permission;
+  } | null>(null);
+  const draftSpace = state.navSpace || "local";
+  const pendingPermission =
+    draftPermission?.space === draftSpace ? draftPermission.mode : undefined;
+  const spacePermission =
+    state.spaces.find(({ id }) => id === draftSpace)?.permission || "none";
+  const selectedPermission =
+    state.snapshot?.view.permission.mode ??
+    (state.selected ? "none" : (pendingPermission ?? spacePermission));
+  const permissionOrder: Permission[] = ["none", "ask", "workspace", "full"];
+  const remoteLimit = state.environment?.remote_max_permission;
+  const permission =
+    remoteLimit &&
+    permissionOrder.indexOf(remoteLimit) <
+      permissionOrder.indexOf(selectedPermission)
+      ? remoteLimit
+      : selectedPermission;
   const [mutating, setMutating] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>(() =>
     attachmentDraft(state.selected),
@@ -540,10 +558,6 @@ export default function ConversationPage({
           ),
     );
   }, [state.environment?.capabilities]);
-  const pendingPermission = useRef<{
-    mode: Permission;
-    confirmed: boolean;
-  } | null>(null);
   const [earlierCursor, setEarlierCursor] = useState("");
   const [hasEarlier, setHasEarlier] = useState<boolean | null>(null);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
@@ -562,8 +576,7 @@ export default function ConversationPage({
     setContextOpen(false);
     setCapabilities({});
     setTurnSettings(undefined);
-    setFullConfirmed(false);
-    pendingPermission.current = null;
+    setDraftPermission(null);
     setModel(state.snapshot?.view.model_id || "");
     setModelDirty(false);
   }, [state.selected]);
@@ -578,15 +591,8 @@ export default function ConversationPage({
     setAttachments(attachmentDraft(state.selected));
   }, [state.selected, state.environment?.environment]);
   useEffect(() => {
-    if (state.snapshot) {
-      setPermission(state.snapshot.view.permission.mode);
-      if (!modelDirty) setModel(state.snapshot.view.model_id);
-    }
-  }, [
-    state.snapshot?.view.permission.mode,
-    state.snapshot?.view.model_id,
-    modelDirty,
-  ]);
+    if (state.snapshot && !modelDirty) setModel(state.snapshot.view.model_id);
+  }, [state.snapshot?.view.model_id, modelDirty]);
   useEffect(() => {
     if (state.snapshot && !capabilityRequest.current)
       setCapabilities(state.snapshot.view.capabilities || {});
@@ -645,18 +651,17 @@ export default function ConversationPage({
     if (!state.ready || (state.selected && !state.snapshot))
       throw new Error("正在读取目标会话和权限，请稍后发送；输入已保留。");
     if (state.selected) return state.selected;
-    const selection = pendingPermission.current;
     const chat = await api<Conversation>("chats", {
       title:
         Array.from(prompt.trim().split("\n")[0]).slice(0, 80).join("") ||
         "附件对话",
-      space_id: state.navSpace || "local",
+      space_id: draftSpace,
     });
     saveMessageDraft(chat.id, messageDraft(""));
-    if (selection)
+    if (pendingPermission)
       await api(
         `conversations/${chat.id}/permission`,
-        { mode: selection.mode, confirmed: selection.confirmed },
+        { mode: pendingPermission, confirmed: pendingPermission === "full" },
         "PATCH",
       );
     await loadNavigation();
@@ -678,16 +683,12 @@ export default function ConversationPage({
           { mode, confirmed: mode === "full" },
           "PATCH",
         );
-        await loadSnapshot();
-        setPermission(mode);
-        setFullConfirmed(mode === "full");
+        await Promise.all([loadSnapshot(), loadNavigation()]);
       } catch (error) {
         report(error);
       }
     } else {
-      pendingPermission.current = { mode, confirmed: mode === "full" };
-      setPermission(mode);
-      setFullConfirmed(mode === "full");
+      setDraftPermission({ space: draftSpace, mode });
     }
   }
   const refresh = useCallback(async () => {
@@ -860,7 +861,7 @@ export default function ConversationPage({
         attachments: attachments.map((ref) => ref.id),
         kind: runBusy ? "queue" : "submit",
         permission,
-        confirm_full_access: fullConfirmed,
+        confirm_full_access: false,
         capabilities: {
           ...capabilities,
           ...(turnSettings === undefined
@@ -1321,12 +1322,29 @@ export default function ConversationPage({
               {!state.selected ? (
                 <div className="empty-conversation">
                   <MessageSquareMark />
-                  <h1>从一件具体的事开始</h1>
-                  <p>
+                  <h1>
                     {modelOptions.length
-                      ? "描述目标、附上文件，使用你选择的能力继续工作。"
-                      : "先在设置中配置并开启一个 Provider，再开始对话。"}
-                  </p>
+                      ? "从一件具体的事开始"
+                      : state.ready
+                        ? "还没有可用模型"
+                        : "正在读取模型…"}
+                  </h1>
+                  {state.ready &&
+                    !modelOptions.length &&
+                    onOpenModelSettings && (
+                      <Button type="button" onClick={onOpenModelSettings}>
+                        配置模型
+                      </Button>
+                    )}
+                  {modelOptions.length > 0 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => onOpenSettings("search")}
+                    >
+                      联网搜索设置
+                    </Button>
+                  )}
                 </div>
               ) : state.loading && !state.snapshot ? (
                 <p className="loading-label">正在读取对话…</p>

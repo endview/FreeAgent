@@ -239,6 +239,18 @@ func DefaultConfig(workspace string) Config {
 	}
 }
 
+// InitialWorkspaceConfig is for a newly initialized instance. Loading an
+// existing config, including one without a search policy, never applies it.
+func InitialWorkspaceConfig(workspace string) Config {
+	config := DefaultConfig(workspace)
+	search := webaccess.DefaultConfig()
+	search.Mode = "auto"
+	config.WebSearch = &search
+	config.Tools.Network = true
+	config.PublicWeb.MaxPermission = PermissionAsk
+	return config
+}
+
 func defaultCommandRules() []CommandRule {
 	return []CommandRule{
 		{Program: "git", Decision: CommandRuleAllow},

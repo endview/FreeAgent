@@ -69,7 +69,7 @@ interface Probe {
 const probes = new Map<string, Probe>();
 let lastSelected = "";
 
-export default function Providers() {
+export default function Providers({ onUseModel }: { onUseModel: () => void }) {
   const resource = useResource<Keys>("keys");
   const [selected, setSelected] = useState(lastSelected);
   function choose(id: string) {
@@ -109,6 +109,7 @@ export default function Providers() {
           presets={resource.value.presets}
           revision={resource.value.revision}
           onRead={resource.reload}
+          onUseModel={onUseModel}
           onSaved={async (id) => {
             await resource.reload();
             choose(id);
@@ -125,12 +126,14 @@ function ProviderEditor({
   revision,
   onRead,
   onSaved,
+  onUseModel,
 }: {
   profile?: Profile;
   presets: Preset[];
   revision: number;
   onRead: () => Promise<Keys>;
   onSaved: (id: string) => Promise<void>;
+  onUseModel: () => void;
 }) {
   const env = useRuntime().environment;
   const draftID = `provider:${profile?.id || "new"}`;
@@ -153,16 +156,42 @@ function ProviderEditor({
     [error, setError] = useState(""),
     [result, setResult] = useState("");
   const [probe, setProbe] = useState<Probe | undefined>(
-    probes.get(profile?.id || "new"),
+    profile ? probes.get(profile.id) : undefined,
   );
   const [manual, setManual] = useState(""),
     [query, setQuery] = useState("");
+  const [starter, setStarter] = useState<{ name: string; fromProbe: boolean }>({
+    name: "",
+    fromProbe: false,
+  });
   const [presetID, setPresetID] = useState("");
+  const firstModelSetup =
+    !profile &&
+    env &&
+    !Object.keys(env.models || {}).length &&
+    form.protocol !== "search";
+  const starterModel = starter.name.trim();
+  const useModel = Boolean(firstModelSetup && starterModel);
   const models = Object.entries(env?.models || {}).filter(
     ([, model]) => model.key === profile?.id,
   );
+  function updateForm(next: KeyForm) {
+    if (
+      form.base_url.trim() !== next.base_url.trim() ||
+      form.protocol !== next.protocol
+    ) {
+      if (profile) probes.delete(profile.id);
+      setProbe(undefined);
+      setQuery("");
+      setStarter((current) =>
+        current.fromProbe ? { name: "", fromProbe: false } : current,
+      );
+      setResult("");
+    }
+    change(next);
+  }
   function field<K extends keyof KeyForm>(name: K, value: KeyForm[K]) {
-    change({ ...form, [name]: value });
+    updateForm({ ...form, [name]: value });
   }
   async function perform(action: () => Promise<void>) {
     setBusy(true);
@@ -187,7 +216,7 @@ function ProviderEditor({
     const { enable, revision, ...request } = form;
     return { ...request, key: secret, expected_revision: revision };
   }
-  async function save() {
+  async function save(modelName = "") {
     await perform(async () => {
       const saved = await api<Profile>(
         profile ? `keys/${encodeURIComponent(profile.id)}/update` : "keys",
@@ -197,19 +226,34 @@ function ProviderEditor({
       setSecret("");
       change({ ...form, enable: false });
       clearFormDraft(draftID);
-      if (!profile && form.enable && form.protocol !== "search") {
+      let incomplete = "";
+      if (modelName) {
+        try {
+          await api("models/enable", { key: saved.id, model: modelName });
+        } catch (error) {
+          incomplete = `连接已保存，模型未添加：${(error as Error).message}`;
+        }
+      }
+      if (
+        !profile &&
+        !incomplete &&
+        (form.enable || modelName) &&
+        form.protocol !== "search"
+      ) {
         try {
           await api("providers", { id: saved.id, enabled: true }, "PUT");
         } catch (error) {
-          setError(
-            `Key 已保存，Provider 未启用：${error instanceof Error ? error.message : "请重新开启"}`,
-          );
+          incomplete = `连接已保存，Provider 未启用：${error instanceof Error ? error.message : "请重新开启"}`;
         }
       }
       if (probe) probes.set(saved.id, probe);
       await loadEnvironment();
       await onSaved(saved.id);
-      setResult("配置已保存。");
+      if (incomplete) notify(incomplete);
+      else if (modelName) {
+        notify(`模型 ${modelName} 已就绪。`);
+        onUseModel();
+      } else setResult("配置已保存。");
     });
   }
   async function test() {
@@ -226,8 +270,22 @@ function ProviderEditor({
         "keys/test",
         unchanged ? { id: profile.id } : request(),
       );
-      probes.set(profile?.id || "new", value);
+      if (unchanged) probes.set(profile.id, value);
       setProbe(value);
+      if (
+        firstModelSetup &&
+        value.category === "ok" &&
+        value.models?.length === 1
+      )
+        setStarter((current) =>
+          current.name && !current.fromProbe
+            ? current
+            : { name: value.models![0], fromProbe: true },
+        );
+      else
+        setStarter((current) =>
+          current.fromProbe ? { name: "", fromProbe: false } : current,
+        );
       setResult(
         value.category === "ok"
           ? `连接成功，返回 ${value.models?.length || 0} 个模型。`
@@ -322,7 +380,7 @@ function ProviderEditor({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          void save(useModel ? starterModel : "");
         }}
       >
         <fieldset disabled={busy}>
@@ -353,7 +411,7 @@ function ProviderEditor({
                   setPresetID(id);
                   const preset = presets.find((item) => item.id === id);
                   if (preset)
-                    change({
+                    updateForm({
                       ...form,
                       name: preset.name,
                       base_url: preset.base_url,
@@ -463,7 +521,39 @@ function ProviderEditor({
               onChange={(event) => field("note", event.target.value)}
             />
           </Field>
-          {!profile && form.protocol !== "search" && (
+          {firstModelSetup && (
+            <div className="form-grid">
+              <Field label="首个模型">
+                <input
+                  name="initial_model"
+                  value={starter.name}
+                  onChange={(event) =>
+                    setStarter({ name: event.target.value, fromProbe: false })
+                  }
+                  maxLength={256}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={
+                    presets.find((item) => item.id === presetID)?.model ||
+                    "模型 ID"
+                  }
+                />
+              </Field>
+              {(probe?.models?.length ?? 0) > 1 && (
+                <Field label="连接返回的模型">
+                  <Choice
+                    label="连接返回的模型"
+                    value={
+                      probe?.models?.includes(starterModel) ? starterModel : ""
+                    }
+                    options={(probe?.models ?? []).map((name) => [name, name])}
+                    onChange={(name) => setStarter({ name, fromProbe: true })}
+                  />
+                </Field>
+              )}
+            </div>
+          )}
+          {!profile && form.protocol !== "search" && !useModel && (
             <label className="check-line">
               <input
                 type="checkbox"
@@ -495,7 +585,7 @@ function ProviderEditor({
                 测试连接
               </Button>
               <Button type="submit" disabled={form.revision !== revision}>
-                {busy ? "处理中…" : "保存配置"}
+                {busy ? "处理中…" : useModel ? "保存并使用模型" : "保存配置"}
               </Button>
               <Button
                 type="button"
@@ -517,7 +607,7 @@ function ProviderEditor({
                       return;
                     }
                     setSecret("");
-                    change({
+                    updateForm({
                       revision: current.revision,
                       id: entry?.id || "",
                       name: entry?.name || "",

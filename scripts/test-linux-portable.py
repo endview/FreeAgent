@@ -184,8 +184,8 @@ def main():
         snapshot = wait_for(lambda: settled(chat), 'Web Echo did not finish')
         turn = snapshot['view']['turns'][-1]
         require(turn['state'] == 'completed' and turn['messages'][1]['raw'] == 'Echo: from web', 'Wrong web reply')
-        require(turn['permission']['mode'] == 'none', 'Fresh space did not retain None')
-        checks['none_chat'] = True
+        require(turn['permission']['mode'] == 'ask', 'Fresh local workspace did not require approval for writes')
+        checks['new_workspace_chat'] = True
         continued = run('run', '--session', chat, '--request', 'cli-second', '--json', 'from CLI')
         require(continued['answer'] == 'Echo: from CLI', 'CLI did not continue the same conversation')
         duplicate = run('run', '--session', chat, '--request', 'cli-second', '--json', 'from CLI')

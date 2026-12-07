@@ -33,11 +33,15 @@ def main():
     engine = Path(args.engine).resolve()
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
+    cold_start = args.only == 'first-use'
+    if 'first-use' in args.only.split(',') and not cold_start:
+        parser.error('first-use starts with no model; run it as its own group')
     if not args.under_pg:
         command = [sys.executable, str(repo / 'scripts/test-postgres.py'), '--runtime',
                    args.runtime, '--', sys.executable, str(Path(__file__).resolve()),
                    *sys.argv[1:], '--under-pg']
-        return subprocess.run(command, cwd=repo).returncode
+        env = {k: v for k, v in os.environ.items() if not k.upper().startswith('FREEAGENT_')} if cold_start else None
+        return subprocess.run(command, cwd=repo, env=env).returncode
     root = Path(tempfile.mkdtemp(prefix='core-', dir=output))
     work, data = root / 'workspace', root / 'data'
     work.mkdir()
@@ -49,8 +53,10 @@ def main():
         env['FREEAGENT_UI_DEV_ROOT'] = str(Path(args.development_assets).resolve())
         env['FREEAGENT_UI_GALLERY'] = '1'
     with (root / 'setup.log').open('wb') as log:
-        for command in [['init', '--data-dir', str(data), '--workspace', str(work)],
-                        ['config', 'model', '--data-dir', str(data), '--id', 'echo', '--provider', 'echo']]:
+        setup = [['init', '--data-dir', str(data), '--workspace', str(work)]]
+        if not cold_start:
+            setup.append(['config', 'model', '--data-dir', str(data), '--id', 'echo', '--provider', 'echo'])
+        for command in setup:
             subprocess.run([str(engine), *command], env=env, stdout=log, stderr=log, check=True, timeout=60)
     if args.benchmark:
         subprocess.run([args.go, 'run', str(repo / 'scripts/seed-ui-benchmark.go')],
@@ -69,7 +75,7 @@ def main():
                 time.sleep(0.1)
             groups=['core', 'provider', 'tool-core', 'settings', 'interaction', 'continuity', 'bridge', 'browsers']
             names=['performance'] if args.benchmark else args.only.split(',') if args.only else groups
-            if any(name not in [*groups,'performance','affectweave','analysis','recheck','layout','usability','workbench','consistency','login','management','settings-navigation','search','automation','channels','mailbox'] for name in names):
+            if any(name not in [*groups,'performance','affectweave','analysis','recheck','layout','usability','workbench','consistency','login','management','settings-navigation','search','automation','channels','mailbox','first-use'] for name in names):
                 raise ValueError('Unknown browser test group')
             for name in names:
                 result = subprocess.run(['node', str(repo / f'internal/chatui/scripts/browser-{name}.cjs')],

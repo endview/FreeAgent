@@ -86,7 +86,7 @@ $echo = Invoke-Harness -Arguments @('config', 'model', '--data-dir', $data, '--i
 if ($echo.default_model -ne 'default') { throw 'The first model did not become the default' }
 $first = Invoke-Harness -Arguments @('run', '--data-dir', $data, '--json', '--request', 'first', 'hello')
 if ($first.run.status -ne 'completed' -or $first.answer -ne 'Echo: hello') { throw 'First run did not complete' }
-if ($first.run.permission.mode -ne 'none') { throw 'A new store inherited an operation grant instead of None' }
+if ($first.run.permission.mode -ne 'ask') { throw 'A new local workspace did not start with approval for writes' }
 $session = $first.run.conversation_id
 $duplicate = Invoke-Harness -Arguments @('run', '--data-dir', $data, '--session', $session, '--request', 'first', '--json', 'hello')
 if (-not $duplicate.duplicate -or $duplicate.run.id -ne $first.run.id) { throw 'Request was not deduplicated' }

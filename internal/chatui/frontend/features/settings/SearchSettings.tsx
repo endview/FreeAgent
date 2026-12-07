@@ -123,6 +123,7 @@ function Editor({
     [secret, setSecret] = useState("");
   const [creatingKey, setCreatingKey] = useState(false);
   const connections = form.connections || {};
+  const firstConnection = !Object.keys(connections).length;
   const eligible = profiles.filter(
     (key) =>
       key.protocol === "search" ||
@@ -140,11 +141,11 @@ function Editor({
       setBusy(false);
     }
   }
-  async function save() {
+  async function save(policy: Policy = configDraft, addingConnection = false) {
     await perform(async () => {
       const saved = await api<Data>(
         "settings/web-search",
-        { config: configDraft, expected_revisions: revisions },
+        { config: policy, expected_revisions: revisions },
         "PATCH",
       );
       change({
@@ -153,6 +154,7 @@ function Editor({
       });
       clearFormDraft("web-search");
       setSavedConfig(saved.config);
+      if (addingConnection) setID("");
       await onSaved();
       await loadEnvironment();
       setResult("搜索设置已保存，用于后续任务。");
@@ -354,6 +356,24 @@ function Editor({
               onChange={setKeyID}
             />
           </Field>
+          {firstConnection && (
+            <Button
+              type="button"
+              disabled={!id.trim() || !keyID || busy}
+              onClick={() =>
+                void save(
+                  {
+                    ...configDraft,
+                    connections: { [id.trim()]: { provider, key: keyID } },
+                    default_connection: id.trim(),
+                  },
+                  true,
+                )
+              }
+            >
+              保存为默认连接
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -406,7 +426,7 @@ function Editor({
               setKeyID(saved.id);
               await reloadKeys();
               setCreatingKey(false);
-              setResult("Key 已保存。将它添加到连接后，再保存搜索设置。");
+              setResult("搜索 Key 已保存。");
             });
           }}
         >
