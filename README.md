@@ -4,8 +4,8 @@ A small local harness for persistent conversations and model-driven file work.
 One CLI, one model/tool loop, one PostgreSQL store. Built-in file tools work without
 installing an MCP server. An optional loopback Chat uses the same TaskService.
 
-The **v9.1.0-dev.7** development candidate brings the conversation workbench,
-file preview and execution traces together. See the [release notes (Chinese)](docs/RELEASE_NOTES_V9_1_0_DEV_7.md)
+The **v9.1.0-dev.8** development candidate adds room member selection,
+per-message material permissions and built-in avatars. See the [release notes (Chinese)](docs/RELEASE_NOTES_V9_1_0_DEV_8.md)
 and [published Windows and Linux packages](https://github.com/endview/FreeAgent/releases).
 This is a prerelease. Use the Core and channel binaries from the same package.
 

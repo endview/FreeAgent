@@ -30,12 +30,23 @@ func TestGroupMemberRename(t *testing.T) {
 	}
 	cfg := Command{Action: "group.configure", Target: gid, Members: []string{"B"}}
 	call("A", cfg)
+	avatar := Command{Action: "group.web.avatar", Target: gid, ID: "B", Title: "deepseek", Revision: 1}
+	deny("A", avatar, "forbidden")
 	n := Command{Action: "group.web.rename", Target: gid, ID: "B", Title: "核对员", Revision: 1}
 	deny("A", n, "forbidden")
 	cfg.Enabled = true
 	cfg.Revision = 1
 	call("A", cfg)
 	n.Revision = 2
+	avatar.Revision = 2
+	deny("B", avatar, "forbidden")
+	avatar.Title = "https://example.invalid/image"
+	deny("A", avatar, "invalid_avatar")
+	avatar.Title = "deepseek"
+	if av := call("A", avatar); av.MemberAvatars["B"] != "deepseek" || av.AvatarRevision != 1 || av.Revision != 2 || av.NamesRevision != 0 {
+		t.Fatal(av)
+	}
+	deny("A", avatar, "stale_revision")
 	deny("B", n, "forbidden")
 	deny("C", n, "forbidden")
 	bad := n
@@ -57,7 +68,7 @@ func TestGroupMemberRename(t *testing.T) {
 	}
 	deny("A", n, "stale_revision")
 	v = call("B", Command{Action: "group.web.get"})
-	if v.MemberNames["B"] != "核对员" || !slices.Contains(v.Members, "B") {
+	if v.MemberNames["B"] != "核对员" || v.MemberAvatars["B"] != "deepseek" || !slices.Contains(v.Members, "B") {
 		t.Fatal(v)
 	}
 	bad = n
@@ -76,7 +87,7 @@ func TestGroupMemberRename(t *testing.T) {
 	cfg.Revision = 2
 	cfg.Members = []string{"C"}
 	call("A", cfg)
-	if v = call("C", Command{Action: "group.web.get"}); v.MemberNames["B"] != "" {
+	if v = call("C", Command{Action: "group.web.get"}); v.MemberNames["B"] != "" || v.MemberAvatars["B"] != "" {
 		t.Fatal("removed name still visible")
 	}
 }

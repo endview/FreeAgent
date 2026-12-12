@@ -105,7 +105,7 @@ export function MemberRename({
         <DialogHeader>
           <DialogTitle>成员改名</DialogTitle>
           <DialogDescription>
-            修改协作组显示名。实例名和 Core ID 保持不变。
+            修改讨论室昵称。实例名和 Core ID 保持不变。
           </DialogDescription>
         </DialogHeader>
         {base && (

@@ -58,18 +58,22 @@ export function CreateCore({
   resume,
   onClose,
   onChanged,
+  forRoom = false,
 }: {
   defaults: CoreDefaults;
   resume?: CoreWizard;
   onClose: () => void;
   onChanged: (name?: string) => Promise<void>;
+  forRoom?: boolean;
 }) {
   const [name, setName] = useState(defaults.suggested_name);
   const [root, setRoot] = useState(defaults.workspace_root);
   const [custom, setCustom] = useState("");
   const [source, setSource] = useState(defaults.model_source);
   const [reuse, setReuse] = useState(Boolean(defaults.model_id));
-  const [receiving, setReceiving] = useState(Boolean(defaults.model_id));
+  const [receiving, setReceiving] = useState(
+    !forRoom && Boolean(defaults.model_id),
+  );
   const [sample, setSample] = useState("");
   const [box, setBox] = useState("team");
   const [wizard, setWizard] = useState<CoreWizard | null>(resume ?? null);
@@ -150,7 +154,9 @@ export function CreateCore({
             {wizard?.status === "done" ? "Core 已创建" : "创建并接入 Core"}
           </DialogTitle>
           <DialogDescription>
-            独立工作区和凭据，使用同一协作邮箱。当前 Core 无需重启。
+            {forRoom
+              ? "新成员使用独立工作区和凭据。创建后再确认入房和点名回复。"
+              : "独立工作区和凭据，使用同一协作邮箱。当前 Core 无需重启。"}
           </DialogDescription>
         </DialogHeader>
         <div className="cw-form">
@@ -278,7 +284,11 @@ export function CreateCore({
         </div>
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={onClose}>
-            {wizard?.status === "done" ? "完成" : "关闭"}
+            {wizard?.status === "done"
+              ? forRoom
+                ? "返回讨论室"
+                : "完成"
+              : "关闭"}
           </Button>
           {wizard ? (
             wizard.status !== "done" && (

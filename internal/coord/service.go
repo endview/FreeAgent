@@ -24,6 +24,7 @@ const Version = "freeagent-coordination-v1"
 
 type Command struct {
 	NamesRevision  int64          `json:"names_revision,omitempty"`
+	AvatarRevision int64          `json:"avatar_revision,omitempty"`
 	Upload         *MaterialInput `json:"upload,omitempty"`
 	MaterialID     string         `json:"material_id,omitempty"`
 	UseRoomTools   bool           `json:"use_room_tools,omitempty"`
@@ -78,13 +79,15 @@ type Job struct {
 	Result          json.RawMessage `json:"result,omitempty"`
 }
 type Room struct {
-	MemberNames   map[string]string `json:"member_names,omitempty"`
-	NamesRevision int64             `json:"names_revision,omitempty"`
-	Title         string            `json:"title"`
-	Members       []string          `json:"members"`
-	Paused        bool              `json:"paused"`
-	Group         bool              `json:"group,omitempty"`
-	Web           bool              `json:"web,omitempty"`
+	MemberAvatars  map[string]string `json:"member_avatars,omitempty"`
+	AvatarRevision int64             `json:"avatar_revision,omitempty"`
+	MemberNames    map[string]string `json:"member_names,omitempty"`
+	NamesRevision  int64             `json:"names_revision,omitempty"`
+	Title          string            `json:"title"`
+	Members        []string          `json:"members"`
+	Paused         bool              `json:"paused"`
+	Group          bool              `json:"group,omitempty"`
+	Web            bool              `json:"web,omitempty"`
 }
 type Post struct {
 	Material     *MaterialRef `json:"material,omitempty"`

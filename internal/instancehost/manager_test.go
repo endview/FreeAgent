@@ -55,6 +55,39 @@ func command(r Request, action string) Command {
 	return Command{Action: action, ID: r.ID, Hash: r.Hash, Revision: r.Revision}
 }
 
+func TestHostAvatar(t *testing.T) {
+	m, _ := hostFixture(t)
+	ctx := t.Context()
+	id := "doubao"
+	c := Command{Action: "avatar", ID: "review", Target: "review", AvatarID: &id}
+	if err := m.Rename(ctx, c, Actor{Public: true}); err == nil {
+		t.Fatal("unauthenticated")
+	}
+	if err := m.Rename(ctx, c, Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Rename(ctx, c, Actor{}); err == nil {
+		t.Fatal("stale avatar accepted")
+	}
+	n := "reviewer"
+	if err := m.Rename(ctx, Command{Target: c.Target, ID: c.ID, DisplayName: &n}, Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := m.Snapshot(ctx, Actor{})
+	if err != nil || s.Instances[1].AvatarID != id || s.Instances[1].AvatarRevision != 1 {
+		t.Fatal(err, s)
+	}
+	c.Revision = 1
+	id = "../unsafe"
+	if err = m.Rename(ctx, c, Actor{}); err == nil {
+		t.Fatal("invalid avatar")
+	}
+	id = ""
+	if err = m.Rename(ctx, c, Actor{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHostMemberDisplayName(t *testing.T) {
 	m, f := hostFixture(t)
 	ctx := t.Context()

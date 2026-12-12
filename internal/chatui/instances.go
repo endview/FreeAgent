@@ -78,7 +78,7 @@ func (s *Server) instancesAPI(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	// The public whitelist admits one narrow endpoint; each action is checked again.
-	if remote && c.Action != "preview" && c.Action != "submit" && c.Action != "approve" && c.Action != "rename" {
+	if remote && c.Action != "preview" && c.Action != "submit" && c.Action != "approve" && c.Action != "rename" && c.Action != "avatar" {
 		s.writeError(w, 403, "local_only", "此操作只能在本机办理")
 		return true
 	}
@@ -93,7 +93,7 @@ func (s *Server) instancesAPI(w http.ResponseWriter, r *http.Request) bool {
 	ctx, cancel := context.WithTimeout(s.ctx, 90*time.Second)
 	defer cancel()
 	switch c.Action {
-	case "rename":
+	case "rename", "avatar":
 		if err := m.Rename(ctx, c, actor); err != nil {
 			failure(err)
 		} else {

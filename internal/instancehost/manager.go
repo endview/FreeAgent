@@ -36,6 +36,7 @@ type Actor struct {
 }
 type Command struct {
 	DisplayName *string        `json:"display_name,omitempty"`
+	AvatarID    *string        `json:"avatar_id,omitempty"`
 	Action      string         `json:"action"`
 	RequestKey  string         `json:"request_key"`
 	Operation   string         `json:"operation"`
@@ -193,6 +194,7 @@ func (m *Manager) Snapshot(ctx context.Context, a Actor) (Snapshot, error) {
 		v.Current = v.CoreID == m.CoreID
 		if visible(j.Settings, v, a) {
 			v.DisplayName, v.NameRevision = names[v.CoreID].Name, names[v.CoreID].Revision
+			v.AvatarID, v.AvatarRevision = names[v.CoreID].AvatarID, names[v.CoreID].AvatarRevision
 			if a.Public {
 				v.MailboxID = ""
 			}

@@ -3,6 +3,8 @@ import {
   Check,
   Inbox,
   MessagesSquare,
+  Plus,
+  Link2,
   RefreshCw,
   Library,
   Users,
@@ -12,11 +14,14 @@ import { Choice } from "@/components/Choice";
 import { useRuntime } from "@/lib/store/runtime";
 import { api, remote } from "@/lib/api/client";
 import { RoomChat } from "./RoomChat";
+import { CreateCore, type CoreDefaults } from "./CreateCore";
 import { MemberRename } from "./MemberRename";
 import { Loading, Result, useResource } from "@/features/settings/shared";
 import "./discussion.css";
 
 export type RoomGroup = {
+  member_avatars?: Record<string, string>;
+  avatar_revision?: number;
   member_names?: Record<string, string>;
   names_revision?: number;
   state: "unpaired" | "unconfigured" | "unavailable" | "ready";
@@ -30,7 +35,19 @@ export type RoomGroup = {
   paused?: boolean;
 };
 type Group = RoomGroup;
-type InstanceName = { core_id: string; name: string; display_name?: string };
+type InstanceName = {
+  core_id: string;
+  name: string;
+  display_name?: string;
+  model?: string;
+  state?: string;
+};
+type Host = {
+  instances: InstanceName[];
+  defaults?: CoreDefaults;
+  local: boolean;
+  supported: boolean;
+};
 const memberName = (id: string, instances: InstanceName[] = []) => {
   const i = instances.find((row) => row.core_id === id);
   return (
@@ -77,13 +94,12 @@ export function GroupSettings({
       </>
     );
   return (
-    <section className="group-pane" aria-label="协作组设置">
-      <h2>协作组</h2>
+    <section className="group-pane" aria-label="讨论室成员设置">
+      <h2>讨论室成员</h2>
       {value.state !== "ready" && <p role="status">{status[value.state]}</p>}
-      {value.state === "unpaired" && (
+      {value.state === "unpaired" && !remote && (
         <p className="form-hint">
-          请在默认 Core 的本机「多 Core → 协作邮箱」准备邮箱，再在「实例列表 →
-          协作接入」将各 Core 配对到同一邮箱。
+          在默认 Core 的本机入口启动协作邮箱，再为每位成员选择同一邮箱。
         </p>
       )}
       {(value.state === "unavailable" ||
@@ -106,7 +122,7 @@ export function GroupSettings({
           instances={instances}
           saved={(next) => {
             setValue(next);
-            setNotice("协作组设置已保存。");
+            setNotice("讨论室设置已保存。");
           }}
           refresh={reload}
         />
@@ -126,7 +142,15 @@ export function GroupSettings({
         )
       )}
       <Result text={notice} />
-      {!remote && value.group_id && <RoomReplies />}
+      {!remote && value.group_id && (
+        <RoomReplies
+          name={
+            value.member_names?.[value.self ?? ""] ||
+            instances.find((i) => i.core_id === value.self)?.display_name ||
+            "本 Core"
+          }
+        />
+      )}
       <div className="group-actions">
         <MemberRename
           group={value}
@@ -205,8 +229,8 @@ function GroupEditor({
       <fieldset disabled={busy}>
         <legend>默认讨论室成员</legend>
         <p className="form-hint">
-          当前 Core 是房间成员。勾选其他已配对的
-          Core；新增成员可阅读此房间已有的消息。
+          当前 Core 已选。新成员可阅读已有消息和共享资料，点名回复需在各自的
+          Core 开启。
         </p>
         {!available.length && <p>还没有其他已配对的 Core。</p>}
         {available.map((id) => (
@@ -271,7 +295,7 @@ type ReplySettings = {
   revision: number;
   space_id: string;
 };
-function RoomReplies() {
+function RoomReplies({ name }: { name: string }) {
   const { spaces } = useRuntime();
   const [saved, setSaved] = useState<ReplySettings | null>(null);
   const [rooms, setRooms] = useState(false),
@@ -310,9 +334,15 @@ function RoomReplies() {
     void read(abort.signal);
     return () => abort.abort();
   }, [read]);
+  const available = spaces.filter(
+    (s) => s.source === "local" && s.id !== "local",
+  );
   return (
     <details className="group-replies">
-      <summary>本 Core 的点名回复</summary>
+      <summary>
+        {name} 的点名回复
+        {saved && (saved.enabled && saved.rooms ? " · 已开启" : " · 未开启")}
+      </summary>
       <form
         className="group-form"
         onSubmit={async (e) => {
@@ -368,17 +398,25 @@ function RoomReplies() {
             label="讨论室专用本地空间"
             value={space}
             onChange={setSpace}
-            options={spaces
-              .filter((s) => s.source === "local" && s.id !== "local")
-              .map((s) => [s.id, s.title])}
+            options={available.map((s) => [s.id, s.title])}
           />
+        )}
+        {rooms && !available.length && (
+          <p role="status">请先为此 Core 创建一个非默认的本地空间。</p>
+        )}
+        {rooms && !saved?.rooms && (
+          <p className="form-hint">开启后可能处理此前的点名并产生模型调用。</p>
         )}
         <Result error={error} text={notice} />
         <div className="group-actions">
           <Button
             type="submit"
             variant="outline"
-            disabled={!saved || busy || (rooms && !space)}
+            disabled={
+              !saved ||
+              busy ||
+              (rooms && !available.some((s) => s.id === space))
+            }
           >
             <Check />
             保存点名设置
@@ -394,83 +432,167 @@ function RoomReplies() {
   );
 }
 
-export default function DiscussionPage({ onGroup }: { onGroup: () => void }) {
+export default function DiscussionPage({
+  onManage,
+}: {
+  onManage: (section: string) => void;
+}) {
   const {
     value,
     setValue,
     error: loadError,
     reload,
   } = useResource<Group>("group-room");
-  const aliases = useResource<{ instances: InstanceName[] }>(
+  const aliases = useResource<Host>(
     "instances",
-    value?.state === "ready",
+    !!value &&
+      (value.state === "ready" || (!remote && value.state !== "unavailable")),
   );
+  const [creating, setCreating] = useState(false);
+  const [panel, setPanel] = useState(0);
+  const host =
+    !remote && aliases.value?.local && aliases.value.supported
+      ? aliases.value
+      : null;
+  const hasCandidates = value?.paired?.some((id) => id !== value.self);
+  const onGroup = () => onManage("group");
   const [error, setError] = useState(""),
     [libraryRequest, setLibraryRequest] = useState(0);
   const refresh = useCallback(async () => {
     try {
-      await reload();
+      const next = await reload();
+      if (next.state === "ready" || (!remote && next.state !== "unavailable"))
+        await aliases.reload().catch(() => aliases.setValue(null));
       setError("");
     } catch (e) {
       setValue(null);
       setError((e as Error).message);
     }
-  }, [reload, setValue]);
+  }, [reload, setValue, aliases.reload, aliases.setValue]);
   return (
     <section className="room-workbench" aria-label="讨论室">
-      <header className="room-header">
-        <div className="room-heading">
-          <MessagesSquare aria-hidden="true" />
-          <div>
-            <h1>{value?.state === "ready" ? "Core 群聊" : "讨论室"}</h1>
-            {value?.state === "ready" && (
-              <small>
-                {value.members?.length ?? 0} 位成员
-                {value.paused ? " · 已暂停" : ""}
-              </small>
-            )}
+      {value?.state === "ready" && (
+        <header className="room-header">
+          <div className="room-heading">
+            <MessagesSquare aria-hidden="true" />
+            <div>
+              <h1>{value?.state === "ready" ? "Core 群聊" : "讨论室"}</h1>
+              {value?.state === "ready" && (
+                <small>
+                  {value.members?.length ?? 0} 位成员
+                  {value.paused ? " · 已暂停" : ""}
+                </small>
+              )}
+            </div>
           </div>
-        </div>
-        <div className="group-actions">
-          {value?.state === "ready" && (
+          <div className="group-actions">
+            {value?.state === "ready" && (
+              <Button
+                variant="ghost"
+                title="共享资料"
+                aria-label="共享资料"
+                onClick={() => setLibraryRequest((v) => v + 1)}
+              >
+                <Library />
+                <span>共享资料</span>
+              </Button>
+            )}
             <Button
               variant="ghost"
-              title="共享资料"
-              aria-label="共享资料"
-              onClick={() => setLibraryRequest((v) => v + 1)}
+              title="刷新讨论室"
+              aria-label="刷新讨论室"
+              onClick={() => void refresh()}
             >
-              <Library />
-              <span>共享资料</span>
+              <RefreshCw />
             </Button>
-          )}
-          <Button
-            variant="ghost"
-            title="刷新讨论室"
-            aria-label="刷新讨论室"
-            onClick={() => void refresh()}
-          >
-            <RefreshCw />
-          </Button>
-          <Button
-            variant="outline"
-            title="协作组"
-            aria-label="协作组"
-            onClick={onGroup}
-          >
-            <Users />
-            <span>协作组</span>
-          </Button>
-        </div>
-      </header>
+            <Button
+              variant="outline"
+              title="讨论室成员"
+              aria-label="讨论室成员"
+              onClick={() => setPanel((v) => v + 1)}
+            >
+              <Users />
+              <span>成员</span>
+            </Button>
+          </div>
+        </header>
+      )}
       {!value ? (
-        <Loading error={error || loadError} />
-      ) : value.state !== "ready" ? (
         <div className="room-empty">
-          <MessagesSquare aria-hidden="true" />
-          <h2>{status[value.state]}</h2>
-          <Button variant="outline" onClick={onGroup}>
-            查看协作组
-          </Button>
+          <Loading error={error || loadError} />
+          {(error || loadError) && (
+            <Button onClick={() => void refresh()}>重新读取</Button>
+          )}
+        </div>
+      ) : value.state !== "ready" ? (
+        <div className="room-empty room-start">
+          <div className="room-start-symbol">
+            <MessagesSquare aria-hidden="true" />
+          </div>
+          {value.state === "unavailable" || remote ? (
+            <>
+              <h2>
+                {value.state === "unavailable"
+                  ? "当前入口无法访问讨论室"
+                  : "当前入口尚未接入讨论室"}
+              </h2>
+              <p>
+                需要建房 Core 的本机管理员确认成员{remote && "和公网访问权限"}。
+              </p>
+              <div className="group-actions">
+                <Button onClick={() => void refresh()}>
+                  <RefreshCw />
+                  重新检查
+                </Button>
+                <Button variant="outline" onClick={onGroup}>
+                  <Users />
+                  查看成员设置
+                </Button>
+              </div>
+            </>
+          ) : value.state === "unconfigured" && hasCandidates ? (
+            <>
+              <h2>选择一起讨论的成员</h2>
+              <p>已有 Core 可以加入，点名回复需在各自的 Core 开启。</p>
+              <Button onClick={onGroup}>
+                <Users />
+                选择成员
+              </Button>
+            </>
+          ) : (
+            <>
+              <h2>添加第一位讨论成员</h2>
+              <p>
+                {host
+                  ? "新建一个 Core，或将已有成员接入同一个协作邮箱。"
+                  : aliases.error ||
+                    (aliases.value
+                      ? "请从默认 Core 的本机入口添加成员。"
+                      : "正在检查可用成员…")}
+              </p>
+              <div className="group-actions">
+                {host?.defaults && (
+                  <Button onClick={() => setCreating(true)}>
+                    <Plus />
+                    新建 Core
+                  </Button>
+                )}
+                {host && (
+                  <Button
+                    variant="outline"
+                    onClick={() => onManage("instances")}
+                  >
+                    <Link2 />
+                    接入已有 Core
+                  </Button>
+                )}
+                <Button variant="ghost" onClick={() => void refresh()}>
+                  <RefreshCw />
+                  重新检查
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       ) : (
         <RoomChat
@@ -483,6 +605,22 @@ export default function DiscussionPage({ onGroup }: { onGroup: () => void }) {
           refresh={refresh}
           update={setValue}
           libraryRequest={libraryRequest}
+          memberRequest={panel}
+          onGroup={onGroup}
+          instances={aliases.value?.instances ?? []}
+        />
+      )}
+      {creating && host?.defaults && (
+        <CreateCore
+          forRoom
+          defaults={host.defaults}
+          onChanged={async () => {
+            await aliases.reload();
+          }}
+          onClose={() => {
+            setCreating(false);
+            void refresh();
+          }}
         />
       )}
     </section>

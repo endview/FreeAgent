@@ -11,8 +11,10 @@ import (
 )
 
 type displayName struct {
-	Name     string `json:"name"`
-	Revision uint64 `json:"revision"`
+	AvatarID       string `json:"avatar_id,omitempty"`
+	AvatarRevision uint64 `json:"avatar_revision,omitempty"`
+	Name           string `json:"name"`
+	Revision       uint64 `json:"revision"`
 }
 
 // Keep new metadata out of the host journal: older binaries read it strictly.
@@ -64,6 +66,21 @@ func (m *Manager) Rename(ctx context.Context, c Command, a Actor) error {
 		return err
 	}
 	old := names[c.ID]
+	if c.Action == "avatar" {
+		if c.AvatarID == nil || !corename.ValidAvatar(*c.AvatarID) {
+			return fail("input", "请选择内置头像")
+		}
+		if c.Revision != old.AvatarRevision {
+			return fail("stale_revision", "头像已变化，请刷新后重试")
+		}
+		if old.AvatarID == *c.AvatarID {
+			return nil
+		}
+		old.AvatarID = *c.AvatarID
+		old.AvatarRevision++
+		names[c.ID] = old
+		return saveState(namesPath(path), names)
+	}
 	if c.Revision != old.Revision {
 		return fail("stale_revision", "显示名已变化，请刷新后重试")
 	}
@@ -82,6 +99,8 @@ func (m *Manager) Rename(ctx context.Context, c Command, a Actor) error {
 	if old.Name == name {
 		return nil
 	}
-	names[c.ID] = displayName{name, old.Revision + 1}
+	old.Name = name
+	old.Revision++
+	names[c.ID] = old
 	return saveState(namesPath(path), names)
 }

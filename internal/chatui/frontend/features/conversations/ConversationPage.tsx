@@ -577,6 +577,12 @@ export default function ConversationPage({
   const reader = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [delegateChat, setDelegateChat] = useState("");
+  const canDelegate = !remote && state.environment?.mailbox_paired &&
+    state.selected && state.selected === state.snapshot?.view.conversation.id &&
+    !state.snapshot.view.conversation.restricted &&
+    state.spaces.some(s=>s.id===state.snapshot?.view.conversation.space_id && s.source==="local");
+  useEffect(()=>setDelegateChat(""),[state.selected]);
   const restoredScroll = useRef("");
   const [contextOpen, setContextOpen] = useState(false);
   const [capabilities, setCapabilities] = useState<CapabilitySelection>({});
@@ -1364,15 +1370,12 @@ export default function ConversationPage({
           >
             <div className="reading-frame">
               <div className="reading-column">
-                {!remote &&
-                  state.environment?.mailbox_paired &&
-                  state.selected &&
-                  state.spaces.find(
-                    (s) => s.id === state.snapshot?.view.conversation.space_id,
-                  )?.source === "local" && (
+                {canDelegate && (
                     <MailboxPanel
                       key={state.selected}
                       chat={state.selected}
+                      multi={delegateChat === state.selected}
+                      closeDelegate={()=>setDelegateChat("")}
                       onOpenChat={(id) => void onOpenChat(id)}
                     />
                   )}
@@ -1646,6 +1649,12 @@ export default function ConversationPage({
                     >
                       <Paperclip size={18} />
                     </button>
+                    {canDelegate && (
+                      <button type="button" title="委派核对" aria-label="委派核对"
+                        disabled={mutating} onClick={()=>setDelegateChat(state.selected)}>
+                        <Workflow size={18}/>
+                      </button>
+                    )}
                     {modelOptions.length > 0 && (
                       <Choice
                         label="当前模型"

@@ -122,6 +122,162 @@
   font-size: 12px;
   color: var(--muted-foreground);
 }
+.room-start {
+  overflow: auto;
+  justify-content: safe center;
+  padding-bottom: 12vh;
+}
+.room-start .room-start-symbol {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  border-radius: 8px;
+}
+.room-empty.room-start h2 {
+  font-size: 21px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.room-start .group-actions {
+  margin-top: 10px;
+  justify-content: center;
+}
+.room-start .group-actions svg {
+  width: 16px;
+  height: 16px;
+}
+.room-split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.room-split aside {
+  flex: none;
+  width: clamp(216px, 18vw, 288px);
+  border-left: 1px solid var(--border);
+  padding: 18px 14px;
+}
+.member-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+}
+.member-top,
+.member-search,
+.member-bottom,
+.member-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.member-top {
+  padding-inline: 10px;
+}
+.member-top button {
+  margin-left: auto;
+  padding: 6px;
+}
+.member-search {
+  padding: 8px 10px;
+  background: var(--muted);
+  border-radius: 6px;
+}
+.member-search input {
+  min-width: 0;
+  flex: 1;
+  background: none;
+}
+.member-list {
+  overflow: auto;
+  min-height: 0;
+}
+.member-row {
+  padding: 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  position: relative;
+}
+.member-row + .member-row {
+  margin-top: 4px;
+}
+.member-row:hover {
+  background: var(--muted);
+}
+.member-row.picked {
+  background: var(--accent);
+}
+.member-row:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.member-row:has(:disabled) {
+  cursor: default;
+}
+.member-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.member-mark.tone-1 {
+  background: var(--unknown-bg);
+  color: var(--state-unknown);
+}
+.member-mark.tone-2 {
+  background: color-mix(in srgb, var(--state-running) 10%, var(--card));
+  color: var(--state-running);
+}
+.member-mark.tone-3 {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.member-name {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.member-name strong {
+  font-weight: 550;
+}
+.member-name small,
+.member-name code {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.member-tick {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--input);
+  border-radius: 4px;
+}
+.picked .member-tick {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+.member-bottom {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  justify-content: space-between;
+}
+.room-members-dialog {
+  max-height: 80dvh;
+  grid-template-rows: auto minmax(0, 1fr);
+}
 .room-body {
   display: flex;
   flex: 1;
@@ -150,7 +306,7 @@
   padding: 0;
   margin: 0;
 }
-.room-transcript li {
+.room-transcript > li {
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -313,7 +469,7 @@
 }
 .room-toolbar .room-send {
   margin-left: auto;
-  width: 36px;
+  width: auto;
   height: 36px;
   border-radius: 7px;
   background: var(--primary);
@@ -326,6 +482,8 @@
 }
 .room-footer button {
   display: flex;
+  flex: none;
+  white-space: nowrap;
   align-items: center;
   gap: 4px;
   font-size: 12px;
@@ -333,6 +491,8 @@
 }
 .room-selected {
   flex-wrap: wrap;
+  max-height: 15dvh;
+  overflow: auto;
   padding-inline: 6px;
 }
 .room-selected button {
@@ -409,6 +569,26 @@
   min-width: 0;
 }
 @media (max-width: 640px) {
+  .room-footer {
+    flex-wrap: wrap;
+    gap: 0 10px;
+    padding-top: 4px;
+  }
+  .room-footer small {
+    flex: 1 1 140px;
+  }
+  .room-footer button {
+    font-size: 12px;
+  }
+  .room-heading {
+    gap: 6px;
+  }
+  .room-header .group-actions button {
+    padding-inline: 10px;
+  }
+  .room-dock {
+    padding-bottom: max(4px, env(safe-area-inset-bottom));
+  }
   .room-column {
     padding-inline: 12px;
   }
@@ -429,8 +609,14 @@
   .room-file {
     min-height: 44px;
   }
+  .room-toolbar button {
+    padding-inline: 7px;
+  }
+  .room-toolbar button:not(.room-send) span {
+    display: none;
+  }
   .room-toolbar .room-send {
-    width: 44px;
+    width: auto;
     height: 44px;
   }
   .room-composer textarea,
@@ -444,7 +630,7 @@
   .room-transcript {
     gap: 16px;
   }
-  .room-transcript li {
+  .room-transcript > li {
     gap: 8px;
   }
   .group-pane .check-line,

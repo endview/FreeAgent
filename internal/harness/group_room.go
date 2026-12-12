@@ -11,21 +11,23 @@ import (
 
 // GroupRoomRequest is deliberately not a coordination or attach command.
 type GroupRoomRequest struct {
-	MemberID      string               `json:"member_id,omitempty"`
-	DisplayName   string               `json:"display_name,omitempty"`
-	NamesRevision int64                `json:"names_revision,omitempty"`
-	Upload        *coord.MaterialInput `json:"upload,omitempty"`
-	MaterialID    string               `json:"material_id,omitempty"`
-	UseTools      bool                 `json:"use_tools,omitempty"`
-	GroupID       string               `json:"group_id"`
-	Revision      int64                `json:"revision"`
-	RequestID     string               `json:"request_id"`
-	Text          string               `json:"text"`
-	Targets       []string             `json:"targets"`
-	Members       []string             `json:"members"`
-	Web           bool                 `json:"web"`
-	Paused        bool                 `json:"paused"`
-	Before        int64                `json:"before"`
+	AvatarID       string               `json:"avatar_id,omitempty"`
+	AvatarRevision int64                `json:"avatar_revision,omitempty"`
+	MemberID       string               `json:"member_id,omitempty"`
+	DisplayName    string               `json:"display_name,omitempty"`
+	NamesRevision  int64                `json:"names_revision,omitempty"`
+	Upload         *coord.MaterialInput `json:"upload,omitempty"`
+	MaterialID     string               `json:"material_id,omitempty"`
+	UseTools       bool                 `json:"use_tools,omitempty"`
+	GroupID        string               `json:"group_id"`
+	Revision       int64                `json:"revision"`
+	RequestID      string               `json:"request_id"`
+	Text           string               `json:"text"`
+	Targets        []string             `json:"targets"`
+	Members        []string             `json:"members"`
+	Web            bool                 `json:"web"`
+	Paused         bool                 `json:"paused"`
+	Before         int64                `json:"before"`
 }
 
 // GroupRoom is an interactive Web surface. An unverified remote principal
@@ -46,7 +48,7 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 		prefix = "group.web."
 	}
 	switch op {
-	case "get", "posts", "send", "configure", "pause", "materials", "material", "rename":
+	case "get", "posts", "send", "configure", "pause", "materials", "material", "rename", "avatar":
 	default:
 		return nil, ErrPermissionDenied
 	}
@@ -61,13 +63,16 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 	}
 	c := coord.Command{Action: prefix + op, Target: q.GroupID, Revision: q.Revision}
 	switch op {
-	case "get", "configure", "pause", "rename":
+	case "get", "configure", "pause", "rename", "avatar":
 		c.Members, c.Enabled = q.Members, q.Web
 		if op == "pause" {
 			c.Enabled = q.Paused
 		}
 		if op == "rename" {
 			c.ID, c.Title, c.NamesRevision = q.MemberID, q.DisplayName, q.NamesRevision
+		}
+		if op == "avatar" {
+			c.ID, c.Title, c.AvatarRevision = q.MemberID, q.AvatarID, q.AvatarRevision
 		}
 		var v coord.GroupView
 		if err := client.Coordinate(ctx, c, &v); err != nil {

@@ -79,6 +79,25 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 			}
 			op, q.GroupID, q.Revision, q.Paused = "pause", change.GroupID, change.Revision, *change.Paused
 		}
+	case "/api/group-room/member-avatar":
+		if r.Method == http.MethodPut {
+			var change struct {
+				GroupID        string  `json:"group_id"`
+				MemberID       string  `json:"member_id"`
+				AvatarID       *string `json:"avatar_id"`
+				Revision       *int64  `json:"revision"`
+				AvatarRevision *int64  `json:"avatar_revision"`
+			}
+			if !s.readBody(w, r, &change) {
+				return true
+			}
+			if change.GroupID == "" || change.MemberID == "" || change.AvatarID == nil || change.Revision == nil || change.AvatarRevision == nil {
+				s.writeError(w, 400, "input", "缺少成员、头像或修订号。")
+				return true
+			}
+			op = "avatar"
+			q = harness.GroupRoomRequest{GroupID: change.GroupID, MemberID: change.MemberID, AvatarID: *change.AvatarID, Revision: *change.Revision, AvatarRevision: *change.AvatarRevision}
+		}
 	case "/api/group-room/member-name":
 		if r.Method == http.MethodPut {
 			var change struct {
@@ -131,6 +150,8 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 		s.writeError(w, 400, "input", "请检查成员和消息内容；单条消息不得超过 16 KiB。")
 	case mailbox.Is(err, "invalid_material"):
 		s.writeError(w, 400, "invalid_material", "每条消息可共享一份不超过 64 KiB 的 UTF-8 纯文本资料。")
+	case mailbox.Is(err, "invalid_avatar"):
+		s.writeError(w, 400, "invalid_avatar", "请选择内置头像。")
 	case mailbox.Is(err, "invalid_member_name"):
 		s.writeError(w, 400, "invalid_member_name", "显示名限 1–32 个字，可用中英文、数字、短横线或下划线。")
 	case mailbox.Is(err, "duplicate_member_name"):

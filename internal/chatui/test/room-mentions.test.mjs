@@ -15,3 +15,17 @@ test("room mentions use only whole visible names or exact IDs", () => {
     ["@review", "＠核对", "@a"],
   );
 });
+test("ambiguous aliases and alias/ID collisions require an explicit choice", () => {
+  const names = { a: "B", b: "c", c: "same", d: "same" };
+  const unknown = [];
+  assert.deepEqual(
+    roomMentions(
+      "@c @same @missing mail@example.org",
+      Object.keys(names),
+      (id) => names[id],
+      unknown,
+    ),
+    [],
+  );
+  assert.deepEqual(unknown, ["c", "same", "missing"]);
+});

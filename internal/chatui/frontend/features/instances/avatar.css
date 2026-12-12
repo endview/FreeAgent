@@ -1,0 +1,104 @@
+.portrait-button {
+  position: relative;
+  flex: none;
+  border-radius: 7px;
+}
+.portrait-button > svg {
+  position: absolute;
+  bottom: -3px;
+  right: -3px;
+  background: var(--card);
+  color: var(--primary);
+  border-radius: 5px;
+  padding: 2px;
+  width: 18px;
+  height: 18px;
+  opacity: 0;
+}
+.portrait-button:focus-visible > svg,
+.portrait-button:hover > svg,
+.cw-ident .portrait-button > svg {
+  opacity: 1;
+}
+.cw-ident .member-mark {
+  width: 48px;
+  height: 48px;
+  font-size: 21px;
+}
+.cw-ident > div:first-of-type {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.member-row > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+.portrait-dialog {
+  max-height: 90dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.portrait-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px 10px;
+}
+.portrait-grid button {
+  display: grid;
+  position: relative;
+  justify-items: center;
+  gap: 6px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.portrait-grid img {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 8px;
+}
+.portrait-grid button:hover img,
+.portrait-grid [aria-pressed="true"] img {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.portrait-grid button[aria-pressed="true"] {
+  color: var(--primary);
+  font-weight: 600;
+}
+.portrait-grid button svg {
+  position: absolute;
+  bottom: 22px;
+  right: -2px;
+  border-radius: 5px;
+  padding: 2px;
+  width: 20px;
+  height: 20px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.portrait-dialog [role="alert"] {
+  color: var(--destructive);
+}
+@media (max-width: 460px) {
+  .portrait-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .portrait-dialog [data-slot="dialog-footer"] {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .portrait-button {
+    padding-block: 6px;
+  }
+}
+@media (hover: none) {
+  .portrait-button > svg {
+    opacity: 1;
+  }
+}

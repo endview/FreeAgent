@@ -34,6 +34,8 @@ import { Message } from "@/features/messages/Message";
 import { Result } from "@/features/settings/shared";
 import { api, APIError } from "@/lib/api/client";
 import type { RoomGroup } from "./DiscussionPage";
+import { RoomMembers, type MemberInfo } from "./RoomMembers";
+import { MemberMark } from "./Avatar";
 import { roomMentions } from "@/lib/presentation/room-mentions.mjs";
 import {
   RoomMaterials,
@@ -53,6 +55,7 @@ type Post = {
   used_tools?: string[];
 };
 type History = {
+  avatar_revision?: number;
   posts: Post[];
   more: boolean;
   revision: number;
@@ -65,12 +68,18 @@ export function RoomChat({
   refresh,
   update,
   libraryRequest,
+  memberRequest,
+  instances,
+  onGroup,
 }: {
   group: RoomGroup;
   label: (id: string) => string;
   refresh: () => Promise<void>;
   update: (v: RoomGroup) => void;
   libraryRequest: number;
+  memberRequest: number;
+  instances: MemberInfo[];
+  onGroup: () => void;
 }) {
   const [canvas, showCanvas] = useState(false);
   const [posts, setPosts] = useState<Post[]>([]),
@@ -87,6 +96,23 @@ export function RoomChat({
     [error, setError] = useState(""),
     [readError, setReadError] = useState("");
   const [jump, setJump] = useState(false);
+  const [pinned, setPinned] = useState(true);
+  const [wide, setWide] = useState(
+    () => matchMedia("(min-width: 1180px)").matches,
+  );
+  const priorMembers = useRef(memberRequest);
+  useEffect(() => {
+    const query = matchMedia("(min-width: 1180px)");
+    const resize = () => setWide(query.matches);
+    query.addEventListener("change", resize);
+    return () => query.removeEventListener("change", resize);
+  }, []);
+  useEffect(() => {
+    if (priorMembers.current === memberRequest) return;
+    priorMembers.current = memberRequest;
+    if (wide) setPinned((v) => !v);
+    else setAsk(true);
+  }, [memberRequest, wide]);
   const live = useRef(false),
     follow = useRef(true),
     older = useRef(false),
@@ -95,12 +121,17 @@ export function RoomChat({
     priorLibrary = useRef(libraryRequest);
   const key = useRef<{ signature: string; id: string } | null>(null),
     anchor = useRef<{ height: number; top: number } | null>(null);
+  const unknown: string[] = [];
   const typed: { id: string; start: number; end: number }[] = roomMentions(
     draft,
     group.members ?? [],
     label,
+    unknown,
   );
   const targets = [...new Set([...picked, ...typed.map((m) => m.id)])];
+  useEffect(() => {
+    if (!targets.length) setTools(false);
+  }, [targets.length]);
   const revisionKey = group.revision + ":" + (group.names_revision ?? 0);
   const changed =
     Boolean(draft.trim() || targets.length || source) &&
@@ -125,6 +156,7 @@ export function RoomChat({
         if (!live.current) return;
         if (
           res.revision !== group.revision ||
+          (res.avatar_revision ?? 0) !== (group.avatar_revision ?? 0) ||
           (res.names_revision ?? 0) !== (group.names_revision ?? 0)
         ) {
           await refresh();
@@ -167,7 +199,13 @@ export function RoomChat({
         } else setReadError((e as Error).message);
       }
     },
-    [path, group.revision, group.names_revision, refresh],
+    [
+      path,
+      group.revision,
+      group.names_revision,
+      group.avatar_revision,
+      refresh,
+    ],
   );
   useEffect(() => {
     live.current = true;
@@ -193,8 +231,17 @@ export function RoomChat({
       anchor.current = null;
     } else if (follow.current) el.scrollTop = el.scrollHeight;
   }, [posts]);
-  const send = async () => {
+  const [review, setReview] = useState(false);
+  const send = async (confirmed = false) => {
     if (blocked || changed || (!draft.trim() && !source)) return;
+    if (
+      (unknown.length || (source && targets.length && !useTools)) &&
+      !confirmed
+    ) {
+      setReview(true);
+      return;
+    }
+    setReview(false);
     const text = draft.trim(),
       recipients = [...new Set(targets)],
       tools = useTools && recipients.length > 0;
@@ -258,387 +305,507 @@ export function RoomChat({
       old.includes(id) ? old.filter((v) => v !== id) : [...old, id],
     );
   }
+  const roster = {
+    update,
+    group,
+    instances,
+    label,
+    targets,
+    toggle,
+    onGroup,
+    disabled: blocked,
+  };
   return (
-    <div className="room-body">
-      <div
-        className="room-scroll"
-        ref={pane}
-        tabIndex={0}
-        aria-label="讨论记录"
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          follow.current =
-            el.scrollHeight - el.clientHeight - el.scrollTop < 64;
-          setJump(!follow.current);
-        }}
-      >
-        <div className="room-column room-history">
-          <Result error={readError} />
-          {more && (
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={() => void read(posts[0]?.sequence)}
-            >
-              较早的发言
-            </Button>
-          )}
-          {loaded && !posts.length && (
-            <div className="room-empty">
-              <MessagesSquare />
-              <h2>还没有发言</h2>
-            </div>
-          )}
-          <ol className="room-transcript" aria-label="房间消息">
-            {posts.map((p) => {
-              const me = p.kind !== "agent" && p.owner === group.self;
-              return (
-                <li key={p.id} className={me ? "room-me" : "room-them"}>
-                  {!me && (
-                    <span aria-hidden="true" className="room-avatar">
-                      {p.kind === "agent" ? <Bot /> : <AtSign />}
-                    </span>
-                  )}
-                  <div className="room-turn">
-                    <div className="room-byline">
-                      <strong title={p.owner}>
-                        {me
-                          ? "你"
-                          : p.kind === "agent"
-                            ? label(p.owner)
-                            : "管理员 · " + label(p.owner)}
-                      </strong>
-                      {p.targets?.map((id) => (
-                        <span key={id} title={id}>
-                          @{label(id)}
-                        </span>
-                      ))}
-                    </div>
-                    {p.text && (
-                      <div className="room-message-body">
-                        {p.kind === "agent" ? (
-                          <Message text={p.text} />
-                        ) : (
-                          <p>{p.text}</p>
-                        )}
-                      </div>
+    <div className="room-split">
+      <div className="room-body">
+        <div
+          className="room-scroll"
+          ref={pane}
+          tabIndex={0}
+          aria-label="讨论记录"
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            follow.current =
+              el.scrollHeight - el.clientHeight - el.scrollTop < 64;
+            setJump(!follow.current);
+          }}
+        >
+          <div className="room-column room-history">
+            <Result error={readError} />
+            {more && (
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => void read(posts[0]?.sequence)}
+              >
+                较早的发言
+              </Button>
+            )}
+            {loaded && !posts.length && (
+              <div className="room-empty">
+                <MessagesSquare />
+                <h2>向成员提问</h2>
+                <Button
+                  variant="outline"
+                  disabled={blocked}
+                  onClick={() => setAsk(true)}
+                >
+                  <AtSign />
+                  选择回复成员
+                </Button>
+              </div>
+            )}
+            <ol className="room-transcript" aria-label="房间消息">
+              {posts.map((p) => {
+                const me = p.kind !== "agent" && p.owner === group.self;
+                return (
+                  <li key={p.id} className={me ? "room-me" : "room-them"}>
+                    {!me && (
+                      <MemberMark
+                        id={p.owner}
+                        name={label(p.owner)}
+                        room={group}
+                        host={instances.find((i) => i.core_id === p.owner)}
+                      />
                     )}
-                    {p.material && (
-                      <button
-                        className="room-file"
-                        title="查看共享资料"
-                        onClick={() => setPicker({ ref: p.material })}
-                      >
-                        <FileText />
-                        <span>{p.material.name}</span>
-                        <small>
-                          {Math.max(1, Math.ceil(p.material.bytes / 1024))} KiB
-                        </small>
-                      </button>
-                    )}
-                    {!!p.used_tools?.length && (
-                      <div className="room-trace" aria-label="已使用工具">
-                        {p.used_tools.map((n) => (
-                          <span key={n}>
-                            {n === "room_search" ? <Search /> : <FileText />}
-                            {n === "room_search" ? "已搜索房间" : "已读取资料"}
+                    <div className="room-turn">
+                      <div className="room-byline">
+                        <strong title={p.owner}>
+                          {me
+                            ? "你"
+                            : p.kind === "agent"
+                              ? label(p.owner)
+                              : "管理员 · " + label(p.owner)}
+                        </strong>
+                        {p.targets?.map((id) => (
+                          <span key={id} title={id}>
+                            @{label(id)}
                           </span>
                         ))}
                       </div>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-        </div>
-      </div>
-      <div className="room-dock">
-        <div className="room-column">
-          {jump && (
-            <Button
-              className="room-jump"
-              variant="outline"
-              onClick={() => {
-                if (pane.current)
-                  pane.current.scrollTop = pane.current.scrollHeight;
-              }}
-            >
-              <ArrowDown />
-              最新消息
-            </Button>
-          )}
-          <Result error={error} />
-          {changed && (
-            <div className="group-actions" role="status">
-              房间成员、显示名或状态已变化。
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setTargets((v) =>
-                    v.filter((id) => group.members?.includes(id)),
-                  );
-                  setRevision(revisionKey);
-                }}
-              >
-                已核对当前成员
-              </Button>
-            </div>
-          )}
-          <form
-            className="room-composer"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void send();
-            }}
-          >
-            {(source || targets.length > 0) && (
-              <div className="room-selected">
-                {source && (
-                  <button
-                    type="button"
-                    disabled={blocked}
-                    title="移除资料"
-                    aria-label={"移除资料 " + source.name}
-                    onClick={() => setSource(undefined)}
-                  >
-                    <Paperclip />
-                    {source.name}
-                    <X />
-                  </button>
-                )}
-                {targets.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    title={"取消点名 " + label(id)}
-                    disabled={blocked}
-                    onClick={() => toggle(id)}
-                  >
-                    @{label(id)}
-                    <X />
-                  </button>
-                ))}
-              </div>
-            )}
-            {ask && (
-              <fieldset className="room-mention" disabled={blocked}>
-                <legend>点名回复</legend>
-                {(group.members ?? []).map((id) => (
-                  <label className="check-line" key={id} title={id}>
-                    <input
-                      type="checkbox"
-                      checked={targets.includes(id)}
-                      onChange={() => toggle(id)}
-                    />
-                    {label(id)}
-                    {id === group.self ? "（本 Core）" : ""}
-                  </label>
-                ))}
-              </fieldset>
-            )}
-            <textarea
-              ref={input}
-              aria-label="房间发言"
-              disabled={blocked}
-              value={draft}
-              rows={2}
-              placeholder={group.paused ? "讨论已暂停" : "发消息给讨论室…"}
-              onChange={(e) => {
-                mark();
-                setDraft(e.target.value);
-              }}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing &&
-                  e.nativeEvent.keyCode !== 229
-                ) {
-                  e.preventDefault();
-                  void send();
-                }
-                if (e.key === "Escape") setAsk(false);
-              }}
-            />
-            <div className="room-toolbar">
-              <Button
-                type="button"
-                variant="ghost"
-                aria-label="点名成员"
-                title="点名成员"
-                aria-expanded={ask}
-                disabled={blocked}
-                onClick={() => setAsk((v) => !v)}
-              >
-                <AtSign />
-                <span>点名</span>
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                aria-label="添加资料"
-                title="添加资料"
-                disabled={blocked}
-                onClick={() => setPicker({})}
-              >
-                <Paperclip />
-                <span>资料</span>
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                aria-label="房间工具"
-                title="搜索房间记录、读取本条消息的资料"
-                aria-pressed={useTools && targets.length > 0}
-                disabled={blocked}
-                onClick={() => {
-                  mark();
-                  if (!targets.length) {
-                    setAsk(true);
-                    setTools(true);
-                  } else setTools((v) => !v);
-                }}
-              >
-                <SlidersHorizontal />
-                <span>工具</span>
-                {useTools && targets.length > 0 && <Check />}
-              </Button>
-              <Button
-                type="submit"
-                className="room-send"
-                aria-label="发送发言"
-                title="发送发言"
-                disabled={blocked || changed || (!draft.trim() && !source)}
-              >
-                <ArrowUp />
-              </Button>
-            </div>
-          </form>
-          <div className="room-footer">
-            <small>
-              {group.paused
-                ? "已暂停"
-                : targets.length
-                  ? "点名 " + targets.length + " 位 Core"
-                  : "发送到房间"}
-              {source ? " · 资料对所有成员可见" : ""}
-            </small>
-            {!!posts.length && (
-              <button title="讨论协作图" onClick={() => showCanvas(true)}>
-                <Workflow />
-                协作图
-              </button>
-            )}
-            {group.owner === group.self && (
-              <button
-                title={group.paused ? "恢复讨论" : "暂停讨论"}
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  setError("");
-                  try {
-                    update(
-                      await api<RoomGroup>("group-room/pause", {
-                        group_id: group.group_id,
-                        revision: group.revision,
-                        paused: !group.paused,
-                      }),
-                    );
-                  } catch (e) {
-                    setError((e as Error).message);
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                {group.paused ? <Play /> : <Pause />}
-                {group.paused ? "恢复讨论" : "暂停讨论"}
-              </button>
-            )}
+                      {p.text && (
+                        <div className="room-message-body">
+                          {p.kind === "agent" ? (
+                            <Message text={p.text} />
+                          ) : (
+                            <p>{p.text}</p>
+                          )}
+                        </div>
+                      )}
+                      {p.material && (
+                        <button
+                          className="room-file"
+                          title="查看共享资料"
+                          onClick={() => setPicker({ ref: p.material })}
+                        >
+                          <FileText />
+                          <span>{p.material.name}</span>
+                          <small>
+                            {Math.max(1, Math.ceil(p.material.bytes / 1024))}{" "}
+                            KiB
+                          </small>
+                        </button>
+                      )}
+                      {!!p.used_tools?.length && (
+                        <div className="room-trace" aria-label="已使用工具">
+                          {p.used_tools.map((n) => (
+                            <span key={n}>
+                              {n === "room_search" ? <Search /> : <FileText />}
+                              {n === "room_search"
+                                ? "已搜索房间"
+                                : "已读取资料"}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
           </div>
         </div>
-      </div>
-      {canvas && !!posts.length && (
-        <Dialog open onOpenChange={showCanvas}>
-          <DialogContent className="collaboration-dialog">
-            <DialogHeader>
-              <DialogTitle>讨论协作图</DialogTitle>
-              <DialogDescription>
-                按发言顺序 · 已加载 {posts.length} 条消息
-              </DialogDescription>
-            </DialogHeader>
-            <TraceCanvas
-              nodes={posts.map((post) => ({
-                id: post.id,
-                order: post.sequence,
-                title:
-                  post.kind === "agent"
-                    ? label(post.owner)
-                    : post.owner === group.self
-                      ? "你"
-                      : "管理员 · " + label(post.owner),
-                subtitle: post.text || post.material?.name || "房间消息",
-                icon:
-                  post.kind === "agent" ? (
-                    <Bot size={16} />
-                  ) : (
-                    <AtSign size={16} />
-                  ),
-                label: post.targets?.length
-                  ? "点名 " + post.targets.length + " 位成员"
-                  : post.kind === "agent"
-                    ? "Core 回复"
-                    : "发言",
-                status: "done",
-                duration: post.used_tools?.length
-                  ? "工具 " + post.used_tools.length
-                  : undefined,
-              }))}
-              detail={(i) => {
-                const post = posts[i];
-                return (
-                  <div className="delegation-detail">
-                    <strong>{label(post.owner)}</strong>
-                    {post.targets?.length ? (
-                      <p>
-                        {post.targets.map((id) => "@" + label(id)).join(" ")}
-                      </p>
-                    ) : null}
-                    <pre>{post.text}</pre>
-                    {post.used_tools?.map((n) => (
-                      <code key={n}>{n}</code>
-                    ))}
-                    {post.material && (
+        <div className="room-dock">
+          <div className="room-column">
+            {jump && (
+              <Button
+                className="room-jump"
+                variant="outline"
+                onClick={() => {
+                  if (pane.current)
+                    pane.current.scrollTop = pane.current.scrollHeight;
+                }}
+              >
+                <ArrowDown />
+                最新消息
+              </Button>
+            )}
+            <Result error={error} />
+            {changed && (
+              <div className="group-actions" role="status">
+                房间成员、显示名或状态已变化。
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setTargets((v) =>
+                      v.filter((id) => group.members?.includes(id)),
+                    );
+                    setRevision(revisionKey);
+                  }}
+                >
+                  已核对当前成员
+                </Button>
+              </div>
+            )}
+            <form
+              className="room-composer"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send();
+              }}
+            >
+              {(source || targets.length > 0) && (
+                <div className="room-selected">
+                  {source && (
+                    <button
+                      type="button"
+                      disabled={blocked}
+                      title="移除资料"
+                      aria-label={"移除资料 " + source.name}
+                      onClick={() => setSource(undefined)}
+                    >
+                      <Paperclip />
+                      {source.name}
+                      <X />
+                    </button>
+                  )}
+                  {targets.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      title={"取消点名 " + label(id)}
+                      disabled={blocked}
+                      onClick={() => toggle(id)}
+                    >
+                      @{label(id)}
+                      <X />
+                    </button>
+                  ))}
+                </div>
+              )}
+              {/(^|\s)[@＠]$/u.test(draft) && (
+                <div className="room-selected" aria-label="点名候选">
+                  {(group.members ?? [])
+                    .filter((id) => !targets.includes(id))
+                    .slice(0, 5)
+                    .map((id) => (
                       <button
-                        className="room-file"
+                        key={id}
+                        type="button"
+                        disabled={blocked}
+                        title={id}
                         onClick={() => {
-                          showCanvas(false);
-                          setPicker({ ref: post.material });
+                          setDraft(draft.slice(0, -1));
+                          toggle(id);
+                          input.current?.focus();
                         }}
                       >
-                        <FileText size={15} />
-                        {post.material.name}
+                        @{label(id)}
                       </button>
-                    )}
-                  </div>
-                );
-              }}
-            />
-          </DialogContent>
-        </Dialog>
-      )}
-      {picker && (
-        <RoomMaterials
-          groupID={group.group_id!}
-          initial={picker.ref}
-          close={() => setPicker(false)}
-          choose={(v) => {
-            mark();
-            setSource(v);
-            input.current?.focus();
-          }}
-        />
+                    ))}
+                </div>
+              )}
+              <textarea
+                ref={input}
+                aria-label="房间发言"
+                disabled={blocked}
+                value={draft}
+                rows={2}
+                placeholder={
+                  group.paused
+                    ? "讨论已暂停"
+                    : targets.length
+                      ? "想请他们核对什么？"
+                      : "发消息，或 @ 成员提问…"
+                }
+                onChange={(e) => {
+                  mark();
+                  setDraft(e.target.value);
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing &&
+                    e.nativeEvent.keyCode !== 229
+                  ) {
+                    e.preventDefault();
+                    void send();
+                  }
+                  if (e.key === "Escape") setAsk(false);
+                }}
+              />
+              <div className="room-toolbar">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-label="点名成员"
+                  title="点名成员"
+                  aria-expanded={ask}
+                  disabled={blocked}
+                  onClick={() => setAsk((v) => !v)}
+                >
+                  <AtSign />
+                  <span>点名</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-label="添加资料"
+                  title="添加资料"
+                  disabled={blocked}
+                  onClick={() => setPicker({})}
+                >
+                  <Paperclip />
+                  <span>资料</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-label="本次允许查阅"
+                  title="搜索房间记录、读取本条消息的资料"
+                  aria-pressed={useTools && targets.length > 0}
+                  disabled={blocked || !targets.length}
+                  onClick={() => {
+                    mark();
+                    setTools((v) => !v);
+                  }}
+                >
+                  <SlidersHorizontal />
+                  <span>本次允许查阅</span>
+                  {useTools && targets.length > 0 && <Check />}
+                </Button>
+                <Button
+                  type="submit"
+                  className="room-send"
+                  disabled={blocked || changed || (!draft.trim() && !source)}
+                >
+                  {busy
+                    ? "处理中"
+                    : targets.length
+                      ? "请 " + targets.length + " 位回复"
+                      : "发到房间"}
+                  <ArrowUp />
+                </Button>
+              </div>
+            </form>
+            <div className="room-footer">
+              <small aria-live="polite">
+                {group.paused
+                  ? "讨论已暂停"
+                  : "全房间可见 · " +
+                    (!targets.length
+                      ? "不调用模型"
+                      : useTools
+                        ? source
+                          ? "可查房间和本条资料"
+                          : "可搜索房间"
+                        : source
+                          ? "仅共享，未授权查阅"
+                          : "可能接力回复")}
+              </small>
+              {!!posts.length && (
+                <button title="讨论协作图" onClick={() => showCanvas(true)}>
+                  <Workflow />
+                  协作图
+                </button>
+              )}
+              {group.owner === group.self && (
+                <button
+                  title={group.paused ? "恢复讨论" : "暂停讨论"}
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setError("");
+                    try {
+                      update(
+                        await api<RoomGroup>("group-room/pause", {
+                          group_id: group.group_id,
+                          revision: group.revision,
+                          paused: !group.paused,
+                        }),
+                      );
+                    } catch (e) {
+                      setError((e as Error).message);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {group.paused ? <Play /> : <Pause />}
+                  {group.paused ? "恢复讨论" : "暂停讨论"}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        {canvas && !!posts.length && (
+          <Dialog open onOpenChange={showCanvas}>
+            <DialogContent className="collaboration-dialog">
+              <DialogHeader>
+                <DialogTitle>讨论协作图</DialogTitle>
+                <DialogDescription>
+                  按发言顺序 · 已加载 {posts.length} 条消息
+                </DialogDescription>
+              </DialogHeader>
+              <TraceCanvas
+                nodes={posts.map((post) => ({
+                  id: post.id,
+                  order: post.sequence,
+                  title:
+                    post.kind === "agent"
+                      ? label(post.owner)
+                      : post.owner === group.self
+                        ? "你"
+                        : "管理员 · " + label(post.owner),
+                  subtitle: post.text || post.material?.name || "房间消息",
+                  icon:
+                    post.kind === "agent" ? (
+                      <Bot size={16} />
+                    ) : (
+                      <AtSign size={16} />
+                    ),
+                  label: post.targets?.length
+                    ? "点名 " + post.targets.length + " 位成员"
+                    : post.kind === "agent"
+                      ? "Core 回复"
+                      : "发言",
+                  status: "done",
+                  duration: post.used_tools?.length
+                    ? "工具 " + post.used_tools.length
+                    : undefined,
+                }))}
+                detail={(i) => {
+                  const post = posts[i];
+                  return (
+                    <div className="delegation-detail">
+                      <strong>{label(post.owner)}</strong>
+                      {post.targets?.length ? (
+                        <p>
+                          {post.targets.map((id) => "@" + label(id)).join(" ")}
+                        </p>
+                      ) : null}
+                      <pre>{post.text}</pre>
+                      {post.used_tools?.map((n) => (
+                        <code key={n}>{n}</code>
+                      ))}
+                      {post.material && (
+                        <button
+                          className="room-file"
+                          onClick={() => {
+                            showCanvas(false);
+                            setPicker({ ref: post.material });
+                          }}
+                        >
+                          <FileText size={15} />
+                          {post.material.name}
+                        </button>
+                      )}
+                    </div>
+                  );
+                }}
+              />
+            </DialogContent>
+          </Dialog>
+        )}
+        {review && (
+          <Dialog open onOpenChange={setReview}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>
+                  {unknown.length ? "有未识别的点名" : "本次允许查阅资料吗？"}
+                </DialogTitle>
+                <DialogDescription className="break-all">
+                  {unknown.length > 0 &&
+                    "以下内容只作为文字发送：" +
+                      unknown.map((n) => "@" + n).join("、") +
+                      "。"}
+                  {targets.length
+                    ? "实际点名 " + targets.length + " 位。"
+                    : "未选中成员，不会调用模型。"}
+                  {source &&
+                    !useTools &&
+                    targets.length > 0 &&
+                    "全房间可见，未授权模型读取资料。"}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="group-actions">
+                {unknown.length > 0 && (
+                  <Button
+                    onClick={() => {
+                      setReview(false);
+                      setAsk(true);
+                    }}
+                  >
+                    重新选人
+                  </Button>
+                )}
+                {source && !useTools && targets.length > 0 && (
+                  <Button
+                    disabled={blocked || changed}
+                    onClick={() => {
+                      setReview(false);
+                      setTools(true);
+                    }}
+                  >
+                    允许查阅并返回
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  disabled={blocked || changed}
+                  onClick={() => void send(true)}
+                >
+                  {unknown.length ? "保留文字并发送" : "仅共享并发送"}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
+        {ask && (
+          <Dialog open onOpenChange={setAsk}>
+            <DialogContent className="room-members-dialog">
+              <DialogHeader>
+                <DialogTitle>点名成员</DialogTitle>
+                <DialogDescription>
+                  消息全房间可见，点名邀请回复，可能产生后续模型调用。
+                </DialogDescription>
+              </DialogHeader>
+              <RoomMembers {...roster} compact close={() => setAsk(false)} />
+            </DialogContent>
+          </Dialog>
+        )}
+        {picker && (
+          <RoomMaterials
+            groupID={group.group_id!}
+            initial={picker.ref}
+            close={() => setPicker(false)}
+            choose={(v) => {
+              mark();
+              setSource(v);
+              input.current?.focus();
+            }}
+          />
+        )}
+      </div>
+      {wide && pinned && (
+        <aside aria-label="房间成员">
+          <RoomMembers
+            {...roster}
+            compact={false}
+            close={() => setPinned(false)}
+          />
+        </aside>
       )}
     </div>
   );

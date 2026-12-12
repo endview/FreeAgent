@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
-  Box,
+  MessagesSquare,
   Check,
   ChevronRight,
   ClipboardList,
@@ -33,12 +33,15 @@ import { Field, Result, useResource } from "@/features/settings/shared";
 import "./core-page.css";
 import { CreateCore, type CoreDefaults, type CoreWizard } from "./CreateCore";
 import { GroupSettings, type RoomGroup } from "./DiscussionPage";
+import { MemberMark, AvatarPicker } from "./Avatar";
 import {
   MemberRename,
   DisplayNameField,
   invalidDisplayName,
 } from "./MemberRename";
 type Instance = {
+  avatar_id?: string;
+  avatar_revision?: number;
   display_name?: string;
   name_revision?: number;
   name: string;
@@ -160,7 +163,14 @@ export default function CorePage({
     data?.instances.find((i) => i.current) ??
     data?.instances[0];
   const pending =
-    data?.requests.filter((r) => r.status === "pending").length ?? 0;
+    data?.requests.filter(
+      (r) =>
+        r.status === "pending" &&
+        (data.local ||
+          (data.enabled &&
+            r.operation === "create" &&
+            r.revision === data.revision)),
+    ).length ?? 0;
   const local = data?.local === true;
   const group = useResource<RoomGroup>(
     "group-room",
@@ -209,7 +219,11 @@ export default function CorePage({
       setVisible(data?.settings?.public_names ?? []);
     }
   }
-  async function entry(settings = false) {
+  const inRoom =
+    group.value?.state === "ready" &&
+    !!instance &&
+    group.value.members?.includes(instance.core_id);
+  async function entry(settings?: "providers" | "group") {
     await perform(async () => {
       if (!instance) return;
       const result = await api<{ url: string }>("instances", {
@@ -218,8 +232,8 @@ export default function CorePage({
       });
       const u = new URL(result.url);
       if (settings) {
-        u.searchParams.set("view", "settings");
-        u.searchParams.set("section", "providers");
+        u.searchParams.set("view", settings === "group" ? "cores" : "settings");
+        u.searchParams.set("section", settings);
       }
       window.location.assign(u.href);
     });
@@ -283,7 +297,7 @@ export default function CorePage({
         result.operation === "pair" && result.status === "done"
           ? "配对已保存；创建向导会自动激活，已有实例可在会话协作设置中激活。不会自动开启接单。"
           : result.operation === "create" && result.status === "done"
-            ? "Core 已创建，尚未启动。"
+            ? "Core 已创建，保持停止。尚未接入讨论室。"
             : requestState(result, data),
       );
       setModal(null);
@@ -321,6 +335,7 @@ export default function CorePage({
               onClick={() =>
                 void perform(async () => {
                   await reload();
+                  if (group.value) await group.reload();
                 })
               }
             >
@@ -364,13 +379,13 @@ export default function CorePage({
             aria-current={tab === "instances" ? "page" : undefined}
             onClick={() => setTab("instances")}
           >
-            实例列表
+            Core 成员
           </button>
           <button
             aria-current={tab === "group" ? "page" : undefined}
             onClick={() => setTab("group")}
           >
-            协作组
+            讨论室成员
           </button>
           {local && data?.supported && (
             <button
@@ -422,30 +437,46 @@ export default function CorePage({
         ) : tab === "instances" && instance ? (
           <div className="cw-columns">
             <div className="cw-roster" aria-label="实例列表">
-              {data?.instances.map((i) => (
-                <button
-                  key={i.core_id}
-                  className="cw-instance"
-                  aria-pressed={instance.core_id === i.core_id}
-                  onClick={() => setSelected(i.name)}
-                >
-                  <Box size={18} />
-                  <span>
-                    <strong>{instanceLabel(i)}</strong>
-                    <small>
-                      {i.current
-                        ? "当前 Core"
-                        : i.named
-                          ? "独立实例"
-                          : "默认实例"}
-                    </small>
-                  </span>
-                  <ChevronRight size={15} />
-                </button>
-              ))}
+              {data?.instances
+                .slice()
+                .sort((a, b) => Number(b.current) - Number(a.current))
+                .map((i) => (
+                  <button
+                    key={i.core_id}
+                    className="cw-instance"
+                    aria-pressed={instance.core_id === i.core_id}
+                    onClick={() => setSelected(i.name)}
+                  >
+                    <MemberMark
+                      id={i.core_id}
+                      name={instanceLabel(i)}
+                      host={i}
+                    />
+                    <span>
+                      <strong>{instanceLabel(i)}</strong>
+                      <small>
+                        {i.current && "当前 · "}
+                        {i.state === "running"
+                          ? "运行中"
+                          : i.state === "stopped"
+                            ? "已停止"
+                            : "待核实"}
+                      </small>
+                    </span>
+                    <ChevronRight size={15} />
+                  </button>
+                ))}
             </div>
             <div className="cw-details">
               <div className="cw-ident">
+                <AvatarPicker
+                  key={instance.core_id}
+                  id={instance.core_id}
+                  name={instanceLabel(instance)}
+                  host={instance}
+                  disabled={!data?.supported || (!local && !data.enabled)}
+                  reload={reload}
+                />
                 <div>
                   <h2>{instanceLabel(instance)}</h2>
                   <p>
@@ -483,6 +514,17 @@ export default function CorePage({
                   [
                     [Cpu, "默认模型", instance.model || "未配置"],
                     [
+                      MessagesSquare,
+                      "讨论室",
+                      inRoom
+                        ? "已加入"
+                        : group.value?.state === "ready"
+                          ? "未加入"
+                          : group.value?.state === "unconfigured"
+                            ? "尚未建房"
+                            : "待核实",
+                    ],
+                    [
                       Monitor,
                       "Web 入口",
                       instance.current
@@ -494,7 +536,7 @@ export default function CorePage({
                     [Link2, "协作邮箱", instance.paired ? "已配对" : "未配对"],
                     [
                       Inbox,
-                      "接受委派",
+                      "委派接单",
                       instance.receiving
                         ? "已开启"
                         : instance.state === "running"
@@ -513,6 +555,55 @@ export default function CorePage({
                 ))}
               </dl>
               <div className="cw-actions">
+                {inRoom && (
+                  <Button onClick={onRoom}>
+                    <MessagesSquare />
+                    进入讨论室
+                  </Button>
+                )}
+                {local &&
+                  inRoom &&
+                  (instance.current || instance.state === "running") && (
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        instance.current ? setTab("group") : void entry("group")
+                      }
+                      disabled={busy}
+                    >
+                      点名回复设置
+                    </Button>
+                  )}
+                {local &&
+                  !inRoom &&
+                  group.value?.paired?.includes(instance.core_id) && (
+                    <Button onClick={() => setTab("group")}>
+                      设置讨论室成员
+                    </Button>
+                  )}
+                {local && !instance.current && instance.state === "running" && (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void entry()}
+                  >
+                    进入会话
+                    <ArrowRight />
+                  </Button>
+                )}
+                {local && !instance.paired && data?.supported && (
+                  <Button
+                    variant="outline"
+                    disabled={busy || !data.enabled}
+                    onClick={() =>
+                      data.mailboxes?.some((b) => b.state === "running")
+                        ? open("pair", instance)
+                        : setTab("mailboxes")
+                    }
+                  >
+                    协作接入
+                  </Button>
+                )}
                 {group.value?.members?.includes(instance.core_id) ? (
                   <MemberRename
                     group={group.value}
@@ -538,83 +629,81 @@ export default function CorePage({
                     </Button>
                   )
                 )}
-                {local &&
-                  instance.named &&
-                  !instance.current &&
-                  instance.state === "running" && (
-                    <Button
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => open("disable", instance)}
-                    >
-                      停用实例
-                    </Button>
-                  )}
-                {instance.current ? (
-                  <Button variant="outline" onClick={onChat}>
-                    进入当前会话
-                    <ArrowRight />
-                  </Button>
-                ) : (
-                  <>
-                    {local && instance.state === "running" && (
-                      <>
-                        <Button
-                          variant="outline"
-                          disabled={busy}
-                          onClick={() => void entry()}
-                        >
-                          进入会话
-                          <ArrowRight />
-                        </Button>
-                        <Button
-                          variant="outline"
-                          disabled={busy}
-                          onClick={() => void entry(true)}
-                        >
-                          配置模型
-                        </Button>
-                      </>
-                    )}
-                    {instance.named && data?.enabled && (
+              </div>
+              <details className="cw-secondary" key={instance.core_id}>
+                <summary>实例管理</summary>
+                <code>Core ID: {instance.core_id}</code>
+                <div className="cw-actions">
+                  {local &&
+                    instance.named &&
+                    !instance.current &&
+                    instance.state === "running" && (
                       <Button
                         variant="outline"
                         disabled={busy}
-                        onClick={() =>
-                          open(
-                            instance.state === "running" ? "stop" : "start",
-                            instance,
-                          )
-                        }
+                        onClick={() => open("disable", instance)}
                       >
-                        {instance.state === "running" ? <Square /> : <Play />}
-                        {local ? "" : "申请"}
-                        {instance.state === "running" ? "停止" : "启动"}
+                        停用实例
                       </Button>
                     )}
-                  </>
-                )}
-                {local && (
-                  <Button
-                    variant="ghost"
-                    disabled={busy || !data?.enabled}
-                    onClick={() =>
-                      data?.mailboxes?.some((b) => b.state === "running")
-                        ? open("pair", instance)
-                        : setTab("mailboxes")
-                    }
-                  >
-                    协作接入
-                  </Button>
-                )}
-              </div>
-              <p className="cw-note">
-                {instance.current
-                  ? "当前 Web 入口不能在此停止。"
-                  : local
-                    ? "启动实例不自动开启接单。"
-                    : "此实例仅有本机入口。当前登录不授予它的会话访问权限。"}
-              </p>
+                  {instance.current ? (
+                    <Button variant="outline" onClick={onChat}>
+                      进入当前会话
+                      <ArrowRight />
+                    </Button>
+                  ) : (
+                    <>
+                      {local && instance.state === "running" && (
+                        <>
+                          <Button
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => void entry("providers")}
+                          >
+                            配置模型
+                          </Button>
+                        </>
+                      )}
+                      {instance.named && data?.enabled && (
+                        <Button
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() =>
+                            open(
+                              instance.state === "running" ? "stop" : "start",
+                              instance,
+                            )
+                          }
+                        >
+                          {instance.state === "running" ? <Square /> : <Play />}
+                          {local ? "" : "申请"}
+                          {instance.state === "running" ? "停止" : "启动"}
+                        </Button>
+                      )}
+                    </>
+                  )}
+                  {local && instance.paired && (
+                    <Button
+                      variant="ghost"
+                      disabled={busy || !data?.enabled}
+                      onClick={() =>
+                        data?.mailboxes?.some((b) => b.state === "running")
+                          ? open("pair", instance)
+                          : setTab("mailboxes")
+                      }
+                    >
+                      协作接入
+                    </Button>
+                  )}
+                </div>
+                <p className="cw-note">
+                  {instance.current
+                    ? "当前 Web 入口不能在此停止。"
+                    : local
+                      ? "启动实例不自动开启接单。"
+                      : "此实例仅有本机入口。当前登录不授予它的会话访问权限。"}
+                </p>
+              </details>
             </div>
           </div>
         ) : tab === "mailboxes" && local ? (
@@ -691,6 +780,16 @@ export default function CorePage({
                       {new Date(r.created).toLocaleString()}
                     </small>
                     <small>请求 {r.id}</small>
+                    {!local &&
+                      r.operation === "create" &&
+                      r.status === "done" && (
+                        <p className="cw-note">
+                          创建时已停止，未接入讨论室。
+                          {!data.instances.some((i) => i.name === r.target) &&
+                            "当前状态不可见。"}
+                          需在主机本机完成接入。
+                        </p>
+                      )}
                     {r.reason && <p>{r.reason}</p>}
                   </div>
                   {r.status === "pending" &&

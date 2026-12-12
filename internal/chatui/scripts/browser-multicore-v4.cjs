@@ -33,7 +33,7 @@ const path = require("node:path");
       await page.getByRole("heading", { name: "Core 已创建" }).waitFor();
       await button("完成").click();
     }
-    await page.getByRole("button", { name: "review-c 独立实例" }).waitFor();
+    await page.getByRole("button", { name: /review-c 运行中/ }).waitFor();
     await page.screenshot({ path: path.join(artifacts, "v4-cores-desktop.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -47,7 +47,7 @@ const path = require("node:path");
     assert.equal(response.status(), 201, "Unable to create fixture conversation");
     const chat = await response.json();
     await page.goto(info.origin + "/?chat=" + encodeURIComponent(chat.id) + "#key=" + encodeURIComponent(key));
-    await button("交给 Core 核对").click();
+    await button("委派核对").click();
     const dialog = page.getByRole("dialog");
     for (const name of ["review-b", "review-c"]) {
       assert(await dialog.getByRole("checkbox", { name: name + " · 可接收" }).isChecked());

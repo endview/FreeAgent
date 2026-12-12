@@ -123,6 +123,16 @@ func TestPublicGroupRoomBoundary(t *testing.T) {
 		t.Fatal(code, string(raw))
 	}
 	got := get()
+	avatar, _ := json.Marshal(map[string]any{"group_id": group, "revision": 1, "member_id": "review", "avatar_id": "deepseek", "avatar_revision": 0})
+	changeAvatar := func() int {
+		return f.request(t, "PUT", "/api/group-room/member-avatar", strings.NewReader(string(avatar)), nil).Code
+	}
+	if code := changeAvatar(); code != 200 || !strings.Contains(get(), "deepseek") {
+		t.Fatal("avatar not saved", code)
+	}
+	if code := changeAvatar(); code != 409 {
+		t.Fatal("stale avatar", code)
+	}
 	if !strings.Contains(got, "ready") || strings.Contains(got, "not-in-room") || strings.Contains(got, "isolated-test-member-secret") || strings.Contains(got, "paired") {
 		t.Fatal(got)
 	}
@@ -151,6 +161,9 @@ func TestPublicGroupRoomBoundary(t *testing.T) {
 	c["revision"] = 1
 	if code, _ := f.ui.request(t, "PUT", "/api/group-room/settings", c); code != 200 {
 		t.Fatal(code)
+	}
+	if code := changeAvatar(); code != 403 {
+		t.Fatal("avatar allowed after revocation", code)
 	}
 	if w := f.request(t, "GET", "/api/group-room/posts?group_id="+group, nil, nil); w.Code != 403 || strings.Contains(w.Body.String(), "hello") {
 		t.Fatal(w.Code)

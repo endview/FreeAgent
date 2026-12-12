@@ -41,10 +41,10 @@ const { chromium } = require("playwright");
     assert.equal(unopenedRequests, 0);
     await button(page, "讨论室").click();
     await page
-      .getByText("当前 Core 没有可访问的默认讨论室。", { exact: true })
+      .getByText("当前入口无法访问讨论室", { exact: true })
       .waitFor();
-    await button(page, "查看协作组").click();
-    await page.getByRole("region", { name: "协作组设置" }).waitFor();
+    await button(page, "查看成员设置").click();
+    await page.getByRole("region", { name: "讨论室成员设置" }).waitFor();
     assert.equal(
       await page.getByRole("button", { name: "启用默认讨论室" }).count(),
       0,
@@ -55,12 +55,12 @@ const { chromium } = require("playwright");
         "/?view=cores&section=group#key=" +
         encodeURIComponent(process.env.FREEAGENT_TEST_LOCAL_KEY),
     );
-    const settings = desk.getByRole("region", { name: "协作组设置" });
+    const settings = desk.getByRole("region", { name: "讨论室成员设置" });
     await settings.getByLabel("review", { exact: true }).check();
     await settings.getByLabel("允许已登录的公网管理员读写此讨论室").check();
     await button(settings, "启用默认讨论室").click();
-    await settings.getByText("协作组设置已保存。").waitFor();
-    await settings.getByText("本 Core 的点名回复", { exact: true }).click();
+    await settings.getByText("讨论室设置已保存。").waitFor();
+    await settings.locator("summary").filter({hasText:"的点名回复"}).click();
     await settings.getByLabel("接收讨论室点名", { exact: true }).check();
     await settings.getByLabel("允许使用房间资料工具", { exact: true }).check();
     await settings
@@ -75,17 +75,18 @@ const { chromium } = require("playwright");
     await button(page, "进入讨论室").click();
     const messages = page.getByRole("list", { name: "房间消息" });
     await page.getByLabel("房间发言").fill("先记一条，不点名。");
-    await button(page, "发送发言").click();
+    await button(page, "发到房间").click();
     await messages.getByText("先记一条，不点名。").waitFor();
     await button(page, "点名成员").click();
-    await page.getByRole("checkbox", { name: /本 Core/ }).check();
+    await page.getByRole("dialog").locator(".member-row").filter({hasText:"本 Core"}).click();
+    await button(page, "完成 (1)").click();
     await page.getByLabel("房间发言").fill("请回复这个问题。");
-    await button(page, "发送发言").click();
+    await button(page, "请 1 位回复").click();
     await messages.getByText("已收到讨论室点名。").waitFor();
     await page.reload();
     await messages.getByText("已收到讨论室点名。").waitFor();
     assert.equal(await messages.getByText("请回复这个问题。").count(), 1);
-    await button(page,"协作组").click();
+    await button(page,"成员设置").click();
     await button(page,"成员改名").click();
     const rename=page.getByRole("dialog");
     await rename.getByLabel("成员显示名").fill("资料核对员");
@@ -110,8 +111,8 @@ const { chromium } = require("playwright");
       "selecting a file shared it before sending",
     );
     await page.getByLabel("房间发言").fill("@资料核对员 请查一下本次验收结果，附来源。");
-    await button(page, "房间工具").click();
-    await button(page, "发送发言").click();
+    await button(page, "本次允许查阅").click();
+    await button(page, "请 1 位回复").click();
     await messages
       .getByText("验收记录：case-42 已通过。", { exact: true })
       .waitFor();
@@ -146,10 +147,10 @@ const { chromium } = require("playwright");
     await desk.reload();
     await settings.getByLabel("允许已登录的公网管理员读写此讨论室").uncheck();
     await button(settings, "保存成员与可见性").click();
-    await settings.getByText("协作组设置已保存。").waitFor();
+    await settings.getByText("讨论室设置已保存。").waitFor();
     await button(page, "刷新讨论室").click();
     await page
-      .getByText("当前 Core 没有可访问的默认讨论室。", { exact: true })
+      .getByText("当前入口无法访问讨论室", { exact: true })
       .waitFor();
     assert.equal(await messages.count(), 0);
     assert.deepEqual(errors, []);

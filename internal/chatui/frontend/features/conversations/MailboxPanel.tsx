@@ -110,14 +110,17 @@ function caption(item: Outgoing) {
 export function MailboxPanel({
   chat,
   onOpenChat,
+  multi,
+  closeDelegate,
 }: {
   chat: string;
   onOpenChat: (id: string) => void;
+  multi:boolean;
+  closeDelegate:()=>void;
 }) {
   const runtime = useRuntime();
   const [status, setStatus] = useState<Status | null>(null);
   const [canvas, showCanvas] = useState(false);
-  const [multi, setMulti] = useState(false);
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false);
   const [target, setTarget] = useState(""),
@@ -202,9 +205,6 @@ export function MailboxPanel({
             协作图
           </Button>
         )}
-        <Button variant="outline" onClick={() => setMulti(true)}>
-          交给 Core 核对
-        </Button>
       </div>
       {canvas && !!status?.outgoing.length && (
         <Dialog open onOpenChange={showCanvas}>
@@ -485,9 +485,9 @@ export function MailboxPanel({
         <DelegateCores
           chat={chat}
           members={(status?.members || []).map((m) => m.core_id)}
-          onClose={() => setMulti(false)}
+          onClose={closeDelegate}
           onSingle={() => {
-            setMulti(false);
+            closeDelegate();
             setPreview(null);
             setOpen(true);
           }}

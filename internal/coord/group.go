@@ -15,17 +15,19 @@ import (
 func (s *Server) groupRoomID() string { return "group-room-" + s.Mailbox.CoordID }
 
 type GroupView struct {
-	MemberNames   map[string]string `json:"member_names,omitempty"`
-	NamesRevision int64             `json:"names_revision,omitempty"`
-	State         string            `json:"state"`
-	GroupID       string            `json:"group_id,omitempty"`
-	Self          string            `json:"self,omitempty"`
-	Owner         string            `json:"owner,omitempty"`
-	Revision      int64             `json:"revision,omitempty"`
-	Members       []string          `json:"members,omitempty"`
-	Paired        []string          `json:"paired,omitempty"`
-	Web           bool              `json:"web,omitempty"`
-	Paused        bool              `json:"paused,omitempty"`
+	MemberAvatars  map[string]string `json:"member_avatars,omitempty"`
+	AvatarRevision int64             `json:"avatar_revision,omitempty"`
+	MemberNames    map[string]string `json:"member_names,omitempty"`
+	NamesRevision  int64             `json:"names_revision,omitempty"`
+	State          string            `json:"state"`
+	GroupID        string            `json:"group_id,omitempty"`
+	Self           string            `json:"self,omitempty"`
+	Owner          string            `json:"owner,omitempty"`
+	Revision       int64             `json:"revision,omitempty"`
+	Members        []string          `json:"members,omitempty"`
+	Paired         []string          `json:"paired,omitempty"`
+	Web            bool              `json:"web,omitempty"`
+	Paused         bool              `json:"paused,omitempty"`
 }
 
 type GroupPost struct {
@@ -41,10 +43,11 @@ type GroupPost struct {
 }
 
 type GroupHistory struct {
-	NamesRevision int64       `json:"names_revision,omitempty"`
-	Posts         []GroupPost `json:"posts"`
-	More          bool        `json:"more"`
-	Revision      int64       `json:"revision"`
+	AvatarRevision int64       `json:"avatar_revision,omitempty"`
+	NamesRevision  int64       `json:"names_revision,omitempty"`
+	Posts          []GroupPost `json:"posts"`
+	More           bool        `json:"more"`
+	Revision       int64       `json:"revision"`
 }
 
 func groupHistory(ctx context.Context, tx *sql.Tx, r Record, before int64) (GroupHistory, error) {
@@ -99,6 +102,7 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 	}
 	v = GroupView{State: "unconfigured", GroupID: s.Mailbox.CoordID, Self: core}
 	if exists {
+		v.MemberAvatars, v.AvatarRevision = room.MemberAvatars, room.AvatarRevision
 		v.MemberNames, v.NamesRevision = room.MemberNames, room.NamesRevision
 		v.State, v.Owner, v.Revision, v.Web, v.Paused = "ready", r.Owner, r.Revision, room.Web, room.Paused
 		v.Members = append([]string{r.Owner}, room.Members...)
@@ -155,6 +159,11 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 			r = Record{Kind: "room", Owner: core, ID: roomID}
 		}
 		room.Title, room.Group, room.Web, room.Members = "Core 群聊", true, c.Enabled, members
+		for id := range room.MemberAvatars {
+			if !member(id, core, members) {
+				delete(room.MemberAvatars, id)
+			}
+		}
 		for id := range room.MemberNames {
 			if !member(id, core, members) {
 				delete(room.MemberNames, id)
@@ -166,6 +175,31 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 		v.State, v.Owner, v.Revision, v.Web = "ready", core, r.Revision, room.Web
 		v.Members = append([]string{core}, members...)
 		return v, nil, nil
+	case "avatar":
+		if !exists || r.Owner != core || !slices.Contains(v.Members, c.ID) {
+			return v, nil, fail("forbidden")
+		}
+		if c.Revision != r.Revision || c.AvatarRevision != room.AvatarRevision {
+			return v, nil, fail("stale_revision")
+		}
+		if !corename.ValidAvatar(c.Title) {
+			return v, nil, fail("invalid_avatar")
+		}
+		if room.MemberAvatars[c.ID] == c.Title {
+			return v, nil, nil
+		}
+		if room.MemberAvatars == nil {
+			room.MemberAvatars = map[string]string{}
+		}
+		if c.Title == "" {
+			delete(room.MemberAvatars, c.ID)
+		} else {
+			room.MemberAvatars[c.ID] = c.Title
+		}
+		room.AvatarRevision++
+		_, err := tx.ExecContext(ctx, "UPDATE collaboration.records SET body=$1 WHERE id=$2", string(encode(room)), roomID)
+		v.MemberAvatars, v.AvatarRevision = room.MemberAvatars, room.AvatarRevision
+		return v, nil, err
 	case "rename":
 		if !exists || r.Owner != core || !slices.Contains(v.Members, c.ID) {
 			return v, nil, fail("forbidden")
@@ -230,6 +264,7 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 		if op == "posts" {
 			history, err := groupHistory(ctx, tx, r, c.After)
 			history.NamesRevision = room.NamesRevision
+			history.AvatarRevision = room.AvatarRevision
 			return history, nil, err
 		}
 		if room.Paused || c.Revision != r.Revision {
