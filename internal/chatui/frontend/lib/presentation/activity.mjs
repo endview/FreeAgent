@@ -55,7 +55,12 @@ export function activityTitle(item) {
     network_request: "请求网络",
     web_search: "搜索网页",
     web_fetch: "读取网页",
-    web_search: "搜索网页",
+    planning: "规划任务",
+    replanning: "调整计划",
+    synthesis: "汇总结果",
+    verification: "核实结果",
+    file_delete: "删除文件",
+    workflow: "运行工作流",
     memory_read: "读取记忆",
     memory_write: "更新记忆",
   };
@@ -110,4 +115,30 @@ export function recentActivity(items, turnState, tracked) {
           (tracked.records[a.key]?.updated || a.sequence || 0),
     )
     .slice(0, 3);
+}
+
+// The snapshot can overlap its attention window or omit earlier attempts.
+export function turnMetrics(turn) {
+  const items = [...new Map(
+    [...(turn.attention_activity || []), ...turn.activity].map(item => [item.key, item]),
+  ).values()];
+  const models = items.filter(item => item.kind !== "tool" && item.kind !== "workflow");
+  const tools = items.filter(item =>
+    item.kind === "tool" && item.resolution !== "not_dispatched" &&
+    (item.outcome?.dispatched ?? ["dispatched","finished","completed","succeeded"].includes(item.status))
+  );
+  const partial = Boolean(turn.activity_has_earlier);
+  const sum = (field) => {
+    if (partial || !models.length) return undefined;
+    const values = models.map(item => item.usage?.[field]);
+    if (!values.every(value => Number.isSafeInteger(value) && value >= 0)) return undefined;
+    return values.reduce((total,value) => total+value,0);
+  };
+  return {
+    items, partial, models: models.length, tools: tools.length,
+    input:sum("input_tokens"), output:sum("output_tokens"), total:sum("total_tokens"),
+    reasoning:sum("reasoning_tokens"), cache:sum("cache_read_tokens"),
+    lastTool:tools.at(-1),
+    waiting:turn.attention_count ?? items.filter(item=>attentionState(activityState(item,turn.state))).length,
+  };
 }

@@ -4,10 +4,12 @@ A small local harness for persistent conversations and model-driven file work.
 One CLI, one model/tool loop, one PostgreSQL store. Built-in file tools work without
 installing an MCP server. An optional loopback Chat uses the same TaskService.
 
-The published development release is **v9.0.0-dev.7**. See the
-[Windows / Linux downloads](https://github.com/endview/FreeAgent/releases/tag/v9.0.0-dev.7)
-and [channel validation](docs/VALIDATION_V9_W5_2026-11-22.md). The paired Core and channel programs use wire v4. Telegram preserves unconfirmed updates, records definitive route refusals, and shows inbound progress separately from connection health. Hytron's standing instance remains on dev.6. Live topic and two-account acceptance is still required for v9.0.0.
-It includes the search release and optional
+The **v9.1.0-dev.7** development candidate brings the conversation workbench,
+file preview and execution traces together. See the [release notes (Chinese)](docs/RELEASE_NOTES_V9_1_0_DEV_7.md)
+and [published Windows and Linux packages](https://github.com/endview/FreeAgent/releases).
+This is a prerelease. Use the Core and channel binaries from the same package.
+
+FreeAgent includes search and optional
 [Browser and Windows Computer Use previews](docs/AUTOMATION_EXTENSIONS.md),
 distributed as separate extensions without browser/desktop runtime dependencies
 in the ordinary Core.

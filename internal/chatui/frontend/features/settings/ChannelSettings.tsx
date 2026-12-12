@@ -244,10 +244,6 @@ export default function ChannelSettings() {
   }
   return (
     <>
-      <p className="settings-intro">
-        默认一个 Bot 连接一个
-        Core。只有显式配置的账号才会启动渠道进程；模型与权限仍由 Core 管理。
-      </p>
       {resource.value ? (
         <>
           {(resource.value.config.connections || []).map((item) => (
@@ -283,7 +279,7 @@ export default function ChannelSettings() {
               {item.source === "telegram" && (
                 <fieldset className="channel-options" disabled={busy}>
                   <legend>消息与互动</legend>
-                  <p className="form-hint">勾选后即时保存，仅影响此连接。</p>
+                  <p className="form-hint">即时保存</p>
                   <div className="channel-options-grid">
                     <label className="check-line">
                       <input

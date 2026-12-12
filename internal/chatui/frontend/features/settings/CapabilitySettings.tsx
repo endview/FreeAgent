@@ -82,9 +82,9 @@ export function MCPSettings() {
   return (
     <>
       <p className="settings-intro">
-        MCP 服务按需运行；新配置默认不信任服务声明的只读提示。
+        默认不信任 MCP 声明的只读属性。
       </p>
-      <div className="providers-layout">
+      <div className={`providers-layout${resource.value.servers.length ? "" : " resource-empty"}`}>
         <nav className="provider-list" aria-label="MCP 服务">
           {resource.value.servers.map((item) => (
             <button
@@ -398,7 +398,7 @@ export function SkillSettings() {
   return (
     <>
       <p className="settings-intro">
-        全局启用后，在输入区选择本轮使用的 Skill。工作区内容需要显式信任。
+        工作区 Skill 需单独授权。
       </p>
       <form
         className="inline-form"
@@ -425,7 +425,7 @@ export function SkillSettings() {
         </Button>
       </form>
       <Result error={error} />
-      <div className="providers-layout">
+      <div className={`providers-layout${resource.value.skills.length ? "" : " resource-empty"}`}>
         <nav className="provider-list" aria-label="Skill 列表">
           {resource.value.skills.map((item) => (
             <button
@@ -521,7 +521,9 @@ export function SkillSettings() {
               </Button>
             </>
           ) : (
-            <p className="form-hint">选择一个 Skill 查看内容和状态。</p>
+            <p className="form-hint">
+              {resource.value.skills.length ? "选择一个 Skill 查看内容和状态。" : "暂无 Skill"}
+            </p>
           )}
         </section>
       </div>
@@ -545,7 +547,7 @@ export function ExtensionSettings() {
   return (
     <>
       <p className="settings-intro">
-        扩展按需启动。停用保留数据；启用扩展不会扩大工具权限。
+        停用保留数据，启用不扩大工具权限。
       </p>
       <details
         className="extension-import"
@@ -580,7 +582,7 @@ export function ExtensionSettings() {
         </form>
       </details>
       <Result error={error} />
-      <div className="providers-layout">
+      <div className={`providers-layout${resource.value.extensions.length ? "" : " resource-empty"}`}>
         <nav className="provider-list" aria-label="扩展列表">
           {resource.value.extensions.map((item) => (
             <button
@@ -601,7 +603,9 @@ export function ExtensionSettings() {
               onSaved={reload}
             />
           ) : (
-            <p className="form-hint">选择一个扩展查看状态和配置。</p>
+            <p className="form-hint">
+              {resource.value.extensions.length ? "选择一个扩展查看状态和配置。" : "暂无扩展"}
+            </p>
           )}
         </section>
       </div>

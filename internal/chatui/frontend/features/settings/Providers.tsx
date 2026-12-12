@@ -80,13 +80,11 @@ export default function Providers({ onUseModel }: { onUseModel: () => void }) {
   const profile = resource.value.profiles.find((item) => item.id === selected);
   return (
     <>
-      <p className="settings-intro">
-        按需开启 Provider。保存配置不会自动发送模型请求。
-      </p>
       <div
         className={`providers-layout ${!resource.value.profiles.length ? "resource-empty" : ""}`}
       >
         <nav className="provider-list" aria-label="Provider 配置">
+          <strong className="resource-heading">Provider <span>{resource.value.profiles.length}</span></strong>
           {resource.value.profiles.map((item) => (
             <button
               key={item.id}
@@ -98,7 +96,7 @@ export default function Providers({ onUseModel }: { onUseModel: () => void }) {
               <small>{item.base_url}</small>
             </button>
           ))}
-          <Button variant="outline" onClick={() => choose("")}>
+          <Button variant="outline" aria-pressed={!profile} onClick={() => choose("")}>
             <Plus size={15} />
             新增 Provider
           </Button>
@@ -389,7 +387,7 @@ function ProviderEditor({
             {profile && (
               <button
                 type="button"
-                aria-label="删除 Provider"
+                title="删除 Provider" aria-label="删除 Provider"
                 onClick={removeProvider}
               >
                 <Trash2 size={16} />
@@ -426,7 +424,7 @@ function ProviderEditor({
               <span>
                 启用此 Provider
                 <small className="form-hint">
-                  开关立即保存；下面的连接配置需单独保存。
+                  即时生效
                 </small>
               </span>
               <Toggle
@@ -487,7 +485,7 @@ function ProviderEditor({
                 hint={
                   profile?.hint
                     ? `已保存 ****${profile.hint}，留空保持不变`
-                    : "秘密草稿只保留在当前页面内存中"
+                    : "仅在当前页面暂存"
                 }
               >
                 <input
@@ -513,14 +511,14 @@ function ProviderEditor({
               无需 Key（仅回环服务）
             </label>
           )}
-          <Field label="备注">
+          <details className="provider-notes" open={Boolean(profile?.note)}><summary>备注</summary><Field label="备注">
             <textarea
               rows={2}
               maxLength={200}
               value={form.note}
               onChange={(event) => field("note", event.target.value)}
             />
-          </Field>
+          </Field></details>
           {firstModelSetup && (
             <div className="form-grid">
               <Field label="首个模型">
@@ -568,11 +566,7 @@ function ProviderEditor({
               dirty={dirty}
               busy={busy}
               cleanLabel={profile ? undefined : "尚未创建配置"}
-              hint={
-                dirty
-                  ? "切页保留草稿；刷新或关闭前请保存。"
-                  : "测试连接只检查配置，不会自动保存。"
-              }
+              hint={dirty ? "刷新前请保存修改。" : undefined}
             />
             <div className="provider-actions">
               <Button
@@ -590,6 +584,7 @@ function ProviderEditor({
               <Button
                 type="button"
                 variant="ghost"
+                title="读取已保存的配置"
                 disabled={busy}
                 onClick={() =>
                   void perform(async () => {
@@ -622,7 +617,7 @@ function ProviderEditor({
                 }
               >
                 <RefreshCw size={16} aria-hidden="true" />
-                读取已保存的配置
+                <span className="sr-only">读取已保存的配置</span>
               </Button>
             </div>
           </div>
@@ -638,7 +633,7 @@ function ProviderEditor({
             <h2>模型</h2>
             {profile && (
               <button
-                aria-label="重新获取模型"
+                title="重新获取模型" aria-label="重新获取模型"
                 disabled={busy}
                 onClick={() =>
                   void perform(async () => {
@@ -723,7 +718,7 @@ function ProviderEditor({
           </ul>
           {!profile && (
             <p className="form-hint">
-              先保存 Provider，再添加可用模型。测试不会清空当前表单。
+              保存 Provider 后可添加模型。
             </p>
           )}
           {recommendations.length > 0 && (
@@ -882,9 +877,6 @@ function ModelOptions({
           }
         />
       </Field>
-      <p className="form-hint">
-        窗口、输出额度和思考设置使用下面同一个保存按钮；保存后影响新请求。
-      </p>
       {conflict && (
         <p className="inline-warning">
           模型配置已在其他位置更新。草稿仍保留，请核对后重新载入当前配置。
@@ -902,7 +894,7 @@ function ModelOptions({
         </p>
       )}
       <p className="form-hint">
-        下面是显式能力声明，不代表真实 Provider 已验收。
+        能力声明未经服务商验证。
       </p>
       <div className="form-grid">
         {(
@@ -1042,7 +1034,7 @@ function ModelOptions({
               }
             />
             <p className="form-hint">
-              辅助设置用于上下文压缩和已开启的扩展分析；主回答独立。服务商默认表示不发送思考参数，不代表关闭。摘要字节上限不等于模型输出额度。这里只记录请求档位，服务端未返回时不视为已验证。
+              辅助思考用于压缩和扩展分析。“服务商默认”不指定思考参数，并非关闭。
             </p>
             <p className="form-hint">
               {model.reasoning_info ? (

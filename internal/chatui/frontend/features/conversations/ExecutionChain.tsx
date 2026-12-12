@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
+  Cpu,
+  Wrench,
+  Workflow,
+  ListTree,
+  Globe,
+  FileText,
   ChevronDown,
   CircleHelp,
   CirclePause,
@@ -16,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { TraceCanvas } from "./TraceCanvas";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api/client";
 import type { Activity, Turn } from "@/lib/api/types";
@@ -81,7 +88,9 @@ function Record({
           <time>
             {item.duration_ms === undefined
               ? ""
-              : `${(item.duration_ms / 1000).toFixed(1)}s`}
+              : item.duration_ms < 1000
+                ? `${item.duration_ms} ms`
+                : `${(item.duration_ms / 1000).toFixed(1)} s`}
           </time>
           <ChevronDown size={13} />
         </summary>
@@ -191,15 +200,18 @@ export function ExecutionChain({
   chat,
   turn,
   focus = "",
+  initialGraph = false,
   onClose,
   onInspect,
 }: {
   chat: string;
   turn: Turn;
   focus?: string;
+  initialGraph?: boolean;
   onClose: () => void;
   onInspect: () => void;
 }) {
+  const [graph, setGraph] = useState(initialGraph);
   const [older, setOlder] = useState<Activity[]>([]),
     [filter, setFilter] = useState("all"),
     [busy, setBusy] = useState(false),
@@ -287,7 +299,7 @@ export function ExecutionChain({
       }}
     >
       <DialogContent
-        className="execution-chain-dialog"
+        className={"execution-chain-dialog" + (graph ? " graph-open" : "")}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           if (trigger.current?.isConnected)
@@ -307,10 +319,21 @@ export function ExecutionChain({
         <DialogHeader>
           <DialogTitle>完整执行链条</DialogTitle>
           <DialogDescription>
-            按执行顺序查看；展开单项可核对结果与耗时。
+            {turn.steps} 步 · {(turn.elapsed_ms / 1000).toFixed(1)} 秒 ·{" "}
+            {turn.model_name || turn.model_id || "型号未记录"}
           </DialogDescription>
         </DialogHeader>
         <div className="chain-toolbar">
+          <div role="group" aria-label="执行视图">
+            <button aria-pressed={graph} onClick={() => setGraph(true)}>
+              <Workflow size={14} />
+              执行图
+            </button>
+            <button aria-pressed={!graph} onClick={() => setGraph(false)}>
+              <ListTree size={14} />
+              时间线
+            </button>
+          </div>
           <div role="group" aria-label="链条筛选">
             <button
               aria-pressed={filter === "all"}
@@ -346,17 +369,60 @@ export function ExecutionChain({
               <button onClick={loadMore}>重试读取</button>
             </p>
           )}
-          <ol className="chain-records">
-            {displayed.map((item) => (
-              <Record
-                key={item.key}
-                item={item}
-                chat={chat}
-                turnState={turn.state}
-                focus={focus === item.key}
-              />
-            ))}
-          </ol>
+          {graph ? (
+            <TraceCanvas
+              focus={focus}
+              nodes={displayed.map((item) => {
+                const status = activityState(item, turn.state);
+                const Icon =
+                  item.kind !== "tool"
+                    ? Cpu
+                    : item.name?.startsWith("file_")
+                      ? FileText
+                      : item.name?.startsWith("web_")
+                        ? Globe
+                        : Wrench;
+                return {
+                  id: item.key,
+                  title: activityTitle(item),
+                  subtitle:
+                    item.target || item.model_name || item.name || item.kind,
+                  label: activityLabels[status],
+                  status,
+                  order: item.sequence || items.indexOf(item) + 1,
+                  icon: <Icon size={16} />,
+                  duration:
+                    item.duration_ms === undefined
+                      ? ""
+                      : item.duration_ms < 1000
+                        ? item.duration_ms + " ms"
+                        : (item.duration_ms / 1000).toFixed(1) + " s",
+                };
+              })}
+              detail={(i) => (
+                <ol className="chain-records">
+                  <Record
+                    item={displayed[i]}
+                    chat={chat}
+                    turnState={turn.state}
+                    focus
+                  />
+                </ol>
+              )}
+            />
+          ) : (
+            <ol className="chain-records">
+              {displayed.map((item) => (
+                <Record
+                  key={item.key}
+                  item={item}
+                  chat={chat}
+                  turnState={turn.state}
+                  focus={focus === item.key}
+                />
+              ))}
+            </ol>
+          )}
           {!displayed.length && (
             <p className="empty-chain">
               {filter === "attention"

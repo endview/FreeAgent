@@ -1,12 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Blocks,
+  Globe,
+  FileText,
+  LoaderCircle,
+  Clock3,
+  AlertCircle,
   BookOpen,
   ChevronRight,
   Folder,
   ListTree,
   Plug,
   SlidersHorizontal,
+  Activity as Pulse,
+  Cpu,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ArrowRight,
+  Radio,
+  ShieldCheck,
   Wrench,
   X,
 } from "lucide-react";
@@ -24,21 +36,31 @@ import {
   activityLabels,
   activityState,
   activityTitle,
-  attentionState,
+  turnMetrics,
   recentActivity,
   trackActivityUpdates,
 } from "@/lib/presentation/activity.mjs";
-import { ActivityIcon } from "./ExecutionChain";
+
+const toolNames = {
+  file: "工作区文件",
+  network: "网络工具",
+  command_run: "命令执行",
+  memory: "记忆工具",
+};
 
 const permissionLabels = {
   none: "仅聊天",
-  ask: "每次询问",
-  workspace: "工作区",
-  full: "Full access",
+  ask: "修改前确认",
+  workspace: "工作区可写",
+  full: "完全访问",
 };
 export function TurnOverview({
   chat,
   turn,
+  permission,
+  nextModel,
+  historical,
+  onLatest,
   visible,
   mobile,
   onClose,
@@ -50,6 +72,10 @@ export function TurnOverview({
 }: {
   chat: string;
   turn?: Turn;
+  permission: keyof typeof permissionLabels;
+  nextModel: string;
+  historical: boolean;
+  onLatest: () => void;
   visible: boolean;
   mobile: boolean;
   onClose: () => void;
@@ -90,16 +116,8 @@ export function TurnOverview({
     run: string;
     updates: ReturnType<typeof trackActivityUpdates>;
   }>({ run: "", updates: trackActivityUpdates([]) });
-  const activities = useMemo(
-    () => [
-      ...new Map(
-        [...(turn?.attention_activity || []), ...(turn?.activity || [])].map(
-          (item) => [item.key, item],
-        ),
-      ).values(),
-    ],
-    [turn?.attention_activity, turn?.activity],
-  );
+  const metrics = useMemo(() => (turn ? turnMetrics(turn) : null), [turn]);
+  const activities = metrics?.items ?? [];
   const recent = useMemo(() => {
     const updates = trackActivityUpdates(
       activities,
@@ -108,11 +126,7 @@ export function TurnOverview({
     tracked.current = { run: turn?.key || "", updates };
     return recentActivity(activities, turn?.state || "", updates);
   }, [turn?.key, activities, turn?.state]);
-  const pending =
-    turn?.attention_count ??
-    (turn?.activity || []).filter((item) =>
-      attentionState(activityState(item, turn?.state)),
-    ).length;
+  const pending = metrics?.waiting ?? 0;
   const selection = turn?.capabilities;
   const groups = [
     {
@@ -171,7 +185,15 @@ export function TurnOverview({
   const content = (
     <>
       <div className="overview-heading">
-        <strong>本轮概览</strong>
+        <Pulse size={17} aria-hidden="true" />
+        <strong>
+          {turn ? (historical ? "历史轮次" : "本轮运行") : "运行环境"}
+        </strong>
+        {historical && (
+          <button className="back-live" onClick={onLatest}>
+            回到最新
+          </button>
+        )}
         <button
           aria-label="收起本轮概览"
           onClick={mobile ? onMobileClose : onClose}
@@ -179,20 +201,58 @@ export function TurnOverview({
           <X size={16} />
         </button>
       </div>
-      {turn ? (
+      {turn && metrics ? (
         <>
+          {historical && (
+            <p className="run-caption">
+              {turn.messages
+                .find((m) => m.role === "user")
+                ?.raw.slice(0, 100) || turn.key}
+            </p>
+          )}
+          <section className="overview-section run-summary">
+            {metrics.partial && <p>仅已加载记录</p>}
+            <dl className="run-stats">
+              <div>
+                <dt>耗时 / 秒</dt>
+                <dd>{(turn.elapsed_ms / 1000).toFixed(1)}</dd>
+              </div>
+              <div>
+                <dt>模型调用</dt>
+                <dd>{metrics.models}</dd>
+              </div>
+              <div>
+                <dt>工具调用</dt>
+                <dd>{metrics.tools}</dd>
+              </div>
+            </dl>
+          </section>
           <section className="overview-section">
             <div className="overview-label">
-              <strong>执行动态</strong>
+              <strong>执行轨迹</strong>
               <span>
                 {pending
                   ? `待处理 ${pending}${turn.attention_count === undefined && turn.activity_has_earlier ? "+" : ""}`
-                  : "最近动态"}
+                  : `共 ${turn.steps} 步`}
               </span>
             </div>
             <ol className="recent-activities" aria-label="最近执行动态">
               {recent.map((item) => {
                 const status = activityState(item, turn.state);
+                const Icon =
+                  status === "running"
+                    ? LoaderCircle
+                    : status === "waiting"
+                      ? Clock3
+                      : ["failed", "unknown"].includes(status)
+                        ? AlertCircle
+                        : item.kind === "model"
+                          ? Cpu
+                          : item.name?.startsWith("file_")
+                            ? FileText
+                            : item.name?.startsWith("web_")
+                              ? Globe
+                              : Wrench;
                 return (
                   <li
                     key={item.key}
@@ -201,13 +261,42 @@ export function TurnOverview({
                   >
                     <button
                       onClick={() => onChain(item.key)}
-                      title={`${activityTitle(item)} · ${activityLabels[status]}`}
+                      title={[
+                        activityTitle(item),
+                        item.target || item.model_name,
+                        activityLabels[status],
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     >
-                      <ActivityIcon status={status} />
+                      <span className="trace-symbol">
+                        <Icon
+                          size={15}
+                          className={status === "running" ? "spin" : ""}
+                        />
+                      </span>
                       <span className="activity-title">
                         {activityTitle(item)}
+                        {(item.target || item.model_name) && (
+                          <span className="activity-target">
+                            {item.target || item.model_name}
+                          </span>
+                        )}
                       </span>
-                      <span className="activity-status">
+                      {item.duration_ms !== undefined && (
+                        <time>
+                          {item.duration_ms < 1000
+                            ? `${item.duration_ms} ms`
+                            : `${(item.duration_ms / 1000).toFixed(1)} s`}
+                        </time>
+                      )}
+                      <span
+                        className={
+                          status === "done" && item.duration_ms !== undefined
+                            ? "sr-only"
+                            : "activity-status"
+                        }
+                      >
                         {activityLabels[status]}
                       </span>
                     </button>
@@ -228,115 +317,225 @@ export function TurnOverview({
               </button>
             )}
           </section>
-          <section className="overview-section">
-            <div className="overview-label">
-              本轮配置
-              <SlidersHorizontal size={14} />
-            </div>
-            <dl className="run-facts">
-              <div>
-                <dt>模型</dt>
-                <dd data-turn-model>
-                  {actualModels.join(" → ") ||
-                    turn.model_name ||
-                    turn.model_id ||
-                    "未记录"}
-                </dd>
+          {metrics.models > 0 && (
+            <section className="overview-section">
+              <div className="overview-label">
+                <strong>Token 用量</strong>
+                <span className="token-total">
+                  {metrics.total?.toLocaleString() ??
+                    (metrics.partial ? "历史不完整" : "总量未回显")}
+                </span>
               </div>
-              <div>
-                <dt>思考</dt>
-                <dd>{reasoningLabel}</dd>
+              <div className="usage-pair">
+                <span>
+                  <ArrowDownLeft size={15} />
+                  输入 <b>{metrics.input?.toLocaleString() ?? "—"}</b>
+                </span>
+                <span>
+                  <ArrowUpRight size={15} />
+                  输出 <b>{metrics.output?.toLocaleString() ?? "—"}</b>
+                </span>
               </div>
-              <div>
-                <dt>权限</dt>
-                <dd>
-                  {turn.permission
-                    ? permissionLabels[turn.permission.mode]
-                    : "未记录"}
-                </dd>
-              </div>
-            </dl>
-          </section>
+              {metrics.input !== undefined &&
+                metrics.output !== undefined &&
+                metrics.input + metrics.output > 0 && (
+                  <div className="usage-ratio" aria-hidden="true">
+                    <span
+                      style={{
+                        width: `${(100 * metrics.input) / (metrics.input + metrics.output)}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              {metrics.reasoning !== undefined && (
+                <p>推理 {metrics.reasoning.toLocaleString()}</p>
+              )}
+              {metrics.cache !== undefined && (
+                <p>读取缓存 {metrics.cache.toLocaleString()}</p>
+              )}
+            </section>
+          )}
         </>
       ) : (
         <section className="overview-section">
-          <p>发送后查看实际执行与本轮配置。</p>
+          <div className="overview-label">
+            <strong>当前连接</strong>
+            <Radio size={15} />
+          </div>
+          <dl className="run-facts">
+            <div>
+              <dt>Core</dt>
+              <dd>
+                {runtime.environment?.public_entry ? "远程" : "本机"} ·{" "}
+                {runtime.connected ? "已连接" : "正在连接"}
+              </dd>
+            </div>
+            <div>
+              <dt>空间权限</dt>
+              <dd>{permissionLabels[permission]}</dd>
+            </div>
+          </dl>
+          <button
+            className="capability-summary-row setup-choice"
+            onClick={() => onSettings("providers")}
+          >
+            <Cpu size={15} />
+            <span>模型</span>
+            <b>{nextModel || "未配置"}</b>
+            <ArrowRight size={14} />
+          </button>
+          <button
+            className="capability-summary-row"
+            onClick={() => onSettings("files")}
+          >
+            <ShieldCheck size={15} />
+            <span>文件范围</span>
+            <ChevronRight size={14} />
+          </button>
         </section>
       )}
-      <section className="overview-section">
-        <div className="overview-label">
-          当前对话上下文
-          <button onClick={onContext} disabled={!chat}>
-            查看
-            <ChevronRight size={13} />
-          </button>
-        </div>
-        {context ? (
-          <>
-            <div className="overview-usage">
-              <strong>
-                {occupancy === undefined ? "—" : Math.round(occupancy)}
-                <small>%</small>
-              </strong>
-              <span>
-                {context.last_request
-                  ? (context.window.tokens
-                      ? context.last_request.estimated_input_tokens
-                      : context.last_request.bytes
-                    ).toLocaleString()
-                  : "待请求"}{" "}
-                /{" "}
-                {(
-                  context.window.tokens || context.window.byte_limit
-                ).toLocaleString()}{" "}
-                {context.window.tokens ? "tokens" : "字节保护"}
+      {!turn && runtime.environment?.enabled_tools && (
+        <section className="overview-section">
+          <div className="overview-label">
+            <strong>内置工具</strong>
+            <span>全局开关</span>
+          </div>
+          {Object.entries(toolNames).map(([id, name]) => (
+            <button
+              key={id}
+              onClick={() => onSettings("tools")}
+              className="capability-summary-row"
+            >
+              <span>{name}</span>
+              <span
+                className={
+                  runtime.environment?.enabled_tools?.[id]
+                    ? "enabled-indicator"
+                    : ""
+                }
+              >
+                {runtime.environment?.enabled_tools?.[id] ? "已开启" : "未开启"}
               </span>
-            </div>
-            <progress
-              aria-label="上下文占用"
-              max={100}
-              value={Math.min(100, occupancy || 0)}
-            />
+              <ChevronRight size={13} />
+            </button>
+          ))}
+        </section>
+      )}
+      {chat && (
+        <section className="overview-section">
+          <div className="overview-label">
+            当前对话上下文
+            <button onClick={onContext} disabled={!chat}>
+              查看
+              <ChevronRight size={13} />
+            </button>
+          </div>
+          {context ? (
+            <>
+              <div className="overview-usage">
+                <strong>
+                  {occupancy === undefined ? "—" : Math.round(occupancy)}
+                  <small>%</small>
+                </strong>
+                <span>
+                  {context.last_request
+                    ? (context.window.tokens
+                        ? context.last_request.estimated_input_tokens
+                        : context.last_request.bytes
+                      ).toLocaleString()
+                    : "待请求"}{" "}
+                  /{" "}
+                  {(
+                    context.window.tokens || context.window.byte_limit
+                  ).toLocaleString()}{" "}
+                  {context.window.tokens ? "tokens" : "字节保护"}
+                </span>
+              </div>
+              {occupancy !== undefined && (
+                <progress
+                  aria-label="上下文占用"
+                  max={100}
+                  value={Math.min(100, occupancy || 0)}
+                />
+              )}
+              <p>
+                {context.automatic
+                  ? `自动压缩 ${context.window.automatic_percent}% 触发`
+                  : "自动压缩未开启"}
+                {context.automatic_paused ? " · 已暂停" : ""}
+                {context.compaction_state === "running" ? " · 压缩中" : ""}
+              </p>
+            </>
+          ) : (
             <p>
-              {context.automatic
-                ? `自动压缩 ${context.window.automatic_percent}% 触发`
-                : "自动压缩未开启"}
-              {context.automatic_paused ? " · 已暂停" : ""}
-              {context.compaction_state === "running" ? " · 压缩中" : ""}
+              {contextError
+                ? "上下文状态暂不可用，点击查看重试。"
+                : chat
+                  ? "正在读取上下文…"
+                  : "新对话尚无历史。"}
             </p>
-          </>
-        ) : (
-          <p>
-            {contextError
-              ? "上下文状态暂不可用，点击查看重试。"
-              : chat
-                ? "正在读取上下文…"
-                : "新对话尚无历史。"}
-          </p>
-        )}
-      </section>
-      <section className="overview-section">
-        <div className="overview-label">本轮可用能力</div>
-        {groups.map(({ id, name, Icon, count }) => (
-          <button
-            key={id}
-            className="capability-summary-row"
-            onClick={() => onSettings(id)}
-            title={`管理${name}，本轮记录保持不变`}
-          >
-            <Icon size={15} />
-            <span>{name}</span>
-            <span className="capability-count">
-              {turn
-                ? selection || id === "tools"
-                  ? `${count || 0} 项`
-                  : "未记录"
-                : "待发送"}
-            </span>
-            <ChevronRight size={12} />
-          </button>
-        ))}
-        <p>实际参与情况见执行链条。</p>
+          )}
+        </section>
+      )}
+      {turn && (
+        <section className="overview-section">
+          <div className="overview-label">
+            本轮配置
+            <SlidersHorizontal size={14} />
+          </div>
+          <dl className="run-facts">
+            <div>
+              <dt>模型</dt>
+              <dd data-turn-model>
+                {actualModels.join(" → ") ||
+                  turn.model_name ||
+                  turn.model_id ||
+                  "未记录"}
+              </dd>
+            </div>
+            <div>
+              <dt>思考</dt>
+              <dd>{reasoningLabel}</dd>
+            </div>
+            <div>
+              <dt>权限</dt>
+              <dd>
+                {turn.permission
+                  ? permissionLabels[turn.permission.mode]
+                  : "未记录"}
+              </dd>
+            </div>
+          </dl>
+        </section>
+      )}
+      <section className="overview-section capability-scope">
+        <div className="overview-label">
+          <strong>{turn ? "本轮可用能力" : "扩展能力"}</strong>
+          {!turn && <span>全局已启用</span>}
+        </div>
+        {groups
+          .filter((g) => turn || g.id !== "tools")
+          .map(({ id, name, Icon, count }) => (
+            <button
+              key={id}
+              className="capability-summary-row"
+              onClick={() => onSettings(id)}
+              title={`管理${name}，本轮记录保持不变`}
+            >
+              <Icon size={15} />
+              <span>{name}</span>
+              <span className="capability-count">
+                {turn
+                  ? selection || id === "tools"
+                    ? `${count || 0} 项`
+                    : "未记录"
+                  : runtime.environment?.capabilities
+                    ? `${runtime.environment.capabilities[id === "skills" ? "skills" : id === "mcp" ? "mcp_servers" : "extensions"].filter((entry) => entry.enabled).length} 项`
+                    : "未读取"}
+              </span>
+              <ChevronRight size={12} />
+            </button>
+          ))}
       </section>
       <div className="overview-workspace">
         <Folder size={15} />

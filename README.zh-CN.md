@@ -6,8 +6,8 @@ TaskService 与 PostgreSQL Store，基础文件操作不需要安装 MCP。
 
 开发分支指南：[多 Core 操作手册与实现说明](docs/MULTI_CORE_GUIDE.zh-CN.md)。包含本机 Web 初始化邮箱、A 分别委派 B/C 的完整示例、CLI 对照、权限、数据归属和恢复步骤；请先核对手册的适用提交。
 
-已发布 **v9.0.0-dev.7**：Telegram 确定拒绝先留记录，未确认的更新不跳过，诊断面板区分连接在线和入站推进。Core 和渠道程序成对使用 v4。dev.7 在 Hytron 独立验收，常驻实例仍是 dev.6。详见[渠道验收记录](docs/VALIDATION_V9_W5_2026-11-22.md)。正式版的真人话题和双账号验收仍待完成。
-[下载 Windows / Linux 便携包](https://github.com/endview/FreeAgent/releases/tag/v9.0.0-dev.7)
+当前开发候选版 **v9.1.0-dev.7** 把对话、成果阅读和执行追踪放进同一工作台。详见[本版说明](docs/RELEASE_NOTES_V9_1_0_DEV_7.md)。请配套使用同一版本的 Core 与渠道程序。
+[已发布的 Windows / Linux 便携包](https://github.com/endview/FreeAgent/releases)
 · [English](README.md) · [v8.0 实施记录](docs/FREEAGENT_V7_14_TO_V8_0_IMPLEMENTATION_PROGRESS.md)。
 
 下一正式版目标为 **v9.0.0**：[渠道聊天 Bot 实施计划与验收](docs/FREEAGENT_V9_0_CHANNEL_CHATBOT_PLAN_2026-11-22.md)。先发 TG 群诊断，再发私聊确认；每个工作包对应一个开发版并更新 Hytron。私聊、群聊、话题、授权工具和群内设置确认全部通过后才发正式版。目前仍是计划。

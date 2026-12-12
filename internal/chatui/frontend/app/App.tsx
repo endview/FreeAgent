@@ -6,12 +6,12 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import {
   Folder,
   ChevronRight,
   Search,
-  Plus,
   Moon,
   Sun,
   Settings2,
@@ -20,6 +20,9 @@ import {
   RefreshCw,
   Boxes,
   MessagesSquare,
+  HardDrive,
+  SquarePen,
+  Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -107,12 +110,22 @@ function WorkspaceApp() {
         (window as Window & { __freeagentInitialView?: { theme?: string } })
           .__freeagentInitialView?.theme ||
         localStorage.getItem("freeagent.theme");
-      return saved === "light" || saved === "dark" ? saved : "system";
+      return saved === "light" || saved === "system" ? saved : "dark";
     } catch {
       return "system";
     }
   });
   const loadedView = useRef("");
+  const [systemDark, setSystemDark] = useState(
+    () => matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+  useEffect(() => {
+    const media = matchMedia("(prefers-color-scheme: dark)");
+    const update = () => setSystemDark(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  const light = theme === "light" || (theme === "system" && !systemDark);
   const [side, setSide] = useState(232);
   const [reading, setReading] = useState(846);
   const [composerMax, setComposerMax] = useState(190);
@@ -323,32 +336,54 @@ function WorkspaceApp() {
     state.chats.find((item) => item.id === state.selected) ||
     state.snapshot?.view.conversation;
   const chats = state.chats;
+  const [searching, setSearching] = useState(false);
   const nav = (
     <>
-      <div className="brand">
-        <div className="brand-symbol">
+      <div
+        className="brand"
+        title={
+          state.environment?.server_version || state.snapshot?.server_version
+        }
+      >
+        <div className="brand-symbol" aria-hidden="true">
           <span />
           <span />
           <span />
         </div>
         <strong>FreeAgent</strong>
-        <span className="brand-version">
-          {(
-            state.environment?.server_version || state.snapshot?.server_version
-          )?.replace(/^v/, "") || ""}
-        </span>
+        <button
+          className="search-toggle"
+          title="搜索对话"
+          aria-label="查找对话"
+          aria-expanded={searching || !!query}
+          onClick={(e) => {
+            if (query || !searching) {
+              const input = e.currentTarget
+                .closest(".sidebar,.mobile-navigation")
+                ?.querySelector<HTMLInputElement>(".nav-search input");
+              setSearching(true);
+              requestAnimationFrame(() => input?.focus());
+            } else setSearching(false);
+          }}
+        >
+          <Search size={16} />
+        </button>
       </div>
       <Button
         variant="outline"
         className="new-chat"
         onClick={() => openChat("").catch(report)}
       >
-        <Plus size={17} />
+        <SquarePen size={16} />
         新对话
+        <Plus size={14} aria-hidden="true" />
       </Button>
-      <label className="nav-search">
+      <label className="nav-search" hidden={!searching && !query}>
         <Search size={16} />
         <input
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !query) setSearching(false);
+          }}
           aria-label="搜索对话"
           placeholder="搜索对话"
           value={query}
@@ -363,6 +398,26 @@ function WorkspaceApp() {
           }}
         />
       </label>
+      <div className="nav-work">
+        {" "}
+        <button
+          className={`nav-settings ${view === "rooms" ? "active" : ""}`}
+          aria-current={view === "rooms" ? "page" : undefined}
+          onClick={() => route("rooms", "")}
+        >
+          <MessagesSquare size={17} />
+          讨论室
+          <ChevronRight className="nav-settings-chevron" size={15} />
+        </button>
+        <button
+          className={`nav-settings ${view === "cores" ? "active" : ""}`}
+          aria-current={view === "cores" ? "page" : undefined}
+          onClick={() => route("cores", "instances")}
+        >
+          <Boxes size={17} />多 Core
+          <ChevronRight className="nav-settings-chevron" size={15} />
+        </button>
+      </div>
       <div className="space-heading">
         <Folder size={15} />
         <Choice
@@ -401,28 +456,6 @@ function WorkspaceApp() {
         </button>
       )}
       <div className="sidebar-footer">
-        <span className="connection-label">
-          <span className={state.connected ? "online-dot" : "offline-dot"} />
-          {remote ? "远程 Core" : "本地 Core"}
-          <span>{state.connected ? "已连接" : "重新连接中"}</span>
-        </span>
-        <button
-          className={`nav-settings ${view === "rooms" ? "active" : ""}`}
-          aria-current={view === "rooms" ? "page" : undefined}
-          onClick={() => route("rooms", "")}
-        >
-          <MessagesSquare size={17} />
-          讨论室
-          <ChevronRight className="nav-settings-chevron" size={15} />
-        </button>
-        <button
-          className={`nav-settings ${view === "cores" ? "active" : ""}`}
-          aria-current={view === "cores" ? "page" : undefined}
-          onClick={() => route("cores", "instances")}
-        >
-          <Boxes size={17} />多 Core
-          <ChevronRight className="nav-settings-chevron" size={15} />
-        </button>
         <button
           className={`nav-settings ${view === "settings" ? "active" : ""}`}
           onClick={() => {
@@ -437,21 +470,36 @@ function WorkspaceApp() {
           <ChevronRight className="nav-settings-chevron" size={15} />
         </button>
         <div className="footer-bottom">
-          <span title={state.environment?.workspace}>
-            工作区 /{" "}
-            {state.environment?.workspace?.split(/[\\/]/).pop() || "FreeAgent"}
-          </span>
+          <div className="core-identity">
+            <span className="connection-label">
+              <span
+                className={state.connected ? "online-dot" : "offline-dot"}
+              />
+              {remote ? "远程 Core" : "本地 Core"}
+              <span>{state.connected ? "已连接" : "重新连接中"}</span>
+            </span>
+            <span
+              className="workspace-path"
+              title={state.environment?.workspace}
+            >
+              <HardDrive size={13} aria-hidden="true" />
+              <span>
+                {state.environment?.workspace?.split(/[\\/]/).pop() || "工作区"}
+              </span>
+            </span>
+          </div>
           <button
             aria-label="切换主题"
-            onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+            title={light ? "切换至深色" : "切换至浅色"}
+            onClick={() => setTheme(light ? "dark" : "light")}
           >
-            {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
+            {light ? <Moon size={16} /> : <Sun size={16} />}
           </button>
         </div>
       </div>
     </>
   );
-  const workspaceHeader = (
+  const workspaceHeader = (tools?: ReactNode, settingsGroup?: string) => (
     <header className="workspace-header">
       <div className="breadcrumb">
         <button
@@ -462,29 +510,31 @@ function WorkspaceApp() {
         >
           <Menu size={20} />
         </button>
-        <Folder size={16} />
+        {settingsGroup ? <Settings2 size={16}/> : <Folder size={16} />}
         <span>
-          {view === "rooms"
+          {settingsGroup ? "设置" : view === "rooms"
             ? "多 Core"
             : view === "cores"
               ? "主机管理"
-              : (selected?.space_id &&
-                  state.spaces.find((space) => space.id === selected.space_id)
-                    ?.title) ||
-                "本地空间"}
+              : state.spaces.find(
+                  (space) =>
+                    space.id ===
+                    (selected?.space_id || state.navSpace || "local"),
+                )?.title || "本地空间"}
         </span>
         <ChevronRight size={13} />
-        <strong>
+        <strong role={view==="cores"?"heading":undefined} aria-level={view==="cores"?1:undefined}>
           {view === "rooms"
             ? "讨论室"
             : view === "cores"
               ? "多 Core"
               : view === "settings"
-                ? "设置"
+                ? settingsGroup
                 : selected?.title || "新对话"}
         </strong>
       </div>
       <div className="header-actions">
+        {tools}
         {remote && (
           <button
             aria-label="退出登录"
@@ -507,6 +557,7 @@ function WorkspaceApp() {
         {view !== "rooms" && (
           <button
             aria-label="刷新记录"
+            title="刷新记录"
             onClick={() =>
               Promise.all([loadNavigation(), loadSnapshot()]).catch(report)
             }
@@ -572,7 +623,9 @@ function WorkspaceApp() {
         </DialogContent>
       </Dialog>
       <main className="workspace" id="workspace-content" tabIndex={-1}>
-        {view !== "settings" && workspaceHeader}
+        {view !== "settings" &&
+          (view !== "chat" || state.retired) &&
+          workspaceHeader()}
         {state.refreshRequired && (
           <div className="update-notice">
             服务端已更新，请保存草稿后刷新页面。
@@ -636,7 +689,8 @@ function WorkspaceApp() {
                     : "",
                 );
               }}
-              header={workspaceHeader}
+              header={(group)=>workspaceHeader(undefined,group)}
+              light={light}
               space={managementSpace}
               initialSelected={managementSelected}
               onOpenChat={(id) => void openChat(id).catch(report)}
@@ -677,6 +731,7 @@ function WorkspaceApp() {
           </section>
         ) : (
           <ConversationPage
+            header={workspaceHeader}
             reading={reading}
             onReading={setReading}
             composerMax={composerMax}

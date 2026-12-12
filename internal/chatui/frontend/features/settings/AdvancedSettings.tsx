@@ -268,9 +268,6 @@ export default function AdvancedSettings() {
 
   return (
     <>
-      <p className="settings-intro">
-        这些设置作用于后续任务。先核对具体变更，再确认；拒绝或版本冲突保留原配置。
-      </p>
       {policies.map((policy) => (
         <PolicyEditor
           key={policy.id + ":" + (revisions?.["config." + policy.source] || 1)}

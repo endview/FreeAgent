@@ -4,7 +4,7 @@ try {
     window as Window & { __freeagentInitialView?: { theme?: string } }
   ).__freeagentInitialView;
   const theme =
-    native?.theme || localStorage.getItem("freeagent.theme") || "system";
+    native?.theme || localStorage.getItem("freeagent.theme") || "dark";
   document.documentElement.classList.toggle(
     "dark",
     theme === "dark" ||

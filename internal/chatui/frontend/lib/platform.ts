@@ -34,7 +34,7 @@ declare global {
   }
 }
 export const defaultView: ViewPreferences = {
-  theme: "system",
+  theme: "dark",
   sidebar: 232,
   reading: 846,
   composer: 190,

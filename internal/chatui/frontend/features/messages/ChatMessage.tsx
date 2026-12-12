@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { Copy, FileText, History, ChevronDown } from "lucide-react";
+import {
+  Copy,
+  FileText,
+  History,
+  ChevronDown,
+  BookOpen,
+  Download,
+} from "lucide-react";
+import type { OpenArtifact } from "@/features/conversations/ArtifactView";
 import { api } from "@/lib/api/client";
 import { downloadAttachment } from "@/lib/api/download";
 import type { ChatMessage as ChatMessageData } from "@/lib/api/types";
@@ -10,18 +18,18 @@ export function ChatMessage({
   message,
   chat,
   model,
-  elapsed,
   run,
   onRestart,
   onInspect,
+  onArtifact,
 }: {
   message: ChatMessageData;
   chat: string;
   model?: string;
-  elapsed: number;
   run: string;
   onRestart: (key: string, mode: string) => void;
   onInspect?: () => void;
+  onArtifact?: OpenArtifact;
 }) {
   const key = chat + ":" + message.key;
   const [raw, setRaw] = useState(fullMessages.get(key) || message.raw),
@@ -103,35 +111,62 @@ export function ChatMessage({
         </button>
       )}
       <div className="message-actions">
-        {assistant && (
-          <button disabled={exporting} onClick={exportMarkdown}>
-            <FileText size={13} />
-            {exporting ? "正在导出…" : "另存为 Markdown"}
+        {assistant && onArtifact && (
+          <button
+            className="read-artifact"
+            onClick={() => onArtifact({ chat, run, message })}
+            title="展开阅读"
+          >
+            <BookOpen size={15} />
+            展开
           </button>
         )}
-        <button onClick={copy}>
-          <Copy size={13} />
-          复制原文
+        {assistant && (
+          <button
+            disabled={exporting}
+            onClick={exportMarkdown}
+            title="另存为 Markdown"
+            aria-label={exporting ? "正在导出…" : "另存为 Markdown"}
+          >
+            <FileText size={15} />
+          </button>
+        )}
+        <button onClick={copy} aria-label="复制原文" title="复制原文">
+          <Copy size={15} />
         </button>
         <button
+          aria-label="从这里重新开始"
+          title="从这里重新开始"
           onClick={() =>
             onRestart(message.key, assistant ? "continue" : "rerun")
           }
         >
-          <History size={13} />
-          从这里重新开始
+          <History size={15} />
         </button>
-        {assistant && <span>{(elapsed / 1000).toFixed(1)} 秒</span>}
       </div>
       {message.attachments?.map((ref) => (
-        <button
-          key={ref.id}
-          className="attachment-chip"
-          onClick={() => downloadAttachment(chat, ref).catch(report)}
-        >
-          <FileText size={14} />
-          {ref.name}
-        </button>
+        <span key={ref.id} className="file-actions">
+          <button
+            className="attachment-chip"
+            onClick={() =>
+              onArtifact
+                ? onArtifact({ chat, run, file: ref })
+                : downloadAttachment(chat, ref).catch(report)
+            }
+          >
+            <FileText size={14} />
+            {ref.name}
+          </button>
+          {onArtifact && (
+            <button
+              aria-label={"下载 " + ref.name}
+              title="下载附件"
+              onClick={() => downloadAttachment(chat, ref).catch(report)}
+            >
+              <Download size={14} />
+            </button>
+          )}
+        </span>
       ))}
     </article>
   );

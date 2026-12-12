@@ -46,6 +46,7 @@ export interface ToolReceipt {
   detail?: string;
 }
 export interface Activity {
+  outcome?: { dispatched: boolean; completion_known: boolean };
   sequence?: number;
   started_at?: string;
   replacement?: string;
@@ -66,6 +67,7 @@ export interface Activity {
     output_tokens: number;
     total_tokens: number;
     reasoning_tokens?: number;
+    cache_read_tokens?: number;
   };
   key: string;
   kind: string;
@@ -89,6 +91,7 @@ export interface Confirmation {
   items?: {
     kind: string;
     target: string;
+    sha256?: string;
     old?: string;
     new?: string;
     fields?: Record<string, string>;

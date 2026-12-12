@@ -74,8 +74,7 @@ export default function CommandSessions() {
   return (
     <>
       <p className="settings-intro">
-        查看当前 Owner 管理的命令。停止只表示已请求终止，已有副作用和 UNKNOWN
-        记录保留。
+        停止请求不会撤销已执行的操作，未决记录保留。
       </p>
       {resource.value ? (
         <div className="command-session-list">

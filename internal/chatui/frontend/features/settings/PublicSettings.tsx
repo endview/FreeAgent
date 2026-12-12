@@ -132,8 +132,7 @@ function Editor({
   return (
     <>
       <p className="settings-intro">
-        公网与 Telegram 共用此 Core。启用入口前需配置 HTTPS
-        反向代理与管理员密码。
+        启用前需要 HTTPS 反向代理和管理员密码。
       </p>
       <p className="form-hint">
         监听：{info.listener_active ? "已启用" : "未启用"} · 密码：

@@ -30,9 +30,6 @@ export default function SpacesSettings() {
   }
   return (
     <>
-      <p className="settings-intro">
-        空间就是会话归类文件夹。外部聊天默认复用第一条对话；只有明确开启后才使用多对话。
-      </p>
       <form
         className="inline-form"
         onSubmit={(event) => {

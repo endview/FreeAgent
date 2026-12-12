@@ -14,6 +14,7 @@ const {chromium}=require('playwright');
   const oldChat=new URL(page.url()).searchParams.get('chat');rename='分支下一轮_'+tag;
   await page.locator('.user-message').last().getByRole('button',{name:'从这里重新开始',exact:true}).click();await page.getByText('Echo: '+rename,{exact:true}).waitFor();checks.branch_new_conversation=new URL(page.url()).searchParams.get('chat')!==oldChat;
   await input.fill('/compact');await page.getByRole('region',{name:'可用命令',exact:true}).waitFor();await page.getByRole('region',{name:'可用命令',exact:true}).getByRole('button').first().click();await page.getByRole('dialog').getByRole('heading',{name:'上下文管理',exact:true}).waitFor();checks.slash_context=true;await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'查找对话',exact:true}).click();
   await page.getByRole('textbox',{name:'搜索对话',exact:true}).fill('重命名_'+tag);await page.getByRole('list',{name:'会话列表',exact:true}).getByRole('button',{name:'重命名_'+tag,exact:true}).waitFor();checks.search=true;
   await page.getByRole('list',{name:'会话列表',exact:true}).getByRole('button',{name:'重命名_'+tag,exact:true}).click();await page.getByText('Echo: '+prompt,{exact:true}).waitFor();checks.original_history_kept=true;
   await page.reload();await page.getByText('Echo: '+prompt,{exact:true}).waitFor();checks.refresh=true;

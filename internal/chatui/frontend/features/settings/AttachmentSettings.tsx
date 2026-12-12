@@ -67,8 +67,7 @@ function Editor({ initial }: { initial: Policy }) {
   return (
     <>
       <p className="settings-intro">
-        附件不可变保存，历史引用由 Core
-        校验。删除后不能通过历史链接恢复，请先备份。
+        删除后无法通过历史链接恢复，请先备份。
       </p>
       <form
         onSubmit={(event) => {

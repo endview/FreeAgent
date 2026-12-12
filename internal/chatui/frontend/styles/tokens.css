@@ -3,73 +3,76 @@
 :root {
   color-scheme: light;
   --background: #ffffff;
-  --foreground: #272f3c;
+  --foreground: #20272b;
   --card: #ffffff;
-  --card-foreground: #252a32;
-  --primary: #4d61c5;
+  --card-foreground: #20272b;
+  --primary: #007467;
   --primary-foreground: #ffffff;
-  --secondary: #eef1f5;
-  --secondary-foreground: #333c49;
-  --muted: #f5f6f8;
-  --muted-foreground: #657080;
-  --accent: #eef1fb;
-  --accent-foreground: #4054b6;
+  --secondary: #ebefef;
+  --secondary-foreground: #394346;
+  --muted: #f3f6f6;
+  --muted-foreground: #59676e;
+  --accent: #e2f2ef;
+  --accent-foreground: #00695e;
   --destructive: #b53131;
   --destructive-foreground: #ffffff;
   --overlay: #000000;
-  --border: #e4e8ef;
-  --input: #cbd1dc;
-  --ring: #4d61c5;
-  --sidebar: #f1f3f7;
-  --subtle: #fafbfc;
+  --border: #dfe6e6;
+  --input: #bfcaca;
+  --ring: #007467;
+  --sidebar: #f4f6f6;
+  --subtle: #fafbfb;
   --success: #267252;
-  --warning: #91631b;
-  --warning-bg: #fbf6eb;
+  --warning: #965500;
+  --warning-bg: #fff4de;
   --failure-bg: #fdf0ef;
   --diff-add: #eef8f0;
   --diff-add-text: #286740;
   --diff-remove: #fff1f0;
   --diff-remove-text: #a24040;
-  --state-running: #2958d4;
-  --state-queued: #657080;
-  --state-waiting: #91631b;
+  --state-running: #1967c2;
+  --state-queued: #59676e;
+  --state-waiting: #965500;
   --state-unknown: #7843af;
   --state-failed: #b53131;
-  --state-cancelled: #657080;
+  --state-cancelled: #59676e;
   --state-completed: #267252;
   --unknown-bg: #f5effb;
-  --code-comment: #657080;
+  --code-comment: #59676e;
   --code-keyword: #a02942;
   --code-string: #16624c;
   --code-number: #934110;
-  --code-title: #2958d4;
+  --code-title: #1967c2;
   --shadow-subtle: #00000012;
   --shadow-dialog: #00000022;
   --shadow-menu: #00000011;
   --radius: 0.5rem;
+  --mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  --trace-output: #4c69b9;
 }
 .dark {
   color-scheme: dark;
-  --background: #212733;
-  --foreground: #e5eaf3;
-  --card: #20242c;
-  --card-foreground: #e0e4ec;
-  --primary: #a4baff;
-  --primary-foreground: #18264c;
-  --secondary: #2b313c;
-  --secondary-foreground: #dde3ed;
-  --muted: #222730;
-  --muted-foreground: #a4afc0;
-  --accent: #2c3651;
-  --accent-foreground: #c0cfff;
+  --trace-output: #92acff;
+  --background: #1a1c1f;
+  --foreground: #f3f5f6;
+  --card: #202326;
+  --card-foreground: #e6ebeb;
+  --primary: #71e2c3;
+  --primary-foreground: #092923;
+  --secondary: #25282c;
+  --secondary-foreground: #d8e2e1;
+  --muted: #202326;
+  --muted-foreground: #a1abb4;
+  --accent: #203932;
+  --accent-foreground: #81ecdb;
   --destructive: #ffaaaa;
   --destructive-foreground: #321818;
-  --border: #343c48;
-  --input: #515e70;
-  --ring: #a4baff;
-  --sidebar: #191e28;
-  --subtle: #1c212b;
-  --success: #8ed6b3;
+  --border: #303438;
+  --input: #454c51;
+  --ring: #71e2c3;
+  --sidebar: #141618;
+  --subtle: #151719;
+  --success: #8ed7af;
   --warning: #edc482;
   --warning-bg: #30291d;
   --failure-bg: #342326;
@@ -78,19 +81,19 @@
   --diff-remove: #3c272b;
   --diff-remove-text: #f1b5b9;
   --overlay: #000000;
-  --state-running: #a4baff;
-  --state-queued: #a4afc0;
+  --state-running: #9bbaff;
+  --state-queued: #a1abb4;
   --state-waiting: #edc482;
   --state-unknown: #d5afff;
   --state-failed: #ffaaaa;
-  --state-cancelled: #a4afc0;
-  --state-completed: #8ed6b3;
+  --state-cancelled: #a1abb4;
+  --state-completed: #8ed7af;
   --unknown-bg: #30223f;
-  --code-comment: #a4afc0;
+  --code-comment: #a1abb4;
   --code-keyword: #ff9dac;
   --code-string: #99d6ba;
   --code-number: #ffbf8e;
-  --code-title: #a4baff;
+  --code-title: #71e2c3;
   --shadow-subtle: #00000040;
   --shadow-dialog: #00000066;
   --shadow-menu: #00000040;
@@ -124,7 +127,7 @@ body {
   color: var(--foreground);
   background: var(--background);
   font:
-    14px/1.5 "Segoe UI",
+    14px/1.5 "Segoe UI Variable Text", "Segoe UI",
     "PingFang SC",
     "Microsoft YaHei UI",
     system-ui,
@@ -170,7 +173,7 @@ code,
 pre,
 time,
 kbd {
-  font-family: Consolas, "Cascadia Mono", monospace;
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
 button svg {

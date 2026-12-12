@@ -20,7 +20,7 @@ export default function MemorySettings() {
   if (!state.selected)
     return (
       <p className="settings-intro">
-        先打开一个对话，以确定 Memory 的归属和固定范围。
+        尚未选择对话。
       </p>
     );
   return <MemoryEditor key={state.selected} chat={state.selected} />;
@@ -76,8 +76,7 @@ function MemoryEditor({ chat }: { chat: string }) {
   return (
     <>
       <p className="settings-intro">
-        Memory 独立保存。固定内容按范围加入后续请求，每条最多 2 KiB，合计最多 8
-        KiB；占用最终由 Core 核算。
+        固定内容：每条最多 2 KiB，共 8 KiB。
       </p>
       <Button
         variant="outline"

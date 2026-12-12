@@ -6,6 +6,7 @@ import "@/styles/tokens.css";
 import "@/styles/workbench.css";
 import "@/styles/settings-navigation.css";
 import "@/styles/conversation.css";
+import "@/styles/studio.css";
 import { DesktopMenu } from "@/components/DesktopMenu";
 installPlatform();
 window.addEventListener("vite:preloadError", (event) => {

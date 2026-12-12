@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ChevronDown, Moon, Search, Sun, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, Moon, Search, Sun, X, ShieldCheck } from "lucide-react";
 import Providers from "./Providers";
 import SearchSettings from "./SearchSettings";
 import RuntimeSettings from "./RuntimeSettings";
@@ -21,40 +21,14 @@ import DeliverySettings from "./DeliverySettings";
 import ManagementPage from "@/features/conversations/Management";
 import { settingsGroups as groups } from "./navigation";
 import type { ViewPreferences } from "@/lib/platform";
-const scopes: Record<string, [string, string]> = {
-  general: ["当前客户端", "外观与布局即时保存，仅影响当前客户端。"],
-  search: [
-    "后续任务",
-    "搜索方式、连接和预算保存后生效；正在执行的任务保留原快照。",
-  ],
-  spaces: ["所选空间", "管理空间和会话。授权与当前选中的空间分别保存。"],
-  "space-content": [
-    "空间与会话",
-    "归类、移动或清理会话；空间信息与权限在“空间设置”中分别保存。",
-  ],
-  trash: ["会话回收站", "保留 7 天；恢复不会重新启动任务或主动发送。"],
-  retained: [
-    "保留的执行证据",
-    "这些记录用于核验与防止重复执行，不是可恢复的会话。",
-  ],
-  memory: ["按条目范围", "每条内容有自己的可见范围；固定与会话选择分别生效。"],
-  extensions: [
-    "扩展与会话",
-    "全局启用决定扩展是否可用；当前对话选择决定是否参与回答。",
-  ],
-  providers: [
-    "Provider 与模型",
-    "启用开关即时保存；连接配置、模型与思考参数分别保存。",
-  ],
-  context: [
-    "Core 默认设置",
-    "保存后用于后续请求。当前对话的占用与手动压缩在输入区查看。",
-  ],
-  sessions: ["当前 Owner", "查看正在运行的后台命令；停止操作会影响对应进程。"],
-  channels: ["所选渠道", "连接、准入和空间权限分别设置。"],
-  delivery: ["所选目标", "只向明确授权的目标投递，主动规则单独开启。"],
-  data: ["当前数据目录", "状态来自当前 Core，备份与恢复各自单独执行。"],
-  diagnosis: ["当前 Core", "检查当前运行环境与连接状态。"],
+const scopeLabels: Record<string,string> = {
+  general: "当前客户端",
+  permissions:"Core 默认权限",
+  context:"后续请求",
+  tools:"全局工具",
+  files:"全局范围",
+  trash:"保留 7 天",
+  sessions:"当前 Core",
 };
 const keywords: Record<string, string> = {
   general: "主题 深色 浅色 外观 宽度 布局 工作区",
@@ -81,6 +55,7 @@ export default function SettingsPage({
   preferences,
   onPreferences,
   header,
+  light,
   space,
   initialSelected,
   onOpenChat,
@@ -91,7 +66,8 @@ export default function SettingsPage({
   onSection: (section: string) => void;
   preferences: ViewPreferences;
   onPreferences: (value: ViewPreferences) => void;
-  header: ReactNode;
+  header: (group: string) => ReactNode;
+  light: boolean;
   space: string;
   initialSelected: string;
   onOpenChat: (id: string) => void;
@@ -102,9 +78,9 @@ export default function SettingsPage({
   const activeSection = section === "spaces" ? "space-content" : section;
   const activeGroup = groups.find((group) =>
     group.entries.some((entry) => entry.id === activeSection),
-  )?.id;
+  );
   const [expanded, setExpanded] = useState(
-    () => new Set(activeGroup ? [activeGroup] : []),
+    () => new Set(activeGroup ? [activeGroup.id] : []),
   );
   const [detail, setDetail] = useState(
     () =>
@@ -132,12 +108,9 @@ export default function SettingsPage({
     content.current?.scrollTo({ top: 0 });
   }, [section]);
   useEffect(() => {
-    if (activeGroup) setExpanded((old) => new Set([...old, activeGroup]));
+    if (activeGroup) setExpanded((old) => new Set([...old, activeGroup.id]));
   }, [activeGroup, section]);
-  const [scope, scopeHint] = scopes[activeSection] || [
-    "Core 默认设置",
-    "保存后用于后续任务；正在执行的任务保留已采用的配置。",
-  ];
+  const scope = scopeLabels[activeSection];
   const visibleGroups = groups
     .map((group) => ({
       ...group,
@@ -148,18 +121,23 @@ export default function SettingsPage({
       ),
     }))
     .filter((group) => group.entries.length);
-  const title =
+  const currentEntry =
     groups
       .flatMap((item) => item.entries)
-      .find((entry) => entry.id === activeSection)?.name || "设置";
+      .find((entry) => entry.id === activeSection);
+  const title = currentEntry?.name || "设置";
+  const Icon = currentEntry?.icon || ShieldCheck;
   return (
     <div className={`settings-layout ${detail ? "mobile-detail-active" : ""}`}>
       <nav className="settings-nav" aria-label="设置分类" ref={navigation}>
         <div className="settings-nav-heading">
-          <h1>设置</h1>
-          <button className="settings-nav-return" onClick={onReturnChat}>
-            <ArrowLeft size={14} aria-hidden="true" />
-            返回对话
+          <div className="brand">
+            <div className="brand-symbol" aria-hidden="true"><span/><span/><span/></div>
+            <strong>FreeAgent</strong>
+          </div>
+          <button className="settings-nav-return" onClick={onReturnChat} title="返回对话" aria-label="返回对话">
+            <ArrowLeft size={16} aria-hidden="true" />
+            <span>返回对话</span>
           </button>
         </div>
         <div className="settings-search">
@@ -239,17 +217,18 @@ export default function SettingsPage({
           )}
         </div>
         <div className="settings-nav-footer">
-          <span>FreeAgent</span>
+          <span>外观</span>
           <button
             aria-label="切换主题"
+            title={light ? "切换至深色" : "切换至浅色"}
             onClick={() =>
               onPreferences({
                 ...preferences,
-                theme: preferences.theme === "light" ? "dark" : "light",
+                theme: light ? "dark" : "light",
               })
             }
           >
-            {preferences.theme === "light" ? (
+            {light ? (
               <Moon size={16} />
             ) : (
               <Sun size={16} />
@@ -258,14 +237,14 @@ export default function SettingsPage({
         </div>
       </nav>
       <div className="settings-main">
-        {header}
+        {header(activeGroup?.title || "设置")}
         <section
           id="settings-detail"
           className="settings-detail"
           ref={content}
           aria-label={title}
         >
-          <div className="settings-content">
+          <div className="settings-content" data-section={section}>
             <button
               className="settings-back"
               onClick={() => {
@@ -284,12 +263,13 @@ export default function SettingsPage({
               返回设置列表
             </button>
             <div className="settings-heading">
+              <Icon size={20} aria-hidden="true" />
               <h1 ref={heading} tabIndex={-1}>
                 {title}
               </h1>
-              <span className="scope-label">{scope}</span>
+              {scope && <span className="scope-label">{scope}</span>}
             </div>
-            <p className="settings-scope-hint">{scopeHint}</p>
+            {section === "retained" && <p className="settings-intro">仅供核验，不能恢复为会话。</p>}
             {section === "advanced" ? (
               <AdvancedSettings />
             ) : section === "general" ? (

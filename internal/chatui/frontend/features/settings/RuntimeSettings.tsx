@@ -249,8 +249,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
         {section === "permissions" && (
           <>
             <p className="settings-intro">
-              运行时基础策略不会授予空间权限。当前空间的权限在对话输入区调整；新空间从
-              None 开始。
+              不改变当前空间权限。新空间默认仅聊天。
             </p>
             <Field label="运行时基础模式">
               <Choice
@@ -266,29 +265,17 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
                 }
               />
             </Field>
-            <Field label="网络策略">
-              <Choice
-                label="网络策略"
-                value={value.network.mode || "restricted"}
-                options={[
-                  [
-                    value.network.mode || "restricted",
-                    value.network.mode || "restricted",
-                  ],
-                ]}
-                disabled
-                onChange={() => {}}
-              />
-            </Field>
-            <p className="form-hint">
-              网络请求的允许来源在“内置工具”中设置；本页不改变当前空间的授权。
-            </p>
+            <div className="setting-line">
+              <span>网络策略</span>
+              <strong>{({restricted:"受限",allowlist:"仅允许指定来源",unrestricted:"不限制"} as Record<string,string>)[value.network.mode || "restricted"] || value.network.mode}</strong>
+            </div>
+            <p className="form-hint">允许来源：内置工具 → 网络工具</p>
           </>
         )}
         {section === "files" && (
           <>
             <p className="settings-intro">
-              全局文件范围与工具权限分别生效。禁止路径优先；系统保护目录始终拒绝访问。
+              禁止路径优先，系统保护目录始终不可访问。
             </p>
             <Field label="文件访问范围">
               <Choice
@@ -381,7 +368,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
         {section === "tools" && (
           <>
             <p className="settings-intro">
-              只有启用的工具会进入新任务。开启工具仍需满足当前空间权限。
+              新任务仍受空间权限限制。
             </p>
             {(
               [
@@ -407,7 +394,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
             ))}
             <Field
               label="允许的网络来源（每行一个）"
-              hint="仅使用联网搜索时可以留空。普通 HTTP 工具需填写完整 http(s)://host[:port]，不含路径或查询。"
+              hint="格式：https://host[:port]。仅联网搜索可留空。"
             >
               <textarea
                 rows={5}
@@ -427,8 +414,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
         {section === "commands" && (
           <>
             <p className="settings-intro">
-              沙箱不可用时会明确拒绝执行。高级宿主机需 Full
-              权限，按当前操作系统用户身份运行。
+              沙箱不可用时拒绝执行。宿主机模式需要 Full 权限，以当前系统用户身份运行。
             </p>
             <p className="form-hint">
               当前后端：{command.backend || "尚未选择"} · {command.status} ·{" "}
@@ -639,7 +625,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
           <>
             <SettingsGroup
               title="自动压缩"
-              description="历史接近窗口上限时生成摘要；硬预算下摘要失败时，可暂时省略已完成的旧轮次并明确提示。原始记录保留，可按引用回读。关闭后不自动摘要或省略历史。"
+              description="摘要失败且预算不足时，可能暂时省略已完成的旧轮次，原始记录保留。"
             >
               <label className="check-line">
                 <input
@@ -656,7 +642,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
               </label>
               <Field
                 label="摘要目标"
-                hint="自动目标随模型窗口计算；手动上限按 UTF-8 字节设置，不是 token。"
+                hint="手动上限按 UTF-8 字节计算。"
               >
                 <Choice
                   label="摘要目标"
@@ -682,8 +668,8 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
                   label="自动触发占比（%）"
                   hint={
                     context.automatic
-                      ? "50～95；比例越低，越早尝试压缩。"
-                      : "自动压缩已关闭；开启后才按此比例触发。"
+                      ? "范围：50%～95%"
+                      : "自动压缩已关闭。"
                   }
                 >
                   <input
@@ -704,7 +690,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
                 {context.summary_target_mode !== "auto" && (
                   <Field
                     label="摘要上限（UTF-8 字节）"
-                    hint="1～16,384 字节；中文字符通常占多个字节。"
+                    hint="范围：1～16,384 字节"
                   >
                     <input
                       type="number"
@@ -725,21 +711,17 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
               </div>
               {context.summary_target_mode === "auto" && (
                 <p className="form-hint automatic-target">
-                  摘要长度：由有效模型窗口自动计算。当前请求的实际目标在对话“上下文”中查看。
+                  按模型窗口自动计算。
                 </p>
               )}
-              <p className="form-hint">
-                关闭自动压缩后，仍可在对话中手动压缩。
-              </p>
             </SettingsGroup>
             <SettingsGroup
               title="请求预算与恢复"
-              description="模型窗口、回复额度和请求字节保护分别限制不同内容。模型专属设置在“模型与 Key”中调整。"
+              description="模型独立设置优先。"
             >
               <div className="form-grid">
                 <Field
                   label="默认输出 token 上限"
-                  hint="模型未配置独立输出额度时使用；不会扩大模型上下文窗口。"
                 >
                   <input
                     type="number"
@@ -758,7 +740,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
                 </Field>
                 <Field
                   label="手动请求字节上限"
-                  hint="本地请求的 UTF-8 字节保护，与模型 token 窗口分开校验。"
+                  hint="UTF-8 字节，独立于 token 上限。"
                 >
                   <input
                     type="number"
@@ -778,7 +760,6 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
                 </Field>
                 <Field
                   label="请求字节保护方式"
-                  hint="自动按模型窗口计算；切回手动可继续使用原字节值。"
                 >
                   <select
                     value={
@@ -814,7 +795,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
                 </Field>
               </div>
               <p className="form-hint">
-                模型重试可能增加费用；不确定的工具结果只做有界只读核查。
+                重试可能增加模型费用。
               </p>
             </SettingsGroup>
           </>

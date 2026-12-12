@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import {
+  Workflow,
   ArrowDown,
   ArrowUp,
   AtSign,
@@ -20,6 +21,14 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
+import { TraceCanvas } from "../conversations/TraceCanvas";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Message } from "@/features/messages/Message";
 import { Result } from "@/features/settings/shared";
@@ -63,6 +72,7 @@ export function RoomChat({
   update: (v: RoomGroup) => void;
   libraryRequest: number;
 }) {
+  const [canvas, showCanvas] = useState(false);
   const [posts, setPosts] = useState<Post[]>([]),
     [more, setMore] = useState(false),
     [loaded, setLoaded] = useState(false);
@@ -514,6 +524,12 @@ export function RoomChat({
                   : "发送到房间"}
               {source ? " · 资料对所有成员可见" : ""}
             </small>
+            {!!posts.length && (
+              <button title="讨论协作图" onClick={() => showCanvas(true)}>
+                <Workflow />
+                协作图
+              </button>
+            )}
             {group.owner === group.self && (
               <button
                 title={group.paused ? "恢复讨论" : "暂停讨论"}
@@ -543,6 +559,75 @@ export function RoomChat({
           </div>
         </div>
       </div>
+      {canvas && !!posts.length && (
+        <Dialog open onOpenChange={showCanvas}>
+          <DialogContent className="collaboration-dialog">
+            <DialogHeader>
+              <DialogTitle>讨论协作图</DialogTitle>
+              <DialogDescription>
+                按发言顺序 · 已加载 {posts.length} 条消息
+              </DialogDescription>
+            </DialogHeader>
+            <TraceCanvas
+              nodes={posts.map((post) => ({
+                id: post.id,
+                order: post.sequence,
+                title:
+                  post.kind === "agent"
+                    ? label(post.owner)
+                    : post.owner === group.self
+                      ? "你"
+                      : "管理员 · " + label(post.owner),
+                subtitle: post.text || post.material?.name || "房间消息",
+                icon:
+                  post.kind === "agent" ? (
+                    <Bot size={16} />
+                  ) : (
+                    <AtSign size={16} />
+                  ),
+                label: post.targets?.length
+                  ? "点名 " + post.targets.length + " 位成员"
+                  : post.kind === "agent"
+                    ? "Core 回复"
+                    : "发言",
+                status: "done",
+                duration: post.used_tools?.length
+                  ? "工具 " + post.used_tools.length
+                  : undefined,
+              }))}
+              detail={(i) => {
+                const post = posts[i];
+                return (
+                  <div className="delegation-detail">
+                    <strong>{label(post.owner)}</strong>
+                    {post.targets?.length ? (
+                      <p>
+                        {post.targets.map((id) => "@" + label(id)).join(" ")}
+                      </p>
+                    ) : null}
+                    <pre>{post.text}</pre>
+                    {post.used_tools?.map((n) => (
+                      <code key={n}>{n}</code>
+                    ))}
+                    {post.material && (
+                      <button
+                        className="room-file"
+                        onClick={() => {
+                          showCanvas(false);
+                          setPicker({ ref: post.material });
+                        }}
+                      >
+                        <FileText size={15} />
+                        {post.material.name}
+                      </button>
+                    )}
+                  </div>
+                );
+              }}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
       {picker && (
         <RoomMaterials
           groupID={group.group_id!}

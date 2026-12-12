@@ -23,6 +23,13 @@ export function ApprovalView({
   const channelDecision =
     preview?.required_entry === "telegram_requester" &&
     !preview?.control_operation_id;
+  const item = preview?.items?.length === 1 ? preview.items[0] : null;
+  const creation =
+    preview?.tool === "file_create" && !preview.control_operation_id &&
+    item?.kind === "file_create" && item.new && !item.old && !item.fields &&
+    /^[a-f0-9]{64}$/.test(item.sha256 || "") &&
+    preview.preview === `${item.target}\nCREATE (must not exist)\nSHA-256: ${item.sha256}\n+++ content\n${item.new}\n\n`
+      ? item : null;
   return (
     <section className="approval-card" aria-label="待确认操作">
       <div className="approval-heading">
@@ -31,7 +38,7 @@ export function ApprovalView({
         </div>
         <div>
           <strong>
-            {preview?.control_operation_id
+            {creation ? "新建文件" : preview?.control_operation_id
               ? "确认产品设置变更"
               : "确认本次工具操作"}
           </strong>
@@ -42,9 +49,23 @@ export function ApprovalView({
           </p>
         </div>
         <span className="risk-label">
-          {preview?.tool || (error ? "预览未就绪" : "等待预览")}
+          {creation ? "待确认" : preview?.tool || (error ? "预览未就绪" : "等待预览")}
         </span>
       </div>
+      {creation ? (
+        <>
+          <div className="approval-preview file-proposal">
+            <strong>{creation.target}</strong>
+            <span>仅当文件不存在时创建</span>
+            <pre className="diff-add">{creation.new}</pre>
+          </div>
+          <details className="approval-item">
+            <summary>原始预览与 SHA-256</summary>
+            <pre>{preview?.preview}</pre>
+          </details>
+        </>
+      ) : (
+        <>
       <pre className="approval-preview">
         {preview?.preview ||
           (error
@@ -71,6 +92,8 @@ export function ApprovalView({
           </dl>
         </details>
       ))}
+        </>
+      )}
       {error && (
         <p className="inline-error" role="alert">
           {error}

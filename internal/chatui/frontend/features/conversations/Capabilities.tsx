@@ -7,13 +7,15 @@ import {
   Blocks,
 } from "lucide-react";
 import type { CapabilityCatalog, CapabilitySelection } from "@/lib/api/types";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api/client";
 import { characterSelection } from "@/lib/presentation/capabilities.mjs";
 import { Choice } from "@/components/Choice";
 
 const labels = { skills: "Skill", mcp_servers: "MCP", extensions: "扩展" };
 export function Capabilities({
+  reasoningControl,
+  reasoningOverride,
   catalog,
   selection,
   onChange,
@@ -25,6 +27,8 @@ export function Capabilities({
   turnSettings,
   onTurnSettingsChange,
 }: {
+  reasoningControl: ReactNode;
+  reasoningOverride: boolean;
   catalog?: CapabilityCatalog;
   selection: CapabilitySelection;
   onChange: (next: CapabilitySelection) => void;
@@ -40,16 +44,17 @@ export function Capabilities({
 }) {
   return (
     <Popover.Root>
-      <Popover.Trigger aria-label="本轮能力" className="capabilities-button">
+      <Popover.Trigger aria-label="本轮能力" title="思考、联网与工具" className="capabilities-button">
         <SlidersHorizontal size={15} />
         <span>
-          能力
+          工具与思考
           {(selection.skills?.length || 0) +
           (selection.mcp_servers?.length || 0) +
           (selection.extensions?.length || 0)
             ? ` · ${(selection.skills?.length || 0) + (selection.mcp_servers?.length || 0) + (selection.extensions?.length || 0)}`
             : ""}
         </span>
+        {(reasoningOverride || turnSettings || selection.search) && <i className="override-dot" aria-label="有自定义选项"/>}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
@@ -58,7 +63,11 @@ export function Capabilities({
           collisionPadding={12}
           align="end"
         >
-          <h2>对话能力</h2>
+          <div className="reasoning-row">
+            <h2>仅下次发送</h2>
+            {reasoningControl}
+          </div>
+          <h2>此对话沿用</h2>
           <p>
             {busy
               ? "当前执行保持原快照；选择用于后续任务。"
@@ -202,7 +211,7 @@ export function Capabilities({
                 item.turn_settings?.length,
             ) && (
               <section className="extension-turn-options">
-                <h3>本次请求设置</h3>
+                <h3>仅下次发送 · 扩展参数</h3>
                 <p>仅用于下一次发送，发送后恢复继承扩展设置。</p>
                 <ExtensionTurnChoices
                   catalog={catalog}

@@ -162,9 +162,6 @@ function Editor({
   }
   return (
     <>
-      <p className="settings-intro">
-        搜索近期信息、阅读公共网页，并在回答中显示来源。浏览器和桌面控制在扩展中单独安装和授权。
-      </p>
       {initial.legacy && (
         <p className="settings-scope-hint">
           尚未设置统一搜索策略；已有模型的原生搜索声明按旧规则工作。保存后使用下方策略。

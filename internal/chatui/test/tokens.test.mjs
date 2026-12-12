@@ -43,8 +43,9 @@ test('contrast formula matches WCAG reference values', () => {
   assert.equal(contrast('#167b68', '#ffffff').toFixed(2), '5.16');
 });
 test('the approved workbench palette keeps UNKNOWN distinct from failure',()=>{
-  assert.equal(tokens['--sidebar'],'#f1f3f7');assert.equal(tokens['--primary'],'#4d61c5');
-  assert.notEqual(tokens['--state-unknown'],tokens['--state-failed']);
+  assert.equal(tokens['--sidebar'],'#f4f6f6');assert.equal(tokens['--primary'],'#007467');
+  assert.equal(darkTokens['--sidebar'],'#141618');assert.equal(darkTokens['--primary'],'#71e2c3');
+  for (const palette of [tokens,darkTokens]) assert.notEqual(palette['--state-unknown'],palette['--state-failed']);
 });
 test('reading and navigation text and state colors meet contrast thresholds',()=>{
   for(const values of [tokens,darkTokens]){

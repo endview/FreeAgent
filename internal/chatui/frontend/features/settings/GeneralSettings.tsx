@@ -65,10 +65,7 @@ export default function GeneralSettings({
   }
   return (
     <>
-      <p className="settings-intro">
-        外观修改自动保存，只作用于当前客户端。也可在此窗口的对话框输入 /view
-        theme dark、/view reading 960 或 /view reset，不会发送给模型或其他窗口。
-      </p>
+      <div className="section-title appearance-title"><h2>外观与布局</h2><span>自动保存</span></div>
       <Field label="主题">
         <Choice
           label="主题"
@@ -106,7 +103,7 @@ export default function GeneralSettings({
       </Button>
       <section className="settings-section">
         <h2>工作区</h2>
-        <p className="form-hint">{state.environment?.workspace}</p>
+        {(window.faChangeWorkspace || workspace.path !== state.environment?.workspace) && <p className="form-hint">{state.environment?.workspace}</p>}
         {window.faChangeWorkspace ? (
           <Button
             variant="outline"
@@ -128,7 +125,7 @@ export default function GeneralSettings({
           <>
             <Field
               label="工作区绝对路径（Core 所在机器）"
-              hint="输入已存在的文件夹。预览确认后生效；若有执行或未决操作，先完成或结束它。"
+              hint="仅限已有目录。请先处理运行中和未决任务。"
             >
               <input
                 value={workspace.path}
@@ -202,7 +199,7 @@ function DimensionField({
   return (
     <Field
       label={label}
-      hint={`${min}～${max} px；有效数值自动保存。`}
+      hint={`${min}～${max} px`}
       error={error}
     >
       <input

@@ -303,7 +303,6 @@ export default function CorePage({
       <div className="settings-content">
         <div className="cw-title">
           <div>
-            <h1 className="settings-heading">多 Core</h1>
             <p className="cw-meta">
               <Server size={15} />
               {data
@@ -611,9 +610,9 @@ export default function CorePage({
               </div>
               <p className="cw-note">
                 {instance.current
-                  ? "此实例承载当前 Web 入口，不在这里停止。"
+                  ? "当前 Web 入口不能在此停止。"
                   : local
-                    ? "模型和协作授权属于此实例；创建和启动不会开放接单。"
+                    ? "启动实例不自动开启接单。"
                     : "此实例仅有本机入口。当前登录不授予它的会话访问权限。"}
               </p>
             </div>
@@ -678,7 +677,6 @@ export default function CorePage({
               <div className="cw-empty">
                 <ClipboardList size={22} />
                 <h2>暂无管理请求</h2>
-                <p>公网申请的创建和启停操作会显示在这里。</p>
               </div>
             ) : (
               data.requests.map((r) => (
@@ -741,7 +739,7 @@ export default function CorePage({
           <p className="loading-label">正在读取实例…</p>
         )}
         <p className="cw-note cw-isolation">
-          同一系统账号下，命令执行不隔离。请只管理自己信任的 Core。
+          同一系统账号下，各 Core 的命令执行不隔离。
         </p>
       </div>
       {creating && data?.defaults && (

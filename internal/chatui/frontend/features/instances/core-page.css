@@ -28,11 +28,11 @@
   gap: 16px;
   margin-bottom: 22px;
 }
-.cw-title h1 {
-  margin: 0 0 4px;
-  font-size: 25px;
-  font-weight: 600;
-}
+.cw-title>.cw-meta,.cw-title .cw-meta{font-size:14px;color:var(--foreground);font-weight:550}
+.cw-title .cw-meta svg {color:var(--primary)}
+.cw-details dd{overflow-wrap:anywhere}
+.core-workbench .settings-space-tabs {gap:clamp(12px,3vw,26px);flex-wrap:wrap;margin-bottom:18px}
+.core-workbench .settings-space-tabs>button {min-height:40px;padding-bottom:7px}
 .cw-meta,
 .cw-note,
 .cw-ident p,

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Box, Workflow } from "lucide-react";
+import { TraceCanvas } from "./TraceCanvas";
 import { api } from "@/lib/api/client";
 import { useRuntime, report, loadSnapshot } from "@/lib/store/runtime";
 import { Button } from "@/components/ui/button";
@@ -101,7 +103,7 @@ function caption(item: Outgoing) {
   return item.started
     ? "进行中 · 执行中"
     : item.delivered
-      ? "进行中 · B 已收件"
+      ? "进行中 · 已收件"
       : "进行中 · 对方未确认取件";
 }
 
@@ -114,6 +116,7 @@ export function MailboxPanel({
 }) {
   const runtime = useRuntime();
   const [status, setStatus] = useState<Status | null>(null);
+  const [canvas, showCanvas] = useState(false);
   const [multi, setMulti] = useState(false);
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false);
@@ -193,10 +196,86 @@ export function MailboxPanel({
     <section className="mailbox-panel" aria-label="Core 委派">
       <div className="mailbox-heading">
         <strong>Core 委派</strong>
+        {!!status?.outgoing.length && (
+          <Button variant="ghost" onClick={() => showCanvas(true)}>
+            <Workflow size={15} />
+            协作图
+          </Button>
+        )}
         <Button variant="outline" onClick={() => setMulti(true)}>
           交给 Core 核对
         </Button>
       </div>
+      {canvas && !!status?.outgoing.length && (
+        <Dialog open onOpenChange={showCanvas}>
+          <DialogContent className="collaboration-dialog">
+            <DialogHeader>
+              <DialogTitle>多 Core 协作</DialogTitle>
+              <DialogDescription>
+                本会话委派 {status.outgoing.length} · 收到结果{" "}
+                {status.outgoing.filter((item) => item.result).length}
+              </DialogDescription>
+            </DialogHeader>
+            <TraceCanvas
+              hub="当前 Core"
+              nodes={status.outgoing.map((item) => ({
+                id: item.request_key,
+                title: item.target,
+                subtitle: item.task.instructions,
+                icon: <Box size={16} />,
+                label: caption(item),
+                status:
+                  item.result?.state === "completed"
+                    ? "done"
+                    : item.state === "abandoned"
+                      ? "stopped"
+                      : item.result
+                        ? "failed"
+                        : item.started
+                          ? "running"
+                          : "pending",
+              }))}
+              detail={(index) => {
+                const task = status.outgoing[index];
+                return (
+                  <div className="delegation-detail">
+                    <strong>{task.task.instructions}</strong>
+                    <code>{task.target}</code>
+                    <p>{caption(task)}</p>
+                    {task.result && (
+                      <pre>{task.result.text || task.result.reason}</pre>
+                    )}
+                    {task.result?.evidence?.map((e, i) => (
+                      <blockquote key={i}>
+                        <code>
+                          {e.path}
+                          {e.line ? ":" + e.line : ""}
+                        </code>
+                        <pre>{e.text}</pre>
+                      </blockquote>
+                    ))}
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        showCanvas(false);
+                        requestAnimationFrame(() =>
+                          document
+                            .querySelector<HTMLElement>(
+                              `[data-delegation="${CSS.escape(task.request_key)}"]`,
+                            )
+                            ?.scrollIntoView({ block: "center" }),
+                        );
+                      }}
+                    >
+                      返回委派卡片
+                    </Button>
+                  </div>
+                );
+              }}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
       {error && <p role="alert">{error}</p>}
       {status?.warnings?.map((warning) => (
         <p role="status" key={warning.run_id}>
@@ -207,7 +286,11 @@ export function MailboxPanel({
         </p>
       ))}
       {status?.outgoing.map((item) => (
-        <article className="mailbox-card" key={item.request_key}>
+        <article
+          className="mailbox-card"
+          data-delegation={item.request_key}
+          key={item.request_key}
+        >
           <div className="mailbox-heading">
             <strong>{item.task.instructions}</strong>
             <span
