@@ -1,4 +1,12 @@
-# Recovery And Backup
+# 恢复与备份 · Recovery and backup
+
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs)
+
+| 现象 | 建议 |
+| --- | --- |
+| 程序无法启动 | 从[启动诊断](DIAGNOSIS_AND_UPDATES.md#启动失败)开始。不要先清空数据库或工作区 |
+| 已发出操作却没有结果 | 查看[未确认操作](UNRESOLVED_OPERATIONS.md)，核对文件或渠道是否已经发生变化，再决定下一步 |
+| 准备更新或换机器 | [先备份、再验证](POSTGRESQL.md#在线备份与恢复)。工作区与凭据另行保护。恢复目标必须是不存在的新目录 |
 
 ## Offline diagnosis
 
@@ -32,7 +40,7 @@ prompt bodies, environment values, credentials or database row contents.
 
 For a server install/update, run the installer with `--check` first. It verifies
 the package and installation prerequisites without modifying the service.
-See [server deployment](SERVER_DEPLOYMENT.md).
+See [server deployment](https://github.com/endview/FreeAgent/blob/main/docs/SERVER_DEPLOYMENT.md).
 
 ## Run recovery
 
@@ -205,4 +213,4 @@ other explicit copies or old backups. Already-dispatched requests remain frozen.
 `/memory sources` and `memory sources --run <id>` show what was used and whether
 the current source is active, updated, disabled or deleted. Clearing future
 selection is not erasure of history or revocation of a saved Run grant.
-See [Memory](MEMORY.md).
+See [Memory](https://github.com/endview/FreeAgent/blob/main/docs/MEMORY.md).

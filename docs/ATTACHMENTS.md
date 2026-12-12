@@ -1,9 +1,18 @@
-# Attachments (v7.9)
+# 附件与文件导出 · Attachments
 
-v7.9 uses **Harness-v8 / config and SQLite schema 10 /
-freeagent-harness-backup-v4**. These identifiers were checked against the
-repository before selection. It does not migrate v7.8 data. Keep the previous
-program and data directory together; never point an older program at this one.
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs)
+
+在「设置 → 连接与数据 → 附件」核对格式和上限。发送前请确认文件可以交给当前模型。
+
+| 要做什么 | 入口 | 谁能查看 |
+| --- | --- | --- |
+| 分析一份文本或图片 | 对话输入框的附件按钮，或拖放文件 | 受当前对话授权限制；图片还要求模型声明视觉能力 |
+| 取回生成的报告 | 结果卡片下载，或将回复另存为 Markdown | 导出的是文件快照，不会跟随源文件继续变化 |
+| 共同评审一份报告 | [讨论室](MULTI_CORE_GUIDE.zh-CN.md#讨论室)中点「资料」 | 每条一份 UTF-8 文本，最多 64 KiB。发出后全房间可见，模型查阅另行授权 |
+
+当前 Core 使用 [PostgreSQL](POSTGRESQL.md)，数据目录为 `Harness-pg-v1`。备份会包含记录引用的附件，**不会备份整个工作区**。请勿将旧 SQLite 数据目录或备份交给当前版本恢复。
+
+## Conversation files
 
 GUI: use the file button or drop files on the composer. The uploaded file card
 belongs to that conversation; removing a draft card does not erase submitted
@@ -56,7 +65,9 @@ are rejected with instructions instead of silently changing the execution mode.
 Recent images are resent under count/encoded-byte/side/request budgets. Older
 images omitted from a request retain their reference and produce a UI notice;
 select the original again to re-examine it. Base64 is dispatch-only and is not
-stored in SQLite, events or logs. Original references remain after compaction.
+stored in PostgreSQL, events or logs. Original references remain after compaction.
+
+## Channel files
 
 Channel transports are previews. Telegram/Lark download only authenticated
 event-bound platform file IDs after a trigger, with fixed origins and no

@@ -1,4 +1,14 @@
-# Linux server deployment (Debian 12)
+# Linux 服务器部署 · Debian 12
+
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs)
+
+仅在自己电脑上使用时，选择便携版即可。需要开机自启或关闭 SSH 后继续运行时，再安装 systemd 服务。
+
+1. 使用干净解压的 Linux 包，先以 root 运行下方 `--check` 命令。通过后再执行 `--start` 安装并启动，服务本身使用独立的普通账号。
+2. 用 `freeagent owner status` 确认服务就绪。只供自己访问时用下方 SSH 隧道；`owner url` 含登录凭据，不要贴到群或日志里。
+3. 需要从公网登录时，另按[公网 Web](PUBLIC_WEB.md)设置 HTTPS 和权限。已有服务升级先[备份并验证](POSTGRESQL.md#在线备份与恢复)，不要直接覆盖原数据。
+
+## 安装与检查
 
 Portable mode remains available. The optional systemd installer uses a dedicated
 non-root user, an explicit data directory and a separate mode-0600 key file.
@@ -66,9 +76,9 @@ an explanation instead of removing the proxy's runtime directory/group setup.
 For updates: settle/stop active work, create and verify an online backup, stop
 the unit and confirm its cgroup is empty, install/select a new clean program,
 then start and inspect readiness. Retain the earlier program and its own data.
-Uninstalling a unit never authorizes deletion of data. The v7.9 attachment
-release deliberately uses a new data format/directory; v7.8 data is a preview
-and will not be migrated.
+Uninstalling the unit does not remove the need to protect its data. Use
+[PostgreSQL backup and restore](POSTGRESQL.md#在线备份与恢复) for the current
+store. Never substitute a legacy SQLite directory or archive.
 
 ## Optional Linux command sandbox
 

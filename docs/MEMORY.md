@@ -1,4 +1,10 @@
-# Explicit Memory And Knowledge
+# 记忆与知识库 · Memory and knowledge
+
+[使用指南](README.md)
+
+- 继续上次的工作，直接打开原对话。只希望压缩长对话时，查看[上下文管理](CONTEXT_MANAGEMENT.md)。
+- 希望跨轮使用特定资料，先到「设置 → 能力管理 → Memory 与固定内容」核对范围和授权，再在对话中用 `/memory` 管理。不要保存密码或密钥。
+- 想查一份长期参考文件，先[导入知识库](#knowledge)并授权所需集合。只需本轮阅读时可用[附件](ATTACHMENTS.md)。
 
 Normal Chat persists its own conversation without automatically learning or
 creating retained memory. Memory is source data, not a system instruction,
@@ -97,9 +103,9 @@ changed content at an existing source path requires an explicit revision-bound
 update. Disabled duplicates are not automatically re-enabled. Deletion is not
 followed by an automatic re-import.
 
-Local SQLite FTS5 trigram search uses a quoted literal rather than arbitrary
-query operators; short queries use a literal substring fallback. It is not
-semantic vector retrieval. Results carry entry/document title, scope, revision,
+PostgreSQL uses `pg_trgm` to accelerate literal substring matching, not a
+user-supplied query language or vector retrieval. Short terms can require
+a scan. Results carry entry/document title, scope, revision,
 updated time, full-content hash, sources and UTF-8 byte ranges. Both result count
 and byte volume are finite. Model tool output also includes excerpt hashes.
 Explicit user search does not require the Chat's model selection; model search
@@ -115,7 +121,7 @@ Scope validation happens before retrieval, not after loading all private data.
 
 Runtime authors cannot be supplied by a model. Shared/task-only updates carry
 expected revisions and content sources. Model writes, idempotent receipts, saved
-tool results and parent settlement share the SQLite transaction; known results
+tool results and parent settlement share the PostgreSQL transaction; known results
 are reused. Definite failures roll back edits; UNKNOWN is not blindly replayed.
 All model and tool work retains ordinary task and cumulative parent limits.
 No model-assisted consolidation bypass exists.

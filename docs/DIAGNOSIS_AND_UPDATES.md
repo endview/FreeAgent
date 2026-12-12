@@ -1,6 +1,8 @@
 # 诊断导出与更新前检查
 
-自 v8.0.1 引入，当前 v8.3 开发候选继续适用。使用当前 CLI，`--data-dir` 指实际的原生 PostgreSQL 数据目录；诊断不会自动重新请求模型、执行命令或重放 UNKNOWN。
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs)
+
+启动失败先运行 `doctor`，升级前先[验证备份](POSTGRESQL.md#在线备份与恢复)。`--data-dir` 应指向正在使用的 Core 数据目录（便携包默认 `data/Harness-pg-v1`），不是 PostgreSQL 安装目录。诊断不会重新请求模型、执行命令或重放 UNKNOWN。
 
 ## 启动失败
 
@@ -12,7 +14,7 @@ freeagent doctor --data-dir <数据目录> --text
 
 Provider 默认关闭需要显式启用；doctor 不测试 Key 或网络。沙箱缺失不会自动切换到 host。数据库与配置损坏时保留原目录，先核对备份，不删除数据重建。
 
-Windows 首次启动检查 `desktop.log`、`engine.log` 和 PG 启动日志的位置。WebView2 缺少时可以使用同一 Core 的本地浏览器入口。Linux PostgreSQL 不以 root 运行，使用专用服务账号；安装步骤见[服务器部署](SERVER_DEPLOYMENT.md)。
+Windows 首次启动检查 `desktop.log`、`engine.log` 和 PG 启动日志的位置。WebView2 缺少时可以使用同一 Core 的本地浏览器入口。Linux PostgreSQL 不以 root 运行，使用专用服务账号；安装步骤见[服务器部署](https://github.com/endview/FreeAgent/blob/main/docs/SERVER_DEPLOYMENT.md)。
 
 ## 可分享的诊断包
 
@@ -38,6 +40,6 @@ freeagent doctor --data-dir <数据目录> --preflight --backup <备份目录>
 
 同一 `Harness-pg-v1` 目录后续更新保留原生数据。不要用旧 SQLite 目录或旧备份替换它。工作区和加密/受限 Key 文件按各自说明单独保护；数据库备份不等于所有本机文件都已备份。
 
-具体环境的 PASS/FAIL/NOT_RUN 见[实施记录](FREEAGENT_V8_0_1_TO_V8_3_IMPLEMENTATION_PROGRESS.md)。
+具体环境的 PASS/FAIL/NOT_RUN 见[实施记录](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/docs/FREEAGENT_V8_0_1_TO_V8_3_IMPLEMENTATION_PROGRESS.md)。
 
 v8.8.0-dev.7 的 `doctor --reconcile-unknown` 提供旧扩展读取拒绝的精确预览；应用须传回预览 digest，原 UNKNOWN 证据保留。仅限本机维护，不调用模型或业务工具。完整操作与回退要求见[未确认操作](UNRESOLVED_OPERATIONS.md)。

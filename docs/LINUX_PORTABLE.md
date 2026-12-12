@@ -1,8 +1,12 @@
-# FreeAgent Linux portable preview
+# Linux 便携版 · FreeAgent
 
-Candidate: v8.8.0-dev.9, Linux amd64. CLI plus an embedded loopback Web UI;
-the native Windows desktop/WebView2 executable is not included. Go, Node,
-Python and a system web server are not needed to run this package.
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs) · [下载和校验](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.8) · [Windows 版](https://github.com/endview/FreeAgent/blob/main/docs/PORTABLE.md) · [常驻服务](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/docs/SERVER_DEPLOYMENT.md)
+
+在可写目录使用普通用户执行下方启动命令。把终端输出的本机地址当作密码保管。在服务器上运行时，先用 SSH 隧道连接，不要直接公开本机端口。启动后从「配置模型」接入自己的服务。更新已有安装前先[验证备份](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/docs/POSTGRESQL.md#在线备份与恢复)。
+
+Linux amd64 includes the CLI, the loopback web interface and PostgreSQL.
+It does not include the Windows desktop app. No Go, Node.js, Python or
+external web server is required to run the portable package.
 
 Existing schema 1 stores need an explicit offline upgrade before startup:
 stop Owner/channel processes, then run `./bin/freeagent store-upgrade --data-dir DATA
@@ -17,8 +21,8 @@ Verify the outer SHA256SUMS.txt, extract the complete archive into a writable
 directory, then start:
 
 ```sh
-tar -xzf FreeAgent-v8.8.0-dev.9-linux-amd64-portable.tar.gz
-cd FreeAgent-v8.8.0-dev.9-linux-amd64-portable
+tar -xzf FreeAgent-v9.1.0-dev.8-linux-amd64-portable.tar.gz
+cd FreeAgent-v9.1.0-dev.8-linux-amd64-portable
 ./FreeAgent
 ```
 
@@ -34,7 +38,7 @@ not probe the network.
 
 In a new Core, the built-in local space can read workspace files and asks before
 writing. Auto search requires a supported native model or a
-[search connection](WEB_SEARCH.md). Existing installations keep their settings.
+[search connection](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/docs/WEB_SEARCH.md). Existing installations keep their settings.
 Keys live in `data/keys.json`. Linux saved
 keys use a mode-0600 plaintext file; they are not Windows DPAPI-encrypted.
 Environment-reference credentials are available through the existing key CLI.
@@ -153,10 +157,9 @@ model request without replaying an in-flight call. `key add --enable` explicitly
 opts in. Models stay saved when the Provider is off; select an enabled model.
 Connection tests remain explicit and may be run while the Provider is off.
 
-`abandon --run ID` and `backup --out ABSOLUTE_PATH` also work while the GUI/Web
-Owner is running, using its interactive attach capability. A backup takes the
-existing exclusive snapshot boundary and reports busy during active execution.
-Observer credentials cannot perform these mutations.
+Back up online through the running Owner. It uses a PostgreSQL snapshot;
+use `backup-verify` before relying on the result. Keep your workspace and
+credentials separately. See `docs/POSTGRESQL.md` in the archive.
 
 
 ## Current native data and optional AffectWeave

@@ -1,6 +1,14 @@
-# Optional channels
+# 消息渠道 · Telegram、飞书与 QQ
 
-Updated for v8.6. Platform clients run in the optional `freeagent-channel`
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs)
+
+在「设置 → 连接与数据 → 渠道」中添加凭据，选择对应账号并启用。模型的 Key 不能代替 Bot 的凭据。只需要本机聊天或使用站内讨论室时，可以跳过渠道配置。
+
+**Telegram 首次接入**：先私聊 Bot 发送 `/start`，管理员在渠道页核对申请中的 Bot、会话和用户身份后批准。群聊要在目标群单独申请。允许聊天不代表允许读写文件；工具还受空间和人物授权限制。
+
+收不到回复时，按顺序检查连接、准入、触发条件和[投递状态](REPLY_DELIVERY.md)。同一 Bot 不要启动两个轮询进程。
+
+Platform clients run in the optional `freeagent-channel`
 process; Core owns admission, deduplication, permissions, context and execution.
 Default installations open no platform connection. Lark/QQ retain mock coverage;
 new live acceptance is limited to the scenarios recorded in the release report.
@@ -15,7 +23,7 @@ new live acceptance is limited to the scenarios recorded in the release report.
    cannot be model keys. Lark/QQ also require their existing official App ID;
    QQ uses a numeric loopback listener behind your own HTTPS reverse proxy.
 3. Telegram: send `/start` privately or `/start@YourBot` in the target group.
-   Settings → Telegram shows an eight-character application code and the numeric
+   The Telegram section of the Channels page shows an application code and the numeric
    Bot/chat/person identities. Verify them, then click Approve. The code only
    identifies an application; it cannot redeem access or substitute identities.
 4. Approval grants chat only. Grant space and person tool permissions separately
@@ -58,8 +66,8 @@ The generated bootstrap is private, generation-bound and not a database
 connection. Progress files contain platform cursors; durable input adoption and
 reply receipts remain in Core. Never run the same Bot in two polling processes.
 
-v8.0 uses a fresh PG database. Old histories are archived without import; approve
-the numeric Bot/chat/person identities again before exposing the new Bot.
+For a new installation, check Bot, chat and person identities before accepting
+requests. Upgrading an existing Core is not the same as creating a new one.
 
 ## Running inputs (v9)
 

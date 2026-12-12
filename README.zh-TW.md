@@ -1,47 +1,73 @@
-# FreeAgent Harness
+<h1 align="center">FreeAgent</h1>
 
-精簡的本機 Harness，提供持久對話、連續模型與工具呼叫、串流輸出、
-修改確認、取消和中斷恢復。內建檔案工具不需安裝 MCP。
+<p align="center"><a href="README.md">简体中文</a> · <a href="README.en.md">English</a> · <strong>繁體中文</strong></p>
 
-目前為尚未發布的 `v7.0.1-dev.1` 開發候選，使用獨立的 `Harness-v5` 資料目錄與 v7 格式；
-不相容、不遷移、不匯入舊版本資料。UNKNOWN 不會自動重播，
-放棄任務也不會消除未知事實。
-已完成精簡核心、同一任務服務、可選 HTTP GET/命令白名單與預設關閉的
-受控協作實作，以及明確授權的私有、任務共享與本機知識庫記憶。
-協作有明確角色、工具、上下文及父子預算，不自動重播 UNKNOWN。
+<p align="center"><strong>本機 AI 工作台。讓助手讀取檔案、查資料、寫報告，寫入前由你確認。</strong></p>
 
-`web --data-dir <新資料目錄>` 明確啟動可選的回環 Chat，與 CLI 共用同一任務服務。
-從本次啟動輸出的私密位址開啟頁面，支援 Markdown、程式碼、LaTeX、精確審批、
-停止和恢復。關閉瀏覽器不會停止任務；這不是舊 Web 管理平台或背景服務。
-修改前端後先於 `internal/chatui` 執行 `pnpm test`、`pnpm build`，再建置 Go。
+<p align="center">
+  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.8/FreeAgent-v9.1.0-dev.8-windows-amd64-portable.zip">Windows x64</a> ·
+  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.8/FreeAgent-v9.1.0-dev.8-linux-amd64-portable.tar.gz">Linux x64</a> ·
+  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.8">開發預覽 v9.1.0-dev.8</a> ·
+  <a href="docs/README.md">使用指南</a>
+</p>
 
-Windows 便攜包解壓後雙擊 `FreeAgent.exe` 不會出現主控台黑框；CLI 位於
-`bin\freeagent.exe`，Key 會以目前 Windows 使用者加密保存。桌面版使用系統中的
-Microsoft WebView2 執行階段。若 WebView2 不可用，會在預設瀏覽器開啟同一個
-本機 Chat，並顯示停止提示。部分 Windows 10 安裝需要另外安裝 WebView2 Runtime。
+![FreeAgent 工作台：比較兩版行動端效能，右側可查看工具呼叫、耗時與上下文用量](docs/showcase/workbench.png)
 
-`init` 建立的資料目錄沒有模型。先用 `key add --name <名稱> --url <位址>` 建立
-Key 檔案（預設隱藏輸入 key，也可用 `--key-env <變數>`；key 不作為命令參數），
-再用 `config model --id <名稱> --key <Key 檔案> --model <模型名>` 新增模型，
-第一個模型自動成為預設。`key test` 只發送一次 `GET <base>/models`。
-待確認的呼叫可用 `preview --run <id>` 查看，`confirm --run <id> --digest <digest> --approve`
-批准；不帶 `--approve` 即拒絕。退出碼：0 完成，1 失敗，2 用法或設定錯誤，
-3 等待確認，4 停止或達到上限，5 結果未知。
+*範例資料：助手比較兩版效能報告，產生 Markdown 檔案。右側可以核對它讀了什麼、做了什麼。*
 
-建置與指令範例見 [English](README.md)，完整中文說明見
-[简体中文](README.zh-CN.md)。[Configuration](docs/CONFIGURATION.md)
-與 [Recovery](docs/RECOVERY.md) 說明目前格式和操作邊界。
+## 第一次使用
 
-使用 `/memory` 明確保存內容、選擇後續輸入並查看來源。知識庫預設關閉，
-僅支援有界 UTF-8 文字與 Markdown、全文檢索、更新、停用和刪除。
-不掃描歷史、不自動保存、不在背景建立索引。資料目錄為 `Harness-v5`；
-見 [Memory](docs/MEMORY.md)。
+可攜版內含網頁介面和 PostgreSQL，不必安裝 Go、Node.js 或資料庫。**模型需自行設定**，先用一個 Core 即可，不必設定訊息管道或協作服務。
 
-預設的 Ask 模式會確認每個修改操作；Workspace 模式直接執行工作區內的檔案修改與沙箱命令，
-Full access 跳過工具審批。Windows 下命令在 AppContainer 沙箱中執行，只有 Full access
-在主機上以目前使用者執行。模型提出的設定變更一律需要確認。
-MCP 僅適用於受信任的本機程式，不是沙箱。2026-10-21 已通過 v7.0 驗收：
-DeepSeek 真實 Chat、工具、審批、中斷、協作、Responses 與聯網搜尋，以及便攜包 CLI、
-原生 Windows race 和桌面手動檢查；廣泛品質與其他 Provider 未經驗收。見
-[v7.0 進度](docs/FREEAGENT_V7_0_IMPLEMENTATION_PROGRESS.md) 和
-[未簽名便攜預覽包](docs/PORTABLE.md)，不應視為正式支援承諾。
+1. **啟動。** Windows 完整解壓縮後按兩下 `FreeAgent.exe`。Linux 請以一般使用者身分執行下方指令，開啟終端機顯示的本機網址。網址內含存取憑證，請勿分享。
+2. **選擇模型。** 在對話頁選擇設定模型，填入服務網址及金鑰，測試連線後選擇模型，或手動輸入模型 ID。儲存並啟用模型。
+3. **試做檔案任務。** 在可攜版的 `workspace/` 目錄放一份不含敏感資訊的 `notes.md`，然後送出：
+
+> 閱讀 notes.md，分別列出已決定的事項和待解決的問題，並附上對應原文。先讓我預覽，確認後再寫入 review.md。
+
+初次啟動時，內建的本機空間預設可讀取工作區，寫入前需確認（`Ask`）。自行新增的空間預設關閉工具（`None`）。使用遠端模型時，任務所需內容可能會傳送給模型服務商。
+
+<details>
+<summary>Linux 啟動指令與升級注意事項</summary>
+
+```sh
+tar -xzf FreeAgent-v9.1.0-dev.8-linux-amd64-portable.tar.gz
+cd FreeAgent-v9.1.0-dev.8-linux-amd64-portable
+./FreeAgent
+```
+
+這是未簽署的開發預覽版。請比對[發布頁](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.8)上的 `SHA256SUMS.txt`。升級前先備份，解壓縮到新目錄，沿用原資料目錄並一起更新 Core 與管道程式。預設分支的原始碼可能與預覽版不同。
+
+</details>
+
+## 與多個 Core 一起工作
+
+同一份報告，可以請一個 Core 核對數字，另一個評估上線風險。在討論室選取成員、附上資料，再決定是否允許本次查閱。**點名決定邀請誰回覆，房間成員都能看到訊息和分享的資料。** 未點名時只記錄訊息。
+
+![討論室範例：效能分析師與發布審查者分別提出結論](docs/showcase/discussion.png)
+
+只想請指定的 Core 核對它本機的檔案？從符合條件的本機對話發起委派，預覽要傳送的資料再確認，結果會回到原對話。[多 Core 使用指南](docs/MULTI_CORE_GUIDE.zh-CN.md)
+
+## 依用途查閱文件
+
+| 想做什麼 | 從這裡開始 |
+| --- | --- |
+| 設定模型與網路搜尋 | [模型與權限](docs/CONFIGURATION.md) · [搜尋服務](docs/WEB_SEARCH.md) |
+| 查看附件、記憶與長對話 | [附件](docs/ATTACHMENTS.md) · [記憶](docs/MEMORY.md) · [上下文](docs/CONTEXT_MANAGEMENT.md) |
+| 在伺服器或聊天平台使用 | [伺服器部署](docs/SERVER_DEPLOYMENT.md) · [公開網頁](docs/PUBLIC_WEB.md) · [Telegram、飛書與 QQ](docs/CHANNELS.md) |
+| 新增工具與擴充功能 | [瀏覽器與桌面操作](docs/AUTOMATION_EXTENSIONS.md) · [擴充開發](docs/EXTENSION_DEVELOPMENT_GUIDE.md) · [範例](examples/README.md) |
+| 備份、疑難排解與還原 | [PostgreSQL](docs/POSTGRESQL.md) · [診斷與更新](docs/DIAGNOSIS_AND_UPDATES.md) · [還原](docs/RECOVERY.md) |
+
+<details>
+<summary>在命令列繼續已有的對話</summary>
+
+在 Windows 可攜版目錄中執行。第二行的範例 ID 請換成第一行列出的對話 ID。
+
+```powershell
+.\bin\freeagent.exe sessions --data-dir .\data\Harness-pg-v1
+.\bin\freeagent.exe chat --data-dir .\data\Harness-pg-v1 --resume '<對話ID>'
+```
+
+</details>
+
+[貢獻指南](CONTRIBUTING.md) · [安全回報](SECURITY.md) · [AGPL-3.0-only](LICENSE) · [第三方聲明](THIRD_PARTY_NOTICES.md) · [歷次發布](https://github.com/endview/FreeAgent/releases) · [舊版完整說明](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/README.zh-TW.md)

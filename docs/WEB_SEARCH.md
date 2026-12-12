@@ -1,6 +1,10 @@
 # 联网搜索与公共网页读取
 
-本指南对应 v8.9 搜索能力；公网管理请使用 `v8.9.0-dev.3` 或之后版本，旧版漏放行设置接口的问题见[修复记录](VALIDATION_SEARCH_PUBLIC_UI_2026-11-17.md)。实测服务范围见[实施记录](WEB_CAPABILITIES_IMPLEMENTATION_2026-11-17.md)。
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs)
+
+先在「设置 → 连接与数据 → 联网搜索」查看当前方式。**能对话不等于能联网**：「自动」需要模型原生搜索能力或有效的搜索连接。只想打开指定网址时，查看[公共网页读取规则](#支持范围)；需要操作网页时，查看[浏览器扩展](AUTOMATION_EXTENSIONS.md#浏览器)。
+
+历史依据：[公网设置修复记录](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/docs/VALIDATION_SEARCH_PUBLIC_UI_2026-11-17.md) · [实测服务范围](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/docs/WEB_CAPABILITIES_IMPLEMENTATION_2026-11-17.md)。
 
 ## 设置
 
