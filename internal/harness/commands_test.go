@@ -136,7 +136,7 @@ func commandFixture(t *testing.T) (*Service, *CommandTools, string) {
 	t.Helper()
 	service, files, workspace := testHarness(t, EchoModel{})
 	config := CommandConfig{Enabled: true, TimeoutSecs: 5, MaxOutput: 1024}
-	commands := &CommandTools{Files: files, Workspace: workspace, Config: config}
+	commands := &CommandTools{Files: files, Workspace: workspace, DataDir: service.Store.DataDir(), Config: config}
 	runtimeTools := NewRuntimeTools(files)
 	runtimeTools.Commands = commands
 	service.Tools = runtimeTools

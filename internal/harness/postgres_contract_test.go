@@ -248,6 +248,15 @@ func TestPostgresRolesCoreIdentityAndSecondOwner(t *testing.T) {
 	if err := postgres.Write(filepath.Join(clone, postgres.ConfigFile), ca); err != nil {
 		t.Fatal(err)
 	}
+	if second, err := OpenStore(t.Context(), clone); err == nil || !strings.Contains(err.Error(), "duplicate core identity") {
+		if second != nil {
+			second.Close()
+		}
+		t.Fatal("copied directory bypassed the local instance registry", err)
+	}
+	// A second host has its own index. The database lock must independently
+	// fence the same Core even when the local registry has not seen it.
+	independentRestoreHost(t)
 	if second, err := OpenStore(t.Context(), clone); !errors.Is(err, ErrOwnerActive) {
 		if second != nil {
 			second.Close()

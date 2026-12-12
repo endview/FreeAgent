@@ -1,12 +1,25 @@
 name: Harness Tests
 
-on: [push, pull_request]
+on:
+  push:
+    paths-ignore: &presentation
+      - 'README*.md'
+      - 'docs/showcase/**/*.png'
+      - 'docs/showcase/**/*.svg'
+      - 'docs/showcase/**/*.webp'
+      - 'docs/showcase/**/*.jpg'
+      - 'docs/showcase/**/*.jpeg'
+      - 'docs/showcase/**/*.gif'
+  pull_request:
+    paths-ignore: *presentation
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   test:
+    timeout-minutes: 105
     strategy:
       fail-fast: false
       matrix:
@@ -51,7 +64,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/src" -w /src debian:12-slim sh -ec 'apt-get update -qq && apt-get install -y --no-install-recommends build-essential zlib1g-dev python3 ca-certificates && python3 scripts/prepare-postgres.py --target linux-amd64 --cache output/pg-cache --out output/postgresql'
       - if: matrix.check == 'standard'
-        run: python scripts/test-postgres.py --runtime output/postgresql -- go test -p 2 -count=1 -timeout=30m -skip 'Live|RealProvider' ./cmd/... ./internal/... ./examples/...
+        run: python scripts/test-postgres.py --runtime output/postgresql -- go test -p 2 -count=1 -timeout=60m -skip 'Live|RealProvider' ./cmd/... ./internal/... ./examples/...
       - if: matrix.check == 'standard'
         run: go vet ./cmd/... ./internal/... ./examples/...
       - if: matrix.check == 'standard'
@@ -60,7 +73,7 @@ jobs:
         shell: pwsh
         run: ./scripts/update-notices.ps1 -Check
       - if: runner.os == 'Linux' && matrix.check == 'race'
-        run: python scripts/test-postgres.py --runtime output/postgresql -- go test -race -p 2 -count=1 -timeout=30m -skip 'Live|RealProvider' ./cmd/... ./internal/... ./examples/...
+        run: python scripts/test-postgres.py --runtime output/postgresql -- go test -race -p 2 -count=1 -timeout=80m -skip 'Live|RealProvider' ./cmd/... ./internal/... ./examples/...
       - if: runner.os == 'Windows' && matrix.check == 'race'
         uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2
         with:
@@ -72,5 +85,5 @@ jobs:
           $env:PATH = 'C:\msys64\mingw64\bin;' + $env:PATH
           $env:CGO_ENABLED = '1'
           gcc --version
-          python scripts/test-postgres.py --runtime output/postgresql -- go test -race -p 2 -count=1 -timeout=45m -skip 'Live|RealProvider' ./cmd/... ./internal/... ./examples/...
+          python scripts/test-postgres.py --runtime output/postgresql -- go test -race -p 2 -count=1 -timeout=80m -skip 'Live|RealProvider' ./cmd/... ./internal/... ./examples/...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

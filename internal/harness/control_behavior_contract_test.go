@@ -170,6 +170,9 @@ func newControlBehaviorFixture(t *testing.T, kind string) controlBehaviorFixture
 	case ControlSetSandbox:
 		set(map[string]any{"mode": SandboxWorkspaceWrite}, func() any { return core.Config.Execution.SandboxMode }, SandboxWorkspaceWrite)
 	case ControlSetNetwork:
+		// Exercise a supported network transition even on Linux, where
+		// sandboxed execution cannot opt into Internet access.
+		config.Execution.PermissionMode = PermissionFull
 		policy := config.Execution.NetworkPolicy
 		policy.Mode = NetworkInternet
 		set(policy, func() any { return core.Config.Execution.NetworkPolicy.Mode }, NetworkInternet)

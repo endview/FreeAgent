@@ -28,8 +28,12 @@ def main():
     runtime = Path(args.runtime).resolve()
     bin = runtime / 'bin'
     ctl = bin / ('pg_ctl.exe' if os.name == 'nt' else 'pg_ctl')
+    # Avoid /tmp's shared ancestry for credential tests and Windows runner
+    # short-name aliases when comparing registered paths with fixture paths.
+    if not args.temp_root and os.getenv('GITHUB_ACTIONS') == 'true':
+        args.temp_root = Path.home() / 'fa-ci'
     scratch = Path(args.temp_root).resolve() if args.temp_root else Path(tempfile.gettempdir()).resolve()
-    scratch.mkdir(parents=True, exist_ok=True)
+    scratch.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not scratch.is_dir() or scratch.is_symlink():
         raise RuntimeError('Test scratch must be a regular directory')
     root = Path(tempfile.mkdtemp(prefix='freeagent-pg-tests-', dir=scratch)).resolve()

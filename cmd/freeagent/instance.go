@@ -209,7 +209,16 @@ func scopeInstance(args []string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, e := os.Stat(filepath.Join(data, "config.json")); e == nil {
+	// Doctor must be able to report a missing or damaged postgres.json.
+	// Use the indexed key path, but do not register an instance just to
+	// diagnose it. A requested reconciliation still goes through OpenTasks.
+	if len(args) > 0 && args[0] == "doctor" {
+		item.KeysFile, err = apppaths.KeysFileFor(data)
+		if err != nil {
+			return nil, err
+		}
+		ok = true
+	} else if _, e := os.Stat(filepath.Join(data, "config.json")); e == nil {
 		c, e := postgres.Read(filepath.Join(data, postgres.ConfigFile))
 		if e != nil {
 			return nil, e

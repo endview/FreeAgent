@@ -3,6 +3,13 @@
 import argparse,hashlib,json,os,shutil,subprocess,sys,zipfile,tarfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
+def copy_license(go, module, dependency, dest):
+ # A platform-specific module can be in go.mod without being in the build cache.
+ info=json.loads(subprocess.check_output([go,'mod','download','-json',dependency],cwd=module,encoding='utf-8'))
+ if not info.get('Dir'):
+  raise RuntimeError(f'No module directory for {dependency}: {info.get("Error", "download failed")}')
+ shutil.copy2(Path(info['Dir'])/'LICENSE',dest)
+
 def main():
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('--target',choices=['windows-amd64','linux-amd64'],required=True);p.add_argument('--go',default='go');p.add_argument('--out',required=True);a=p.parse_args()
  out=Path(a.out).resolve();out.mkdir(parents=True,exist_ok=True)
@@ -21,8 +28,8 @@ def main():
   metadata={'extension':manifest['id'],'version':manifest['version'],'target':a.target,'minimum_host':'v8.9.0-dev.2','source_base_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'source_dirty':bool(subprocess.check_output(['git','status','--porcelain'],cwd=ROOT,text=True).strip()),'bundled_credentials':False,'bundled_user_data':False,'bundled_browser':False}
   (package/'BUILD_INFO.json').write_text(json.dumps(metadata,indent=2)+'\n',encoding='utf-8')
   if name=='browser':
-   goinfo=json.loads(subprocess.check_output([a.go,'list','-m','-json','github.com/gorilla/websocket'],cwd=module,encoding='utf-8'));shutil.copy2(Path(goinfo['Dir'])/'LICENSE',package/'WEBSOCKET-LICENSE')
-   goinfo=json.loads(subprocess.check_output([a.go,'list','-m','-json','golang.org/x/sys'],cwd=module,encoding='utf-8'));shutil.copy2(Path(goinfo['Dir'])/'LICENSE',package/'GO-SYS-LICENSE')
+   copy_license(a.go,module,'github.com/gorilla/websocket',package/'WEBSOCKET-LICENSE')
+   copy_license(a.go,module,'golang.org/x/sys',package/'GO-SYS-LICENSE')
   inventory={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(package.iterdir()) if f.is_file()};(package/'SHA256SUMS.txt').write_text(''.join(v+'  '+k+'\n' for k,v in inventory.items()),encoding='utf-8')
   archive=out/(name+'-v'+manifest['version']+'-'+a.target+('.zip' if suffix else '.tar.gz'))
   if suffix:

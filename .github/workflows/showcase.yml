@@ -1,0 +1,24 @@
+name: README and showcase
+on:
+  push:
+    paths: &presentation
+      - 'README*.md'
+      - 'docs/showcase/**/*.png'
+      - 'docs/showcase/**/*.svg'
+      - 'docs/showcase/**/*.webp'
+      - 'docs/showcase/**/*.jpg'
+      - 'docs/showcase/**/*.jpeg'
+      - 'docs/showcase/**/*.gif'
+      - '.github/workflows/showcase.yml'
+      - 'scripts/check-showcase.py'
+  pull_request:
+    paths: *presentation
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  links:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: python3 scripts/check-showcase.py

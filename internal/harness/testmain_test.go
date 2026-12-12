@@ -12,6 +12,8 @@ import (
 	"github.com/endview/freeagent/internal/apppaths"
 )
 
+var suiteConfigRoot string
+
 // TestMain points the default keys file at a temporary directory so no test
 // can read or write the user's real keys.
 func TestMain(m *testing.M) {
@@ -31,6 +33,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	suiteConfigRoot = dir
 	_ = os.Setenv(apppaths.KeysFileEnv, filepath.Join(dir, "keys.json"))
 	_ = os.Setenv("XDG_CONFIG_HOME", dir)
 	_ = os.Setenv("APPDATA", dir)

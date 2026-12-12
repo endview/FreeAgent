@@ -19,6 +19,11 @@ func (fn modelFunc) Generate(ctx context.Context, request ModelRequest, emit fun
 
 func testHarness(t *testing.T, model ModelClient) (*Service, *FileTools, string) {
 	t.Helper()
+	// Share one index between Cores in this test, not every temporary
+	// instance created since the start of the package's test process.
+	if os.Getenv("XDG_CONFIG_HOME") == suiteConfigRoot && os.Getenv("APPDATA") == suiteConfigRoot {
+		independentRestoreHost(t)
+	}
 	base := t.TempDir()
 	workspace := filepath.Join(base, "workspace")
 	data := filepath.Join(base, "state")
