@@ -209,27 +209,24 @@ func scopeInstance(args []string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	// Doctor must be able to report a missing or damaged postgres.json.
-	// Use the indexed key path, but do not register an instance just to
-	// diagnose it. A requested reconciliation still goes through OpenTasks.
-	if len(args) > 0 && args[0] == "doctor" {
-		item.KeysFile, err = apppaths.KeysFileFor(data)
-		if err != nil {
-			return nil, err
-		}
-		ok = true
-	} else if _, e := os.Stat(filepath.Join(data, "config.json")); e == nil {
-		c, e := postgres.Read(filepath.Join(data, postgres.ConfigFile))
-		if e != nil {
-			return nil, e
+	if _, e := os.Stat(filepath.Join(data, "config.json")); e == nil {
+		c, readErr := postgres.Read(filepath.Join(data, postgres.ConfigFile))
+		if readErr != nil && (len(args) == 0 || args[0] != "doctor") {
+			return nil, readErr
 		}
 		keys, e := apppaths.KeysFileFor(data)
 		if e != nil {
 			return nil, e
 		}
-		item, e = apppaths.RegisterInstance(apppaths.Instance{CoreID: c.CoreID, DataDir: data, KeysFile: keys})
-		if e != nil {
-			return nil, e
+		if readErr != nil {
+			// Let doctor diagnose damaged connection metadata. Never
+			// register a partial identity or bypass a known identity conflict.
+			item.KeysFile = keys
+		} else {
+			item, e = apppaths.RegisterInstance(apppaths.Instance{CoreID: c.CoreID, DataDir: data, KeysFile: keys})
+			if e != nil {
+				return nil, e
+			}
 		}
 		ok = true
 	}

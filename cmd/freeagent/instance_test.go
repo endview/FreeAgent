@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/endview/freeagent/internal/apppaths"
@@ -174,5 +175,11 @@ func TestInstanceScopeKeyCommandsAndCopiedIdentity(t *testing.T) {
 	if restore, err := scopeInstance([]string{"key", "list", "--data-dir=" + clone}); err == nil {
 		restore()
 		t.Fatal("copied identity reached key command")
+	}
+	if restore, err := scopeInstance([]string{"doctor", "--data-dir", clone}); err == nil {
+		restore()
+		t.Fatal("doctor accepted a copied identity")
+	} else if !strings.Contains(err.Error(), "duplicate core identity") {
+		t.Fatal(err)
 	}
 }
