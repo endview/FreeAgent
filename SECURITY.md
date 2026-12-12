@@ -1,4 +1,8 @@
-# Security
+# 安全边界与反馈 · Security
+
+报告安全问题前，请先阅读[私下反馈说明](#reporting)。使用合成数据复现，不要在公开 Issue 上传密钥、会话、数据库、备份或可复现漏洞的敏感细节。
+
+授权工作区内的内容可能被模型读取。请把凭据放在工作区之外，按需[限制工具权限](docs/CONFIGURATION.md#file-tools)。同一系统账号下运行多个 Core 不等于操作系统隔离。
 
 This is a preview single-user harness with no production security support
 window, multi-user isolation or exactly-once execution guarantee. Command OS
@@ -61,7 +65,9 @@ isolation is available only when the selected backend's readiness checks pass.
 - Dispatch markers can outlive a failed process. UNKNOWN pauses dependent work
   and cannot be continued automatically. Abandoning preserves the fact and
   warns subsequent workspace tasks.
-- Current-format backups use SQLite snapshots, hashes and private staging.
+- Backups use a PostgreSQL snapshot and `pg_dump`, with matching attachment
+  references, hashes and private staging. Keep workspace files and credentials
+  backed up separately. See [backup and restore](docs/POSTGRESQL.md#在线备份与恢复).
   Hashes detect accidental damage; they are not authenticated signatures.
   Restore only trusted backups into a new directory.
 - Explicit `web` defaults to a loopback Chat with a per-launch key,
@@ -73,9 +79,10 @@ isolation is available only when the selected backend's readiness checks pass.
   proxy, a restricted Unix socket, a local administrator password setup and
   explicit public Origin. Argon2id, bounded sessions, secure cookies, Origin and
   CSRF checks are always enforced; login lockout, IP lists, cookie login
-  detection and source binding are individually configurable. Remote permission
-  ceilings default to Full and intersect the space and initiating actor's
-  permissions. A remote session cannot raise its own ceiling. Full host commands
+  detection and source binding are individually configurable. On a fresh
+  instance, `public enable` without an explicit ceiling starts at Ask. Check
+  existing installations with `public status`. The ceiling intersects space and
+  initiating actor permissions. A remote session cannot raise its own ceiling. Full host commands
   retain the same service-user escape hatch described above. See
   [public Web deployment](docs/PUBLIC_WEB.md) for TLS and recovery requirements.
 - Uploaded text/images are immutable, conversation-bound attachments with size,

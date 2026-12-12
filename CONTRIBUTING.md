@@ -1,4 +1,8 @@
-# Contributing
+# 贡献指南 · Contributing
+
+- **反馈问题**：提供程序版本、操作系统、可复现的最短步骤，以及期望和实际结果。请用示例数据；安全问题走[私下反馈](SECURITY.md#reporting)。
+- **改进文档**：从[使用指南](docs/README.md)找到对应页面，核对菜单名、示例命令和相对链接。默认首页为简体中文，修改首页时同步简中副本及对应译文。
+- **提交代码**：说明改动影响哪些入口，列出运行过的测试和未验证项。下方是代码变更的检查命令。
 
 FreeAgent is a local harness, not a module-governance platform. Changes should
 improve a concrete task: configure, converse, use tools, inspect, stop or recover.

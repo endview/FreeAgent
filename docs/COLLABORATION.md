@@ -1,4 +1,8 @@
-# Controlled Collaboration
+# 单个 Core 的子任务协作 · Controlled Collaboration
+
+[使用指南](README.md)
+
+本页讲的是一个 Core 如何把当前任务拆给多个子任务。要让不同 Core 参加讨论或核对各自的文件，见[多 Core 与讨论室](MULTI_CORE_GUIDE.zh-CN.md)。
 
 This layer, added in v5.0, is optional and disabled by default. It runs only
 inside an explicit foreground task or continuation. There is no daemon,
@@ -106,7 +110,7 @@ output bytes, concurrent children, finite replans and active seconds across
 the whole plan. Active time is the union of actual work; an all-idle approval
 wait is excluded, but another running child still keeps its deadline.
 
-Model/tool dispatch markers and reservations are persisted in one SQLite
+Model/tool dispatch markers and reservations are persisted in one PostgreSQL
 transaction. The complete per-call byte allowance must fit both child and
 parent before dispatch. Definitive results and reservation settlement share a
 transaction, so failed persistence cannot release uncertain capacity. Definitive

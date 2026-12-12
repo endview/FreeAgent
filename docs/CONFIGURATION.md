@@ -1,4 +1,19 @@
-# Configuration
+# 模型与权限 · Configuration
+
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs)
+
+第一次接入模型，可以直接在对话页点「配置模型」。下表是后续修改的入口，不需要先编辑 JSON。
+
+| 要做什么 | 工作台入口 | 检查结果 |
+| --- | --- | --- |
+| 添加或更换模型 | 设置 → 工作台设置 → 模型与 Key | 核对服务地址，填写 Key，选模型或输入 ID，点「保存并使用模型」。发一条普通消息验证 |
+| 控制文件读写 | 设置 → 工作台设置 → 权限与执行、文件范围 | 核对对话所属空间与工作区。[文件工具](#file-tools)仍受路径限制 |
+| 搜索网页 | 设置 → 连接与数据 → 联网搜索 | 选择支持原生搜索的模型或配置[搜索连接](WEB_SEARCH.md) |
+| 接入本机 MCP | 设置 → 能力管理 → MCP | 只启动可信程序，先核对命令、参数和权限。[配置字段](#mcp) |
+
+不要把密钥发到聊天框。连接测试通过不保证模型能对话、使用图片或调用工具。找不到已配模型时，先核对当前 Core、服务是否启用、会话是否覆盖了默认选择。
+
+## Configuration file
 
 `init` prepares `config.json` and the current PostgreSQL Store in a new empty
 data directory, with no models. PostgreSQL is bundled with portable packages;
@@ -90,9 +105,10 @@ The address may be a service root, a `/v1` address or a complete
 `<base>/chat/completions`, `<base>/responses` and `<base>/models`. Queries,
 fragments and user information are rejected.
 
-`keys.json` is shared by every data directory of the same user:
-`os.UserConfigDir()/FreeAgent/keys.json`, or `data/keys.json` inside a portable
-package. `FREEAGENT_KEYS_FILE` selects another file. Writers serialize through
+The default CLI uses `os.UserConfigDir()/FreeAgent/keys.json`; portable
+packages use `data/keys.json`. Named Cores have separate files. Copying a
+saved Provider in the local wizard does not synchronize later key rotations.
+`FREEAGENT_KEYS_FILE` can select another file. Writers serialize through
 `keys.json.lock`. `key list` and `doctor` show the source, environment
 variable name and a short hint, never the key. `doctor` reports the
 keys file, whether saved keys are encrypted and each profile's last check; an
@@ -101,8 +117,7 @@ unreadable keys file makes it report `ok: false` and exit nonzero.
 `key test` sends one `GET <base>/models` and records the result category (`ok`,
 `auth`, `not_found`, `rate_limited`, `server`, network failures and so on) as
 the profile's last check. `key models` sends the same request and lists the
-reported model names. These two commands are the only configuration commands
-that make network requests. A passing check does not prove chat or tool
+reported model names. A passing check does not prove chat or tool
 compatibility.
 
 `key remove` checks the models of the data directory it is given and refuses
@@ -244,6 +259,8 @@ acceptance does not certify real model choice quality, latency or savings.
 
 ## File Tools
 
+新安装并选好工作区后，内置本地空间使用 `Ask`：可读取工作区内允许的文件，写入前需要确认。后来手动新建的空间默认是 `None`，文件工具不可用。在「设置 → 工作台设置 → 权限与执行」核对目标空间，再到「文件范围」核对路径。升级不会替你重设已有授权。
+
 All paths are relative to the selected workspace. Tools exclude `.git` and the
 Harness data directory and do not follow links. Reads and edits reject
 hardlinked, binary, NUL-containing and non-UTF-8 files.
@@ -370,7 +387,7 @@ An oversized newest group stops with a context limit rather than silently
 discarding history. In-flight work, unrelated approvals and UNKNOWN block
 mutations. Stopped/limited Runs retain consumed budgets and require explicit
 continuation. AI-proposed changes require approval even in Full access.
-See [Local Composition](COMPOSITION.md).
+See [Local Composition](https://github.com/endview/FreeAgent/blob/main/docs/COMPOSITION.md).
 
 ## Explicit Memory And Knowledge
 
@@ -398,7 +415,7 @@ Memory tools exist only under a saved scope grant. Agents may write task-only
 private notes and authorized task-shared entries; retained private entries and
 knowledge are user-managed, not implicitly learned. Clearing a Chat selection
 affects future tasks, not saved Run grants or ordinary Chat history.
-See [Memory](MEMORY.md) for the complete flow and deletion boundary.
+See [Memory](https://github.com/endview/FreeAgent/blob/main/docs/MEMORY.md) for the complete flow and deletion boundary.
 
 ## MCP
 
@@ -480,7 +497,7 @@ approval waits. Limit increases are explicit and preserve prior consumption.
 Optional synthesis consumes the same parent model/output/time limits, has no
 tools and preserves the deterministic expert answer and runtime evidence.
 Saved results are reused; UNKNOWN synthesis is not replayed.
-See [Collaboration](COLLABORATION.md).
+See [Collaboration](https://github.com/endview/FreeAgent/blob/main/docs/COLLABORATION.md).
 
 ## Finite Service Policy
 

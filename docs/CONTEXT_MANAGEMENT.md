@@ -1,6 +1,10 @@
 # 上下文管理
 
-适用版本：v8.8.0-dev.2。GUI、CLI、Telegram 共用 Core 的装配、授权和压缩实现。原始对话与已捕获工具结果持久保存；投影、预览和摘要不会删除或改写原文，也不是执行成功的证据。
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs)
+
+先在「本轮详情」查看上下文用量，再到「设置 → 工作台设置 → 上下文」调整策略。想把某条偏好长期保存，请用[记忆](https://github.com/endview/FreeAgent/blob/main/docs/MEMORY.md)；想整理整个会话，请看[会话管理](CONVERSATION_MANAGEMENT.md)。
+
+GUI、CLI、Telegram 共用 Core 的装配、授权和压缩实现。投影、预览与摘要不会删除原始对话或已捕获的工具结果，也不是执行成功的证据。
 
 ## 当前请求包含什么
 

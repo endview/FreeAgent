@@ -1,5 +1,7 @@
 # PostgreSQL 与数据维护
 
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs)
+
 v8.0 起仅使用 PostgreSQL 15；随包固定版本为 15.19，数据目录为 `Harness-pg-v1`。
 旧版本目录不会读取、导入或自动转换。PG 保存会话、执行、审批、上下文、显式 Memory
 和知识记录；未来重知识扩展仍是可选能力。
@@ -14,7 +16,7 @@ Windows 双击 `FreeAgent.exe`；Linux 普通用户运行 `./FreeAgent`。首次
 最后一个客户端离开时，运行任务、待确认和后台命令仍保留 Owner；空闲后先停止渠道和
 Owner，再停止自己启动的 PG。外部 PG 不随 Core 关闭。常驻 Bot 使用 systemd。
 
-设置 → 数据与运行 → PostgreSQL 显示版本、实例方式、大小、连接和等待情况，不显示
+「设置 → 连接与数据 → 数据库与备份」显示版本、实例方式、大小、连接和等待情况，不显示
 数据库密码。`doctor --text` 检查配置、数据库及能力；不发送模型请求。
 
 `postgres.json`、`postgres-maintenance.json` 是本机秘密；不要发送给模型或放入发行包。
@@ -48,7 +50,7 @@ freeagent restore --source <备份目录> --data-dir <不存在的新数据目�
 恢复保留同一 Core 的逻辑身份；它用于恢复原 Core，不能把两个相同身份的副本同时当作
 独立 Core 运行。恢复前停止原副本；不支持自动克隆/跨主机接管。运行中快照里的未决
 调用在恢复时保持 UNKNOWN，不自动重放工具。启用渠道前检查原实例已停，并重新核对
-凭据、积压和授权。旧版 SQLite 备份只作为旧版档案保管，不能用 v8.0 restore 导入。
+凭据、积压和授权。当前的 `restore` 不能导入旧 SQLite 备份。
 
 ## 排障
 

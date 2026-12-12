@@ -1,5 +1,9 @@
 # 浏览器与 Windows Computer Use 预览版
 
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs)
+
+只需要搜索或读取公开网页时，先看[联网搜索](WEB_SEARCH.md)。只有需要实际操作网页或 Windows 桌面时，才考虑安装对应扩展。它们不随普通便携包自动安装。
+
 版本：Browser 0.1.1 / Computer Use 0.1.0，最低宿主 v8.9.0-dev.2。源代码和安装说明见[扩展 README](https://github.com/endview/FreeAgent/tree/main/extensions/automation)。下载对应平台扩展包并解压，在“设置 → 能力管理 → 扩展”导入其中的 `cc.endview.*` 文件夹。
 
 ## 归属与使用

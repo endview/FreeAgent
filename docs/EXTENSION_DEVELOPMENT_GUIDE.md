@@ -1,14 +1,18 @@
 # FreeAgent 扩展开发指南
 
-核对日期：2026-11-08。代码基线：当前工作区开发候选；下述命令按已实现代码说明。现行协议：`freeagent-ext/1`。
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs)
+
+**使用已有扩展**：直接看[安装、启用与会话选择](#8-安装启用配置与会话选择)。浏览器和桌面操作另有[使用指南](AUTOMATION_EXTENSIONS.md)。
+
+**开发自己的扩展**：先[选择接入方式](#1-先选最小接入方式)，再按[离线示例](#3-十分钟离线工作流)验证。当前协议为 `freeagent-ext/1`。文末的历史验证记录只对应当时的版本。
 
 本指南说明现行工具、上下文、状态、持久确认和交付接口。可选状态增量见第 11 节，扩展交付契约见第 14 节；验收范围与外部条件不足的项目分开记录。
 
-v8.9.0-dev.2 增加通用 `tool_scope` / `tool_artifacts`：可信范围、仅本机工具和有界图片/文件产物，见[协议](../extension-kit/SPEC.md#tool-scope-and-artifacts-v890-dev2)。浏览器与 Windows Computer Use 的源码、构建及使用方法见[自动化扩展](../extensions/automation/README.md)。它们是独立可执行包，不被 Core 导入。
+v8.9.0-dev.2 增加通用 `tool_scope` / `tool_artifacts`：可信范围、仅本机工具和有界图片/文件产物，见[协议](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/extension-kit/SPEC.md#tool-scope-and-artifacts-v890-dev2)。浏览器与 Windows Computer Use 的源码、构建及使用方法见[自动化扩展](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/extensions/automation/README.md)。它们是独立可执行包，不被 Core 导入。
 
 设计和修改扩展前先阅读[扩展开发原则：保持 Core 轻量](EXTENSION_DEVELOPMENT_PRINCIPLES.md)。该文档规定职责、依赖、按需启用和验收边界，并记录本次整改；本指南继续描述实际可调用接口。
 
-本轮整改见[轻内核整改实施计划](FREEAGENT_CORE_BOUNDARY_REFACTOR_PLAN_2026-11-08.md)。当前工作区已实现通用来源分析、状态契约 v2 与单 schema 绑定；最终平台与归档结果由对应验收记录单独给出。
+本轮整改见[轻内核整改实施计划](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/docs/FREEAGENT_CORE_BOUNDARY_REFACTOR_PLAN_2026-11-08.md)。当前工作区已实现通用来源分析、状态契约 v2 与单 schema 绑定；最终平台与归档结果由对应验收记录单独给出。
 
 ## 1. 先选最小接入方式
 
@@ -25,7 +29,7 @@ Core 负责会话、模型/工具、上下文装配、权限、审批、Run/Atte
 
 ## 2. 已有开发材料与当前限制
 
-仓库已有 [Extension Kit](../extension-kit/README.md)、[协议](../extension-kit/SPEC.md)、[作者约定](../extension-kit/AUTHORING.md)、[manifest schema](../extension-kit/schema/extension.schema.json)、[Python SDK](../extension-kit/sdk/python/freeagent_ext.py) 和 [Node SDK](../extension-kit/sdk/node/freeagent-ext.mjs)。协议字段最终与当前宿主实现核对，不能单靠 JSON schema 或 SDK 自测判断兼容。
+仓库已有 [Extension Kit](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/extension-kit/README.md)、[协议](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/extension-kit/SPEC.md)、[作者约定](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/extension-kit/AUTHORING.md)、[manifest schema](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/extension-kit/schema/extension.schema.json)、[Python SDK](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/extension-kit/sdk/python/freeagent_ext.py) 和 [Node SDK](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/extension-kit/sdk/node/freeagent-ext.mjs)。协议字段最终与当前宿主实现核对，不能单靠 JSON schema 或 SDK 自测判断兼容。
 
 **v8.0.1 已修正工具 SDK 契约：** Python/Node SDK 与工具模板现统一使用 `tool.call`、字符串 `content`、`is_error`。原 v8.0 的 `tools/call`/MCP 内容数组差异已复现后修正，并通过真实 Core/PG→SDK stdio 工具调度回归。工具发现和 SDK 自测仍不能代替该联测。
 
@@ -312,12 +316,12 @@ GUI 人物详情由 FreeAgent 自己的前端代码按需加载，不运行第�
 - 历史 FAIL，已修复：v8.0 的 Python 工具模板收到 `-32601`；v8.0.1 修正 Python/Node SDK 与模板后，实际 Core 调度联测通过。
 - NOT_RUN：本轮 live PG 工作流、真实 Provider、Linux 包、AffectWeave 自身实现和测试。文中控制面/live 命令已核对源码，未对用户实例执行。
 
-实际源码入口：[CLI](../cmd/freeagent/extensions.go)、[扩展宿主](../internal/harness/extensions.go)、[工具桥接](../internal/harness/extension_tools.go)、[控制面](../internal/harness/control.go)、[GUI API](../internal/chatui/extensions.go)。
+实际源码入口：[CLI](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/cmd/freeagent/extensions.go)、[扩展宿主](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/internal/harness/extensions.go)、[工具桥接](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/internal/harness/extension_tools.go)、[控制面](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/internal/harness/control.go)、[GUI API](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/internal/chatui/extensions.go)。
 
 
 ## 13. 经实际宿主验证的 Go 最小入口
 
-[go-context](../extension-kit/examples/go-context) 是独立零依赖 Go 程序，使用同一 freeagent-ext/1 NDJSON；不是新 SDK。进程接收 initialize/context.prepare/shutdown，stdout 只写协议，最多四个并发 invocation，取消通知按 invocation 分开处理。它不提供 PG、人物状态、控制提案或交付证明。
+[go-context](https://github.com/endview/FreeAgent/tree/v9.1.0-dev.8/extension-kit/examples/go-context) 是独立零依赖 Go 程序，使用同一 freeagent-ext/1 NDJSON；不是新 SDK。进程接收 initialize/context.prepare/shutdown，stdout 只写协议，最多四个并发 invocation，取消通知按 invocation 分开处理。它不提供 PG、人物状态、控制提案或交付证明。
 
 在仓库根目录执行：
 
@@ -338,7 +342,7 @@ python scripts/test-postgres.py --runtime output/postgresql-runtime/windows/pgsq
 
 ## 14. 当前已实现的扩展交付契约
 
-这是通用 Core 交付接口，不是人物引擎，也不证明某个人物扩展已实现主动表达策略。完整 wire 字段见 [SPEC](../extension-kit/SPEC.md#scoped-replies-and-one-time-delivery) 与 [方法 schema](../extension-kit/schema/methods/delivery.check.json)。
+这是通用 Core 交付接口，不是人物引擎，也不证明某个人物扩展已实现主动表达策略。完整 wire 字段见 [SPEC](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/extension-kit/SPEC.md#scoped-replies-and-one-time-delivery) 与 [方法 schema](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/extension-kit/schema/methods/delivery.check.json)。
 
 扩展在 manifest 中声明 `"delivery":true`，自动跟进还须在 `events` 中声明 `delivery.check`；初始化返回的 `provides` 包含 `delivery`，`events` 包含相同事件。`ext check` 核对声明/注册，不执行主动投递。被动人物上下文不会自动获得这项能力。
 

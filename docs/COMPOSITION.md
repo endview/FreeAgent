@@ -1,4 +1,8 @@
-# Local Composition
+# 在本机调用任务服务 · Local Composition
+
+[使用指南](README.md)
+
+需要在 Go 程序里提交任务、查询状态或接收结果时，从[本地调用示例](../examples/README.md)开始。普通用户通过 Web 或 CLI 使用即可，不需要自己创建服务。
 
 `internal/harness.TaskService` is a small local boundary, not a public SDK
 platform. The CLI and `examples/local-caller` share it.
@@ -98,7 +102,7 @@ failure rolls back the mutation; saved outcomes are reused, and a lost outcome
 is not blindly replayed. Source data does not become execution evidence.
 
 Versioned memory entries/revisions, content-free operation receipts and the
-local FTS index live in the same SQLite database. These are actual editable
+local search index live in the same PostgreSQL database. These are actual editable
 content structures, not separate Task, Step, Checkpoint or Evidence objects.
 No memory service, background indexer or model bypass is introduced.
 See [Memory](MEMORY.md).

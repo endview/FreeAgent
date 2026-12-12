@@ -1,25 +1,19 @@
-# FreeAgent Windows Portable Preview
+# Windows 便携版 · FreeAgent
 
-For the separate Linux amd64 CLI/Web archive, see [Linux portable](https://github.com/endview/FreeAgent/blob/main/docs/LINUX_PORTABLE.md).
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs) · [下载和校验](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.8) · [Linux 版](https://github.com/endview/FreeAgent/blob/main/docs/LINUX_PORTABLE.md) · [命令行](#command-line)
 
-Current candidate: `v8.8.0-dev.9`, Windows amd64. This is an unsigned
-development preview, not an installer or a certified release. Go and Node are
-not required to run it. The Chat UI and KaTeX assets are bundled with the engine.
+1. **首次启动**：将整个 Windows x64 ZIP 解压到可写目录，双击 `FreeAgent.exe`。没有 WebView2 时会改用浏览器。无需安装 Go、Node.js 或 PostgreSQL。
+2. **接入模型**：点「配置模型」，填写地址和 Key，选择模型后「保存并使用模型」。没有配置搜索服务时，只有支持原生搜索的模型才能使用自动搜索。
+3. **验证工作区**：把测试文件放到包内 `workspace`，请助手只读并引用一行原文。数据默认保存在 `data\Harness-pg-v1`，不要把这个目录当作工作区。
+4. **已有安装**：升级时保留原数据，先[核对备份](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/docs/POSTGRESQL.md#在线备份与恢复)，再替换配套程序。不要用新实例的空目录覆盖旧数据。
 
-This version adds conversation menus, space management and a seven-day recycle
-bin. Before opening a schema 1 store, stop Owner and channel processes, then run
+This unsigned preview ships with the web UI and PostgreSQL. For an existing
+**schema 1** store only, stop the Owner and channels and run
 `bin\freeagent.exe store-upgrade --data-dir DATA --backup NEW_BACKUP --confirm`.
-The new backup directory must not exist. The command verifies a complete backup
-before changing the store. Rollback requires the old program and that backup.
-See `docs\CONVERSATION_MANAGEMENT.md` for exact cleanup and evidence rules.
+The backup target must not exist. The command verifies the backup before the change.
+See `docs/CONVERSATION_MANAGEMENT.md` in the package for migration and rollback.
 
-Settings includes optional Telegram, Lark/Feishu and official QQ connections.
-Save channel credentials under Settings → Connections → Channels, select the matching account,
-then enable it in Settings. Telegram uses /start applications and administrator approval; Lark/QQ retain pairing. See [Channel setup](https://github.com/endview/FreeAgent/blob/main/docs/CHANNELS.md).
-The Owner Telegram private chat was verified in v8.0; multi-account/group and
-real Lark/QQ acceptance remain NOT_RUN. This package is a development preview. Two foreground conversations share one workspace; command and service
-quotas do not increase. Global configuration commits require idle execution,
-while permission reductions still take effect immediately.
+Telegram, Lark/Feishu and QQ are optional. See [Channel setup](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/docs/CHANNELS.md).
 
 ## Start
 
@@ -34,12 +28,16 @@ notice. Closing the browser or notice does not cancel work. Use
 `bin\freeagent.exe owner stop` to stop it explicitly. The launch address and
 token are private to that local process.
 
-The first start has no configured model. Open Key management, save a Provider
-profile, explicitly enable its switch, and add/select a model. Test connection
-and model discovery are optional explicit requests; saving or enabling a
-Provider makes no request. Keys are stored in
+The first start has no configured model. From Chat, choose Configure model,
+enter the address and Key, and select a model from Test connection or enter its
+ID. Save and use model enables the connection and returns to Chat. Saving or
+enabling a Provider does not probe the network. Keys are stored in
 `data\keys.json`, encrypted with Windows DPAPI for the current Windows user.
 Another Windows user or another computer must enter the Key again.
+
+On a new Core, the built-in local space reads from the workspace and asks before
+writing. Auto search requires a supported native model or a configured
+[search connection](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/docs/WEB_SEARCH.md). Existing data directories keep their settings.
 
 Stop does not undo completed side effects. An interrupted request can remain
 UNKNOWN and is never automatically replayed.
@@ -133,11 +131,8 @@ not a publisher signature.
 The live Provider evidence is maintained in the repository, not distributed
 in the package. One Provider and one model passing does not certify all
 Providers, model quality or every external failure mode.
-Current package, Windows race, Debian, attachment/UI and HTTPS evidence and
-unrun external tests are recorded in
-[current acceptance](https://github.com/endview/FreeAgent/blob/main/docs/FREEAGENT_V7_11_EXECUTION_DIAGNOSTICS_PROGRESS.md).
-The v7.0 live DeepSeek record is historical evidence, not acceptance of every
-later Provider or visual feature.
+For per-release checks, see `BUILD_VERIFICATION.json` on the
+[release page](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.8).
 
 
 Provider profiles are disabled by default. Saving a Key, enabling a Provider or
@@ -147,10 +142,9 @@ model request without replaying an in-flight call. `key add --enable` explicitly
 opts in. Models stay saved when the Provider is off; select an enabled model.
 Connection tests remain explicit and may be run while the Provider is off.
 
-`abandon --run ID` and `backup --out ABSOLUTE_PATH` also work while the GUI/Web
-Owner is running, using its interactive attach capability. A backup takes the
-existing exclusive snapshot boundary and reports busy during active execution.
-Observer credentials cannot perform these mutations.
+Back up online through the running Owner. It uses a PostgreSQL snapshot;
+use `backup-verify` before relying on the result. Keep your workspace and
+credentials separately. See `docs/POSTGRESQL.md` in the archive.
 
 
 ## Current native data and optional AffectWeave

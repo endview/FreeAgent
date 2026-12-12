@@ -1,8 +1,10 @@
-# 可选公网 Web（v7.10，Linux）
+# 在 Linux 上开放公网 Web
 
-公网入口默认关闭。它由 **Caddy HTTPS → 受限 Unix socket → 当前 Owner**
-组成，使用相同的 TaskService、对话、权限、命令、附件和 Store。Windows
-便携包提供本地桌面/CLI，不提供公网监听。不要把本地 Owner 端口直接放行。
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs)
+
+只在本机使用时不需要开启公网。需要从另一台设备访问时，可先用 [SSH 隧道](https://github.com/endview/FreeAgent/blob/main/docs/SERVER_DEPLOYMENT.md)；长期开放再配置 HTTPS、管理账号和访问上限。
+
+公网入口默认关闭。下文以 **Caddy HTTPS → 受限 Unix socket → 当前 Owner** 为例。公网和本机共享同一 Core 的对话、任务与数据。不要将本机端口或带启动凭据的地址转发到公网。
 
 ## 安装和开启
 
@@ -79,7 +81,7 @@ Provider Key、Telegram Bot Token 等安全设置前，当前会话需在 10 分
 SameSite=Strict 的 `__Host-FreeAgent`，只保存随机会话值，浏览器不获得
 本地 launch key 或 attach secret。变更请求同时要求严格 HTTPS Origin 和独立 CSRF。
 
-远程权限上限默认 Full，实际与空间和原发起人权限取低，新空间仍为 None。
+新实例首次通过 `public enable` 开启且未指定上限时，默认为 Ask（修改前确认）。升级不会统一重置旧策略；请用 `public status` 核对实际配置。执行权限还受空间与原发起人权限约束，取三者的最低值。
 降低上限立即约束后续派发和继续；已保存的 Run 不会因之后提高上限而扩权。
 远程提高上限只能提案，必须在本机确认。Telegram 等已有 Run 保留原发起人。
 审批绑定会话、Owner、Run、工具调用和摘要，不能复制旧会话卡片给另一个会话使用。
@@ -115,15 +117,15 @@ Cookie 不按端口隔离。推荐专用主机名，或确认该主机没有其�
 不可信。使用 CDN/其他前置代理时先在 Caddy 配置正确的可信代理，否则来源
 可能都变成代理地址。不要随意信任任意 `X-Forwarded-For`。
 
-通过 SSH 的本机入口始终可以恢复，不受公网名单/锁定限制：
+无法登录时，从受信本机终端或 SSH **按症状选择一项**：
 
-```sh
-sudo /usr/local/bin/freeagent public clear-locks
-sudo /usr/local/bin/freeagent admin reset-password
-sudo /usr/local/bin/freeagent public disable
-```
+| 目的 | 本机管理命令 |
+| --- | --- |
+| 清除登录锁定 | `sudo /usr/local/bin/freeagent public clear-locks` |
+| 忘记密码，重新设置 | `sudo /usr/local/bin/freeagent admin reset-password` |
+| 不再提供公网访问 | `sudo /usr/local/bin/freeagent public disable` |
 
-`public disable` 仍显示配置变化并提示确认。恢复密码不会删除对话。
+重设密码不会删除对话。关闭入口会先显示配置变化并要求确认；按命令提示完成重启。
 备份故意不包含管理员口令、会话和代理私钥；恢复到新实例后显式重设。
 
 ## 验收状态的含义
