@@ -5,10 +5,16 @@
 <p align="center"><strong>A local AI workbench for file tasks, research and reports. Review changes before they reach your workspace.</strong></p>
 
 <p align="center">
+  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.8"><img src="docs/showcase/preview.svg" alt="Preview v9.1.0-dev.8"></a>
+  <a href="https://github.com/endview/FreeAgent/releases"><img src="docs/showcase/platforms.svg" alt="Windows x64, Linux x64"></a>
+  <a href="LICENSE"><img src="docs/showcase/license.svg" alt="AGPL-3.0-only"></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.8/FreeAgent-v9.1.0-dev.8-windows-amd64-portable.zip">Windows x64</a> ·
   <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.8/FreeAgent-v9.1.0-dev.8-linux-amd64-portable.tar.gz">Linux x64</a> ·
-  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.8">Preview v9.1.0-dev.8</a> ·
-  <a href="docs/README.md">Guide (中文)</a>
+  <a href="https://github.com/endview/FreeAgent/tree/v9.1.0-dev.8" title="Source for this preview">Source</a> ·
+  <a href="docs/README.md" title="Guide in Chinese">Guide</a>
 </p>
 
 ![FreeAgent compares two performance reports, with tool calls, timing and context usage alongside the conversation](docs/showcase/workbench.png)
@@ -47,6 +53,13 @@ Ask one Core to check the numbers and another to assess release risk. Pick both 
 ![Sample discussion: two Cores review performance and release risk](docs/showcase/discussion.png)
 
 Need just one Core to check files in its own workspace? Delegate from an eligible local conversation, review what will be sent, then confirm. Results return to that conversation. [Multi-Core guide (Chinese)](docs/MULTI_CORE_GUIDE.zh-CN.md)
+
+<details>
+<summary>FreeAgent or OpenClaw?</summary>
+
+For a task you want to inspect as it runs, try FreeAgent’s workbench. You can review a file change, follow tool calls, and ask two Cores to compare the same report. If you mainly want to reach an assistant from WhatsApp, Discord, or Slack, start with [OpenClaw’s channel guide](https://docs.openclaw.ai/channels). FreeAgent’s [channel guide](docs/CHANNELS.md) covers Telegram, Feishu and QQ.
+
+</details>
 
 ## Guides
 

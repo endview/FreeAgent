@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="150" height="22" role="img" aria-label="x64: Windows · Linux">
+  <title>x64: Windows · Linux</title>
+  <rect width="150" height="22" rx="4" fill="#315d8b"/>
+  <path fill="#2c343b" d="M4 0H40V22H4Q0 22 0 18V4Q0 0 4 0Z"/>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Arial,sans-serif" font-size="11">
+    <text x="20" y="15">x64</text>
+    <text x="95" y="15">Windows · Linux</text>
+  </g>
+</svg>
