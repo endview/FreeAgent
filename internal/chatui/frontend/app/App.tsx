@@ -571,6 +571,8 @@ function WorkspaceApp() {
   if (!authenticated)
     return (
       <LoginPage
+        light={light}
+        onToggleTheme={() => setTheme(light ? "dark" : "light")}
         username={username}
         onUsernameChange={setUsername}
         password={password}
