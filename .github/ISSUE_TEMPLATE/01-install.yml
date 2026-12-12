@@ -1,0 +1,48 @@
+name: 安装、升级与启动
+description: 解压、服务启动、数据库或升级时遇到问题
+title: "[安装] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里是公开的 Issue。请用示例数据，不要贴密钥、登录链接、完整配置、数据库或私人对话。安全漏洞请按[安全说明](https://github.com/endview/FreeAgent/security/policy)私下反馈。
+  - type: input
+    id: version
+    attributes:
+      label: FreeAgent 版本
+      description: 可填便携包文件名、版本号或源码提交号。
+      placeholder: v9.1.0-dev.8
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: 系统和架构
+      placeholder: Windows 11 x64 或 Debian 12 amd64
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: 使用方式
+      options:
+        - Windows 便携包
+        - Linux 便携包
+        - Linux systemd 服务
+        - 从源码构建
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: stage
+    attributes:
+      label: 在哪一步遇到问题？
+      description: 说明是首次安装还是升级、升级前版本、执行的步骤和页面提示。
+    validations:
+      required: true
+  - type: textarea
+    id: message
+    attributes:
+      label: 脱敏后的错误摘要
+      description: 只需相关的几行错误。请勿粘贴启动地址或原始日志。

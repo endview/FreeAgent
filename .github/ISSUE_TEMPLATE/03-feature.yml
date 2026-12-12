@@ -1,0 +1,28 @@
+name: 功能建议
+description: 描述你希望更容易完成的任务
+title: "[建议] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里是公开的 Issue。请用示例数据，不要贴密钥、登录链接、完整配置、数据库或私人对话。安全漏洞请按[安全说明](https://github.com/endview/FreeAgent/security/policy)私下反馈。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 你想完成什么任务？
+      description: 例如：在讨论室里比较两份不同来源的报告。
+    validations:
+      required: true
+  - type: textarea
+    id: gap
+    attributes:
+      label: 目前卡在哪里？
+      description: 说明你现在怎么操作、哪一步最费力。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 希望怎样改进？
+      description: 举一个你期望的操作和结果。也可以说明哪些现有行为需要保留。

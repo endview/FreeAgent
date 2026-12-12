@@ -1,0 +1,45 @@
+name: 功能异常
+description: 复现工作台、工具、渠道或多 Core 的行为异常
+title: "[问题] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里是公开的 Issue。请用示例数据，不要贴密钥、登录链接、完整配置、数据库或私人对话。安全漏洞请按[安全说明](https://github.com/endview/FreeAgent/security/policy)私下反馈。
+  - type: input
+    id: version
+    attributes:
+      label: FreeAgent 版本
+      description: 可填便携包文件名、版本号或源码提交号。
+      placeholder: v9.1.0-dev.8
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: 系统和架构
+      placeholder: Windows 11 x64 或 Debian 12 amd64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最短复现步骤
+      description: 说明使用的入口、涉及的功能和最少操作。涉及文件或多人对话时，请用模拟数据。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+      description: 完成这些操作后，你期望看到什么？
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 具体发生了什么？若写入或发送结果未知，请先核对，不要为了复现而重复执行。
+    validations:
+      required: true

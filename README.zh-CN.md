@@ -5,10 +5,16 @@
 <p align="center"><strong>本地 AI 工作台。让助手读文件、查资料、写报告，写入前由你确认。</strong></p>
 
 <p align="center">
+  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.8"><img src="docs/showcase/preview.svg" alt="Preview v9.1.0-dev.8"></a>
+  <a href="https://github.com/endview/FreeAgent/releases"><img src="docs/showcase/platforms.svg" alt="Windows x64, Linux x64"></a>
+  <a href="LICENSE"><img src="docs/showcase/license.svg" alt="AGPL-3.0-only"></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.8/FreeAgent-v9.1.0-dev.8-windows-amd64-portable.zip">Windows x64</a> ·
   <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.8/FreeAgent-v9.1.0-dev.8-linux-amd64-portable.tar.gz">Linux x64</a> ·
-  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.8">开发预览 v9.1.0-dev.8</a> ·
-  <a href="docs/README.md">使用指南</a>
+  <a href="https://github.com/endview/FreeAgent/tree/v9.1.0-dev.8" title="预览版对应源码">源码</a> ·
+  <a href="docs/README.md">指南</a>
 </p>
 
 ![FreeAgent 工作台：对比两版移动端性能，右侧查看工具调用、耗时和上下文用量](docs/showcase/workbench.png)
@@ -47,6 +53,13 @@ cd FreeAgent-v9.1.0-dev.8-linux-amd64-portable
 ![讨论室示例：选中性能分析师和发布评审，两位成员分别给出结论](docs/showcase/discussion.png)
 
 只想让指定 Core 核对它本机的文件？从符合条件的本地对话发起「委派核对」，预览外发材料再确认，结果返回原对话。[多 Core 使用指南](docs/MULTI_CORE_GUIDE.zh-CN.md)
+
+<details>
+<summary>FreeAgent 和 OpenClaw 怎么选？</summary>
+
+想在一个工作台查看工具调用、核对文件改动，或请两个 Core 评审同一份报告，可以先试 FreeAgent。若主要想在 WhatsApp、Discord 或 Slack 使用助手，先看 [OpenClaw 的渠道指南](https://docs.openclaw.ai/channels)。FreeAgent 的[渠道指南](docs/CHANNELS.md)介绍 Telegram、飞书和 QQ 的接入方式。
+
+</details>
 
 ## 按用途查文档
 
