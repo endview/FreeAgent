@@ -3,12 +3,14 @@ on:
   push:
     paths: &presentation
       - 'README*.md'
-      - 'docs/showcase/**/*.png'
-      - 'docs/showcase/**/*.svg'
-      - 'docs/showcase/**/*.webp'
-      - 'docs/showcase/**/*.jpg'
-      - 'docs/showcase/**/*.jpeg'
-      - 'docs/showcase/**/*.gif'
+      - 'docs/**/README*.md'
+      - 'examples/**/README*.md'
+      - 'docs/**/*.png'
+      - 'docs/**/*.svg'
+      - 'docs/**/*.webp'
+      - 'docs/**/*.jpg'
+      - 'docs/**/*.jpeg'
+      - 'docs/**/*.gif'
       - '.github/workflows/showcase.yml'
       - 'scripts/check-showcase.py'
   pull_request:

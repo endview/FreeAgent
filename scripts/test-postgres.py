@@ -31,7 +31,9 @@ def main():
     # Avoid /tmp's shared ancestry for credential tests and Windows runner
     # short-name aliases when comparing registered paths with fixture paths.
     if not args.temp_root and os.getenv('GITHUB_ACTIONS') == 'true':
-        args.temp_root = Path.home() / 'fa-ci'
+        # Windows initdb runs without the elevated runner's Administrators
+        # group. Keep the runner's existing temp ACL and expand its 8.3 alias.
+        args.temp_root = tempfile.gettempdir() if os.name == 'nt' else Path.home() / 'fa-ci'
     scratch = Path(args.temp_root).resolve() if args.temp_root else Path(tempfile.gettempdir()).resolve()
     scratch.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not scratch.is_dir() or scratch.is_symlink():

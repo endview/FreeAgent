@@ -130,6 +130,10 @@ func specializedControlBehaviorFixture(t *testing.T, kind string, f controlBehav
 		if kind == ControlRestartExtension {
 			manifest.Run.Args = []string{"--freeagent-extension-helper"}
 			manifest.Tools = false
+			// Race-instrumented helpers otherwise sleep for a second on
+			// exit, consuming the entire stdio shutdown deadline.
+			t.Setenv("GORACE", "atexit_sleep_ms=0")
+			manifest.Env = []string{"GORACE"}
 		}
 		if kind == ControlInitExtensionStorage {
 			manifest.Storage, manifest.StorageSchema, manifest.StorageVersion = "postgresql", "fixture", "1"
@@ -161,7 +165,12 @@ func specializedControlBehaviorFixture(t *testing.T, kind string, f controlBehav
 		}
 	case ControlRestartMCP:
 		// Restart tears down a real fixture connection and recreates it.
-		config.MCPServers = map[string]MCPServerConfig{"fixture": {Command: os.Args[0], Enabled: true, Args: []string{"-test.run=^TestMCPFixtureProcess$"}, Env: map[string]string{"HARNESS_MCP_FIXTURE": "1"}}}
+		config.MCPServers = map[string]MCPServerConfig{
+			"fixture": {
+				Command: os.Args[0], Enabled: true, Args: []string{"-test.run=^TestMCPFixtureProcess$"},
+				Env: map[string]string{"HARNESS_MCP_FIXTURE": "1", "GORACE": "atexit_sleep_ms=0"},
+			},
+		}
 		runtime := core.Tools.(*RuntimeTools)
 		if err := runtime.Connect(ctx, config, ""); err != nil {
 			t.Fatal(err)

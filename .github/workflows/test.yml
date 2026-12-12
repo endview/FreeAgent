@@ -4,12 +4,14 @@ on:
   push:
     paths-ignore: &presentation
       - 'README*.md'
-      - 'docs/showcase/**/*.png'
-      - 'docs/showcase/**/*.svg'
-      - 'docs/showcase/**/*.webp'
-      - 'docs/showcase/**/*.jpg'
-      - 'docs/showcase/**/*.jpeg'
-      - 'docs/showcase/**/*.gif'
+      - 'docs/**/README*.md'
+      - 'examples/**/README*.md'
+      - 'docs/**/*.png'
+      - 'docs/**/*.svg'
+      - 'docs/**/*.webp'
+      - 'docs/**/*.jpg'
+      - 'docs/**/*.jpeg'
+      - 'docs/**/*.gif'
   pull_request:
     paths-ignore: *presentation
   workflow_dispatch:
