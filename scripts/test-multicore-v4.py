@@ -67,6 +67,7 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--browser', help='optional Playwright Chromium channel, e.g. msedge')
     parser.add_argument('--previous-engine', type=Path, help='also exercise upgrade and code rollback with synthetic data')
+    parser.add_argument('--members', action='store_true', help='exercise opt-in member and peer settings')
     a = parser.parse_args()
     a.output.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='v4-', dir=a.output.resolve()))
@@ -240,6 +241,37 @@ def main():
                 f"State={result['state']}, reason={result.get('reason')}, "
                 f"evidence_count={len(result['evidence'] or [])}, model_calls={len(Model.calls)-count}")
         assert len(Model.calls)-count==4, 'Expected two tool calls and two final responses, no A call'
+        if a.members:
+            def peer(directory, action, **fields):
+                return api(directory, 'attach/peer-model', dict(action=action, target=B['core_id'], **fields))
+
+            def manage(action, **fields):
+                return api(data, 'attach/manage-peer', dict(action=action, target=B['core_id'],
+                    conversation_id=chat['id'], **fields))
+
+            source = api(data,'attach/members',{'action':'list'})['core_id']
+            op = api(b,'control/plan',{'kind':'model.set_profile','arguments':{'id':'review-local','provider':'echo'}})
+            challenge = api(b,'control/confirmation?operation_id='+op['operation_id'])
+            api(b,'control/confirm',{'operation_id':op['operation_id'],'code':challenge['code']})
+            api(data,'chats/'+chat['id']+'/permission',{'mode':'full','confirmed':True})
+            permit = peer(b,'grant',source=source,revision=0)
+            assert 'review-local' in manage('models')['models']
+            selection = dict(model='review-local',revision=permit['revision'])
+            stale = manage('plan',**selection)
+            revoke = peer(b,'grant',source='',revision=permit['revision'])
+            try:
+                manage('confirm',operation=stale['operation'],code=stale['code'],**selection)
+            except urllib.error.HTTPError as error:
+                assert 400 <= error.code < 500
+            else:
+                raise AssertionError('revoked peer approval accepted')
+            permit = peer(b,'grant',source=source,revision=revoke['revision'])
+            selection['revision'] = permit['revision']
+            current = manage('plan',**selection)
+            assert manage('confirm',operation=current['operation'],code=current['code'],**selection)['applied']
+            assert manage('models')['default']=='review-local'
+            assert all(api(node,'environment')['default_model']!='review-local' for node in (data,c))
+            peer(b,'grant',source='',revision=permit['revision'])
 
         def coord(directory, action, **fields):
             return api(directory,'attach/coordination',{'action':action,**fields})
@@ -277,6 +309,8 @@ def main():
                 'disable_preserves_share':True,'irreversible_actions_unavailable':True,'browser':bool(a.browser)}
         if previous:
             checks['previous_history_credentials_and_code_rollback']=True
+        if a.members:
+            checks['peer_grant_revoke_apply_readback']=True
         (root/'results.json').write_text(json.dumps(checks,indent=2),encoding='utf-8')
         print(json.dumps({'checks':checks,'artifacts':str(root)},ensure_ascii=False))
     finally:

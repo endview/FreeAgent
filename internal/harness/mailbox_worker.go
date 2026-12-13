@@ -283,6 +283,9 @@ func (tasks *TaskService) acceptMailbox(ctx context.Context, envelope mailbox.En
 	var cancelChat string
 	switch envelope.Kind {
 	case "task":
+		if err := mailbox.CheckTaskAudience(envelope.Body); err != nil {
+			return err
+		}
 		var task MailboxTask
 		if json.Unmarshal(envelope.Body, &task) != nil || len(task.Instructions)+len(task.Materials) > mailbox.MaxInput {
 			return ErrRequestKey

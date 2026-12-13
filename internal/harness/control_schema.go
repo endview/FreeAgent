@@ -15,6 +15,7 @@ var controlInputSchemas = buildControlInputSchemas()
 
 func buildControlInputSchemas() map[string]json.RawMessage {
 	schemas := map[string]json.RawMessage{}
+	schemas[ControlManageAgent] = controlTypeSchema[memberChange]("action", "revision")
 	schemas[ControlManageConversations] = controlTypeSchema[struct {
 		Command   ManagementCommand `json:"command"`
 		PreviewID string            `json:"preview_id,omitempty"`

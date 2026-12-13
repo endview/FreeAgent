@@ -185,6 +185,7 @@
     "config.set_workspace": "general",
     "conversation.branch": "conversation",
     "conversation.manage": "conversation",
+    "agent.manage": "conversation",
     "conversation.rename": "conversation",
     "conversation.set_capabilities": "conversation",
     "conversation.set_model": "conversation",

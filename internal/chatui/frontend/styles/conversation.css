@@ -1,4 +1,15 @@
 /* Conversation workspace */
+.member-panel label {display:grid;gap:8px;font-size:14px}
+.member-panel input:not([type=checkbox]),.member-panel textarea,.member-panel select {width:100%;padding:8px 12px;color:var(--foreground);background:var(--subtle);border:1px solid var(--border);border-radius:6px}
+.member-icons,.member-line {display:flex;gap:8px;align-items:center}
+.member-icons {flex-wrap:wrap}
+.member-panel .member-icons label {display:inline-flex;align-items:center;gap:8px;min-height:40px}
+.member-panel .member-icons input[type=checkbox] {width:16px;height:16px;margin:0;accent-color:var(--primary)}
+.member-icons button[aria-pressed=true]{border-color:var(--primary);color:var(--primary)}
+.member-line,.member-check {padding:12px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
+.member-line>div {flex:1;min-width:0}
+.member-panel small {display:block;color:var(--muted-foreground)}
+.member-panel p {white-space:pre-wrap}
 .approval-heading {background:var(--warning-bg);align-items:flex-start}
 .approval-heading strong {font-size:15px}
 .approval-icon {background:var(--card);color:var(--warning);flex:none}

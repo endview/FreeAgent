@@ -141,6 +141,9 @@ export default function CorePage({
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState("");
+  const [preferred, prefer] = useState(() => {
+    try {return localStorage.getItem("freeagent.preferred-core") || ""} catch {return ""}
+  });
   const [modal, setModal] = useState<string | null>(null),
     [name, setName] = useState(""),
     [request, setRequest] = useState<Request | null>(null);
@@ -170,6 +173,7 @@ export default function CorePage({
   }, [reload]);
   const instance =
     data?.instances.find((i) => i.name === selected) ??
+    data?.instances.find((i) => data.local && i.core_id === preferred) ??
     data?.instances.find((i) => i.current) ??
     data?.instances[0];
   const pending =
@@ -679,6 +683,14 @@ export default function CorePage({
                 ))}
               </dl>
               <div className="cw-actions">
+                {local && instance.core_id && (
+                  <Button variant="outline" aria-pressed={preferred===instance.core_id}
+                    onClick={()=>{
+                      const next=preferred===instance.core_id?"":instance.core_id;
+                      try{localStorage.setItem("freeagent.preferred-core",next);prefer(next)}
+                      catch{setError("浏览器未允许保存主 Core 偏好")}
+                    }}>{preferred===instance.core_id?"取消主 Core":"设为主 Core"}</Button>
+                )}
                 {data?.supported && (local || data.enabled) && (
                   <MemberDuty
                     key={instance.core_id}

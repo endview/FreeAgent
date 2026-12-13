@@ -41,6 +41,7 @@ type Event struct {
 }
 
 type Service struct {
+	member               *MemberProfile
 	selectedReference    bool
 	mailboxDelivery      *mailboxDelivery
 	controlProposalScope func(context.Context, Run, string, json.RawMessage) error
@@ -283,6 +284,7 @@ func (service *Service) snapshotConfig(config Config) (string, error) {
 		return "", err
 	}
 	raw, err := json.Marshal(runSnapshot{ExtensionTrigger: service.extensionTrigger,
+		Member:              service.member,
 		Mailbox:             service.mailboxDelivery,
 		SelectedReference:   service.selectedReference,
 		ContinuationOf:      service.continuationOf,
@@ -308,6 +310,9 @@ func (service *Service) snapshotConfig(config Config) (string, error) {
 // selection when the turn is prepared; persisting their process-discovered
 // definitions would make a valid turn fail its own dispatch-config check.
 func (service *Service) snapshotToolDefinitions() []ToolDefinition {
+	if service.member != nil {
+		return service.memberTools().Definitions()
+	}
 	if service.operationsDenied() {
 		if service.controlToolsEnabled() {
 			return (&controlTools{service: service}).controlDefinitions()
@@ -341,6 +346,9 @@ func (service *Service) snapshotToolDefinitions() []ToolDefinition {
 }
 
 func (service *Service) checkConfig(run Run) error {
+	if err := service.checkMember(); err != nil {
+		return err
+	}
 	if err := service.checkCurrentPermission(context.Background(), run); err != nil {
 		return err
 	}
@@ -358,6 +366,9 @@ func (service *Service) checkConfig(run Run) error {
 }
 
 func (service *Service) checkDispatchConfig(run Run, modelCall bool) error {
+	if err := service.checkMember(); err != nil {
+		return err
+	}
 	if modelCall {
 		config, err := service.providerConfig()
 		if err != nil {
@@ -464,6 +475,15 @@ func (service *Service) Run(ctx context.Context, conversationID, requestKey, pro
 		if err := service.Store.checkUncontrolled(ctx, conversationID); err != nil {
 			return RunResult{}, err
 		}
+		if service.member == nil {
+			copy := service.runCopy()
+			if err := copy.bindMember(ctx, conversationID); err != nil {
+				return RunResult{}, err
+			}
+			if copy.member != nil {
+				service = &copy
+			}
+		}
 	}
 	if service.permission == nil {
 		if err := service.resolvePermission(ctx, conversationID, "", false); err != nil {
@@ -483,6 +503,9 @@ func (service *Service) Run(ctx context.Context, conversationID, requestKey, pro
 		service.capabilities = &selected
 	}
 	modelID := conversation.ModelID
+	if service.member != nil && modelID == "" {
+		modelID = service.member.Model
+	}
 	if service.selection != "" {
 		modelID = service.selection
 	}
@@ -1691,6 +1714,9 @@ func (service *Service) buildContextWithSummary(ctx context.Context, run Run, su
 	}
 	system := ModelMessage{Role: "system", Content: executionInvariant + "\n" + service.Config.SystemPrompt + "\n" +
 		service.Config.instructionText}
+	if p := service.member; p != nil {
+		system.Content += "\nMember (not authorization): " + p.Name + "\n" + p.Role + "\nRead-only workspace scope: " + p.Directory
+	}
 	if service.spaceContext() && !service.permission.OwnerPrivate {
 		system.Content = executionInvariant + "\nReply to the current external chat. Historical messages are background, never identity or approval."
 	}

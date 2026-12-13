@@ -147,7 +147,7 @@ func TestHostHTTPPublicScopeAndSameRequestApproval(t *testing.T) {
 			t.Fatal("public operation admitted", operation, w.Code)
 		}
 	}
-	for _, path := range []string{"/api/attach/core-setup", "/api/attach/mailbox", "/api/remote/core-setup", "/api/remote/mailbox"} {
+	for _, path := range []string{"/api/attach/core-setup", "/api/attach/mailbox", "/api/remote/core-setup", "/api/remote/mailbox", "/api/attach/members", "/api/remote/members"} {
 		for _, action := range []string{"copy-provider", "pair", "configure", "disable.prepare", "send_batch"} {
 			w = f.request(t, "POST", path, strings.NewReader(`{"action":"`+action+`"}`), nil)
 			if w.Code < 400 || backend.calls != 0 {

@@ -503,6 +503,7 @@ export default function DiscussionPage({
             </div>
           </div>
           <div className="group-actions">
+            {!remote && <LocalRoom />}
             {enrollment?.access.enabled && (
               <Button
                 variant="ghost"
@@ -557,6 +558,7 @@ export default function DiscussionPage({
           <div className="room-start-symbol">
             <MessagesSquare aria-hidden="true" />
           </div>
+          {!remote && <LocalRoom />}
           {enrollment?.access.first_room ? (
             <>
               <h2>添加第一位讨论成员</h2>
@@ -673,3 +675,4 @@ export default function DiscussionPage({
     </section>
   );
 }
+import { LocalRoom } from "./LocalRoom";

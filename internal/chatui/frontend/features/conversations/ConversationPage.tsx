@@ -83,6 +83,7 @@ import { DeliveryPanel } from "./DeliveryPanel";
 import { UnresolvedPanel } from "./UnresolvedPanel";
 import { SourceAnalysis } from "./SourceAnalysis";
 import { MailboxPanel } from "./MailboxPanel";
+import { MemberPanel } from "./MemberPanel";
 import { StickerPanel } from "./StickerPanel";
 import { Capabilities } from "./Capabilities";
 import { SlashCommands, type SlashEntry } from "./SlashCommands";
@@ -1649,6 +1650,7 @@ export default function ConversationPage({
                     >
                       <Paperclip size={18} />
                     </button>
+                    {!remote && <MemberPanel key={state.selected} chat={state.selected} openChat={onOpenChat} />}
                     {canDelegate && (
                       <button type="button" title="委派核对" aria-label="委派核对"
                         disabled={mutating} onClick={()=>setDelegateChat(state.selected)}>

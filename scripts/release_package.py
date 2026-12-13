@@ -130,7 +130,8 @@ def build(target, go, output, allow_dirty=False, postgres_runtime=None):
         'TEST_PLAN_V9_1_0_DEV_3.md','RELEASE_NOTES_V9_1_0_DEV_3.md','RELEASE_NOTES_V9_1_0_DEV_5.md',
         'RELEASE_NOTES_V9_1_0_DEV_6.md','VALIDATION_FIRST_USE_2026-12-07.md',
         'RELEASE_NOTES_V9_1_0_DEV_7.md','RELEASE_NOTES_V9_1_0_DEV_8.md',
-        'RELEASE_NOTES_V9_1_0_DEV_9.md','RELEASE_NOTES_V9_1_0_DEV_10.md')})
+        'RELEASE_NOTES_V9_1_0_DEV_9.md','RELEASE_NOTES_V9_1_0_DEV_10.md',
+        'RELEASE_NOTES_V9_2_0_DEV_1.md')})
     if goos=='linux':
         files.update({'deploy/freeagent.service':'deploy/freeagent.service',
                       'deploy/freeagent-channel.service':'deploy/freeagent-channel.service',
@@ -150,7 +151,7 @@ def build(target, go, output, allow_dirty=False, postgres_runtime=None):
         'candidate':version, 'target': f'{goos}/{arch}', 'cgo_enabled':False,
         'go_version':go_version, 'build_info': f'freeagent version={build_version} commit={commit} target={goos}/{arch}',
         'source_base_commit':commit, 'source_dirty':dirty,
-        'acceptance_status':'NOT_ACCEPTED' if version.startswith('v9.1.0-dev.') else 'see bundled validation reports',
+        'acceptance_status':'NOT_ACCEPTED' if '-dev.' in version else 'see bundled validation reports',
         'source_digest_sha256':hashlib.sha256(source_text.encode()).hexdigest(),
         'source_file_count':len(records), 'archive_reference_utc':datetime.fromtimestamp(epoch,timezone.utc).isoformat(),
         'signed':False,'installer':False,'data_format':'Harness-pg-v1',

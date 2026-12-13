@@ -31,6 +31,15 @@ func (client *Client) CoreSetup(ctx context.Context, input, output any) error {
 func (client *Client) Mailbox(ctx context.Context, input, output any) error {
 	return client.request(ctx, "POST", "/api/attach/mailbox", input, output)
 }
+func (client *Client) Members(ctx context.Context, input harness.MemberCommand, output any) error {
+	return client.request(ctx, "POST", "/api/attach/members", input, output)
+}
+
+func (client *Client) PeerModel(ctx context.Context, q harness.PeerModelRequest) (harness.PeerModelReport, error) {
+	var out harness.PeerModelReport
+	err := client.request(ctx, "POST", "/api/attach/peer-model", q, &out)
+	return out, err
+}
 
 func (client *Client) Coordinate(ctx context.Context, input, output any) error {
 	return client.request(ctx, "POST", "/api/attach/coordination", input, output)

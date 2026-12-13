@@ -58,6 +58,19 @@ func (collab *Collaboration) childService(core *Service, record collaborationRec
 	boundCore.channel = parentSnapshot.Channel
 	core = &boundCore
 	role := record.Plan.Roles[child.Spec.Role]
+	if role.Member != nil {
+		r, e := roster(context.Background(), core.Store.db)
+		if e != nil {
+			return nil, e
+		}
+		if !r.Enabled {
+			return nil, ErrCollaborationDisabled
+		}
+		p, e := r.byID(role.Member.ID)
+		if e != nil || p.Disabled || p.Archived || p.Directory != role.Member.Directory {
+			return nil, ErrPermissionRevoked
+		}
+	}
 	config, err := childConfig(core.Config, role)
 	if err != nil {
 		return nil, err
@@ -82,6 +95,7 @@ func (collab *Collaboration) childService(core *Service, record collaborationRec
 		return nil, err
 	}
 	service.childBudget = &role.Budget
+	service.member = role.Member
 	service.permission = core.permission
 	service.channel = core.channel
 	service.ownsLease = true
@@ -173,6 +187,9 @@ func insertPlannedRun(ctx context.Context, tx *sql.Tx, conversationID, request, 
 // Create records the entire authorized plan and its bounded child runs in one
 // transaction before any model or tool call. Repeating the same key is safe.
 func (collab *Collaboration) Create(ctx context.Context, conversationID, requestKey string, plan CollaborationPlan) (string, error) {
+	return collab.create(ctx, conversationID, requestKey, plan, false)
+}
+func (collab *Collaboration) create(ctx context.Context, conversationID, requestKey string, plan CollaborationPlan, named bool) (string, error) {
 	core, err := collab.core()
 	if err != nil {
 		return "", err
@@ -182,6 +199,9 @@ func (collab *Collaboration) Create(ctx context.Context, conversationID, request
 	}
 	if core.permission == nil {
 		if conversationID != "" {
+			if id, e := memberForChat(ctx, core.Store.db, conversationID); e != nil || id != defaultMember {
+				return "", ErrPermissionDenied
+			}
 			if err := core.resolvePermission(ctx, conversationID, "", false); err != nil {
 				return "", err
 			}
@@ -198,8 +218,13 @@ func (collab *Collaboration) Create(ctx context.Context, conversationID, request
 	if err != nil {
 		return "", err
 	}
-	if settings.Mode != "ask" && settings.Mode != "auto" {
+	if !named && settings.Mode != "ask" && settings.Mode != "auto" {
 		return "", ErrCollaborationDisabled
+	}
+	for _, role := range plan.Roles {
+		if named != (role.Member != nil) {
+			return "", ErrPermissionDenied
+		}
 	}
 	if err := plan.validate(core); err != nil {
 		return "", err
@@ -310,6 +335,11 @@ func (collab *Collaboration) Create(ctx context.Context, conversationID, request
 	}
 	if err := savePlanRevision(ctx, tx, record, "user", "initial authorized plan", ""); err != nil {
 		return "", err
+	}
+	if named {
+		if err := metaWrite(ctx, tx, "member-review/"+parent.ID, parent.ConversationID); err != nil {
+			return "", err
+		}
 	}
 	return parent.ID, tx.Commit()
 }

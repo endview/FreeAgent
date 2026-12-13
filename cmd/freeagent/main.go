@@ -73,6 +73,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return runCoord(ctx, args[1:], stdout, stderr)
 	case "mailbox":
 		return runMailbox(ctx, args[1:], stdin, stdout, stderr)
+	case "members":
+		return runMembers(ctx, args[1:], stdin, stdout, stderr)
 	case "coordinate":
 		return runCoordinate(ctx, args[1:], stdin, stdout, stderr)
 	case "--version":

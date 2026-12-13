@@ -202,6 +202,7 @@
       "operations": [
         "conversation.branch",
         "conversation.manage",
+        "agent.manage",
         "conversation.rename",
         "conversation.set_capabilities",
         "conversation.set_model",

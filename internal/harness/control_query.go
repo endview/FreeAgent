@@ -22,6 +22,21 @@ type controlStateQuery struct {
 // Read only the requested domain. A normal settings inquiry must never fetch
 // optional extension state or pay for the entire operation schema catalog.
 func (tools *controlTools) readState(ctx context.Context, query controlStateQuery) (ToolResult, error) {
+	if query.Domain == "agents" || query.Operation == ControlManageAgent {
+		s := tools.service
+		if s.scopedHistory() || s.remoteEntry != nil || s.channel != nil || s.guard != nil || s.member != nil || s.analysisOnly || mailboxRequireLocal(ctx) != nil {
+			return ToolResult{}, ErrPermissionDenied
+		}
+		r, err := roster(ctx, s.Store.db)
+		if err != nil {
+			return ToolResult{}, err
+		}
+		for i := range r.Members {
+			r.Members[i].Role = ""
+		}
+		op, _ := catalogEntry(ControlManageAgent)
+		return ToolResult{Content: string(mustJSON(map[string]any{"roster": r, "operation": op, "role_omitted": true}))}, nil
+	}
 	if query.Domain == "delegates" {
 		return tools.readDelegates(ctx)
 	}
@@ -58,6 +73,9 @@ func (tools *controlTools) readState(ctx context.Context, query controlStateQuer
 	} else {
 		kinds := []string{}
 		for _, operation := range ControlOperationCatalog() {
+			if operation.Kind == ControlManageAgent && (tools.service.scopedHistory() || tools.service.channel != nil || tools.service.remoteEntry != nil) {
+				continue
+			}
 			if operation.ModelProposable {
 				kinds = append(kinds, operation.Kind)
 			}

@@ -8,8 +8,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/endview/freeagent/internal/apppaths"
 	"github.com/endview/freeagent/internal/coord"
 	"github.com/endview/freeagent/internal/harness"
+	"github.com/endview/freeagent/internal/instancehost"
 )
 
 func (server *Server) isAttachRequest(request *http.Request) bool {
@@ -39,6 +41,53 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		return true
 	}
 	switch {
+	case (path == "peer-model" || path == "manage-peer") && request.Method == http.MethodPost:
+		if _, public := publicRequestFrom(request.Context()); public || server.token == "" || !server.isInteractiveAttachRequest(request) {
+			server.writeError(writer, 403, "local_only", "需要本机交互凭据")
+			return true
+		}
+		var q harness.PeerModelRequest
+		if !server.readBody(writer, request, &q) {
+			return true
+		}
+		out, err := server.peerModel(request.Context(), path, q)
+		if err != nil {
+			server.fail(writer, err)
+		} else {
+			server.writeJSON(writer, 200, out)
+		}
+		return true
+	case path == "members" && request.Method == http.MethodPost:
+		if _, public := publicRequestFrom(request.Context()); public || len(server.token) == 0 || !server.isInteractiveAttachRequest(request) {
+			server.writeError(writer, 403, "local_only", "需要本机交互凭据")
+			return true
+		}
+		var body harness.MemberCommand
+		if !server.readBody(writer, request, &body) {
+			return true
+		}
+		if body.Action == "peers" {
+			items, err := apppaths.Instances()
+			if err != nil {
+				server.fail(writer, err)
+				return true
+			}
+			nodes := []map[string]string{}
+			for _, it := range items {
+				if it.CoreID != server.tasks.CoreID() {
+					nodes = append(nodes, map[string]string{"name": it.Name, "core_id": it.CoreID})
+				}
+			}
+			server.writeJSON(writer, 200, map[string]any{"core_id": server.tasks.CoreID(), "nodes": nodes})
+			return true
+		}
+		result, err := server.tasks.MemberCommand(request.Context(), body)
+		if err != nil {
+			server.fail(writer, err)
+		} else {
+			server.writeJSON(writer, http.StatusOK, result)
+		}
+		return true
 	case path == "core-setup" && request.Method == http.MethodPost:
 		server.coreSetupAPI(writer, request)
 		return true
@@ -458,6 +507,33 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		http.NotFound(writer, request)
 		return true
 	}
+}
+
+func (s *Server) peerModel(ctx context.Context, path string, q harness.PeerModelRequest) (any, error) {
+	if path == "peer-model" {
+		return s.tasks.PeerModel(ctx, q)
+	}
+	if q.Action != "plan" && q.Action != "models" && q.Action != "confirm" {
+		return nil, harness.ErrPermissionDenied
+	}
+	if err := s.tasks.MayManagePeer(ctx, q.Chat); err != nil {
+		return nil, err
+	}
+	q.Source = s.tasks.CoreID()
+	items, err := apppaths.Instances()
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		if item.CoreID == q.Target && item.CoreID != q.Source {
+			client, e := instancehost.Client(ctx, item)
+			if e != nil {
+				return nil, harness.ErrPermissionDenied
+			}
+			return client.PeerModel(ctx, q)
+		}
+	}
+	return nil, harness.ErrPermissionDenied
 }
 
 func (server *Server) attachEvents(writer http.ResponseWriter, request *http.Request) bool {

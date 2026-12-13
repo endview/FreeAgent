@@ -723,11 +723,10 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 			}
 		}
 		server.submitWithReceipt(writer, request, chat, body.RequestKey, func(ctx context.Context, accepted func(harness.Run)) (harness.RunResult, error) {
-			// This first Chat caller is explicitly single-Agent. Optional compositions
-			// remain in the CLI, not silently enabled by a hidden preference.
+			// Explicit member reviews do not enable the legacy planning model.
 			off := harness.DefaultCollaborationSettings()
 			off.Mode = "off"
-			return server.tasks.SubmitWithOptions(ctx, chat, body.RequestKey, body.Prompt, harness.RunOptions{
+			return server.tasks.SubmitInteractive(ctx, chat, body.RequestKey, body.Prompt, harness.RunOptions{
 				Accepted:      accepted,
 				Collaboration: &off, Permission: body.Permission, ConfirmFullAccess: body.ConfirmFullAccess,
 				Capabilities: body.Capabilities, Attachments: body.Attachments, Reasoning: body.Reasoning,

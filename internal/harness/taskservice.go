@@ -974,6 +974,12 @@ func (tasks *TaskService) submitWithOptions(ctx context.Context, conversationID,
 		if err := core.selectMemory(ctx, conversationID, options.Memory); err != nil {
 			return RunResult{}, err
 		}
+		if err := core.bindMember(ctx, conversationID); err != nil {
+			return RunResult{}, err
+		}
+		if core.member != nil {
+			return core.Run(ctx, conversationID, requestKey, prompt)
+		}
 		settings, preference, err := NewTaskService(core).collaborationSettings(ctx, conversationID)
 		if err != nil {
 			return RunResult{}, err
@@ -1019,6 +1025,9 @@ func (tasks *TaskService) RunWorkflow(ctx context.Context, conversationID, reque
 	}
 	if !validExtensionID(extensionID) || strings.TrimSpace(workflowName) == "" || len(workflowName) > 128 {
 		return RunResult{}, errors.New("harness: invalid extension workflow")
+	}
+	if id, e := memberForChat(ctx, tasks.core.Store.db, conversationID); e != nil || id != defaultMember {
+		return RunResult{}, ErrPermissionDenied
 	}
 	rawInput, err := json.Marshal(input)
 	if err != nil || len(rawInput) > 64<<10 {

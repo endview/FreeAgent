@@ -42,6 +42,7 @@ type Store struct {
 	mailboxStop         func()
 	mailboxRuns         sync.Map // Run ID -> permanent local binding key; ordinary Runs never query it.
 	mailboxSessions     sync.Map
+	memberReviews       sync.Map // parent ID -> live local executor for cancellation
 	adminGuard          atomic.Pointer[administratorGuard]
 	scheduledMu         sync.Mutex
 	scheduled           *scheduledOwner
@@ -200,6 +201,10 @@ func (store *Store) CreateConversation(ctx context.Context, title, workspace str
 }
 
 func (store *Store) CreateConversationInSpace(ctx context.Context, spaceID, title, workspace string) (Conversation, error) {
+	return store.createMemberConversation(ctx, spaceID, title, workspace, "")
+}
+
+func (store *Store) createMemberConversation(ctx context.Context, spaceID, title, workspace, member string) (Conversation, error) {
 	if title == "" || workspace == "" {
 		return Conversation{}, errors.New("harness: title and workspace are required")
 	}
@@ -220,6 +225,11 @@ func (store *Store) CreateConversationInSpace(ctx context.Context, spaceID, titl
 	var defaultID string
 	if err := initializeSpaceCapabilitiesTx(ctx, tx, result.ID, spaceID); err != nil {
 		return Conversation{}, err
+	}
+	if member != "" {
+		if err := metaWrite(ctx, tx, memberLink+result.ID, member); err != nil {
+			return Conversation{}, err
+		}
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT default_conversation_id FROM fa.spaces WHERE id=$1`, spaceID).Scan(&defaultID); err != nil {
 		return Conversation{}, err

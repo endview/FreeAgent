@@ -73,8 +73,8 @@ func (tools *controlTools) controlDefinitions() []ToolDefinition {
 
 	return append([]ToolDefinition{
 		{Name: controlReadTool, Effect: EffectRead,
-			Description: "For FreeAgent settings requests, read this current control state FIRST, then use control_plan_change with its available typed operations. Current runtime facts take precedence over old release files and conversation summaries. For model requests use domain=models. Distinguish current conversation, this Core's future default and one task only. Ask if unclear. Never use persistent settings for one task or for a different Core. On stale_revision, read again and request fresh approval. For named read-only assignments use domain=delegates to discover paired IDs when delegate_core_task is available. Pass operation for its exact input schema. Extension state is fetched only with extension_id and is bounded. Paths and secrets are redacted.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"domain":{"type":"string","enum":["overview","runtime","models","tools","extensions","conversations","delegates"]},"operation":{"type":"string"},"model_id":{"type":"string"},"extension_id":{"type":"string"},"space_id":{"type":"string"},"q":{"type":"string"},"cursor":{"type":"string"},"view":{"type":"string","enum":["active","trash"]}},"additionalProperties":false}`)},
+			Description: "For FreeAgent settings requests, read this current control state FIRST, then use control_plan_change with its available typed operations. Current runtime facts take precedence over old release files and conversation summaries. For model requests use domain=models. Distinguish current conversation, this Core's future default and one task only. Ask if unclear. Never use persistent settings for one task or for a different Core. On stale_revision, read again and request fresh approval. For local Core members read domain=agents and use agent.manage with the current roster revision. For named read-only assignments use domain=delegates to discover paired IDs when delegate_core_task is available. Pass operation for its exact input schema. Extension state is fetched only with extension_id and is bounded. Paths and secrets are redacted.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"domain":{"type":"string","enum":["overview","runtime","models","tools","extensions","conversations","delegates","agents"]},"operation":{"type":"string"},"model_id":{"type":"string"},"extension_id":{"type":"string"},"space_id":{"type":"string"},"q":{"type":"string"},"cursor":{"type":"string"},"view":{"type":"string","enum":["active","trash"]}},"additionalProperties":false}`)},
 		{Name: controlPlanTool, Effect: EffectModify,
 			Description: "After control_read_state, prepare one typed persistent FreeAgent setting change using the current operation schema. Do not edit release files or config files to change product settings. This creates a pending proposal only; the user must confirm it. Query control_read_state(operation=kind) for the schema first. Examples: runtime.set_limits for context/summary/output budgets; model.set_profile for model capabilities and auxiliary_reasoning; tools.set_enabled for built-in tools. No file edit can substitute for confirmation.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"kind":{"type":"string"},"arguments":{"type":"object"},"expected_revisions":{"type":"object","additionalProperties":{"type":"integer"}}},"required":["kind","arguments"],"additionalProperties":false}`)},
@@ -112,6 +112,9 @@ func (tools *controlTools) Prepare(ctx context.Context, call ToolCall) (Prepared
 		}
 		if existing, ok := tools.control.operationForAttempt(tools.attemptID); ok {
 			return tools.preparedProposal(existing.Operation), nil
+		}
+		if args.Kind == ControlManageAgent && (tools.service.scopedHistory() || tools.service.channel != nil || tools.service.remoteEntry != nil || tools.service.guard != nil || tools.service.member != nil || tools.service.analysisOnly) {
+			return PreparedTool{}, ErrPermissionDenied
 		}
 		run, err := tools.service.Store.GetRun(ctx, tools.runID)
 		if err != nil {

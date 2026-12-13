@@ -134,6 +134,7 @@ const (
 	ControlPinConversation             = "conversation.set_pinned"
 	ControlSetConversationCapabilities = "conversation.set_capabilities"
 	ControlSetMemorySelection          = "memory.set_selection"
+	ControlManageAgent                 = "agent.manage"
 	ControlRevert                      = "control.revert"
 )
 
@@ -746,6 +747,7 @@ func ControlOperationCatalog() []ControlCatalogEntry {
 		{Kind: ControlSetConversationCapabilities, ResourceFamily: "conversation.capabilities", Risk: ControlRiskAuthority, Description: "Select the Skills, MCP servers and Extensions available to one conversation.", ModelProposable: true, Reversible: true},
 		{Kind: ControlSetMemoryPin, ResourceFamily: "memory.pin", Risk: ControlRiskAuthority, Description: "Pin or unpin an exact retained Memory revision and explicit scope; confirmation is always required.", ModelProposable: true, Reversible: false},
 		{Kind: ControlSetMemorySelection, ResourceFamily: "conversation.memory", Risk: ControlRiskAuthority, Description: "Select bounded memory and knowledge inputs for one conversation's future Runs.", ModelProposable: true, Reversible: true},
+		{Kind: ControlManageAgent, ResourceFamily: "agents", Risk: ControlRiskAuthority, Description: "Read domain=agents first. Propose one local member change using the roster revision. Save full member; omit ID for a new member. Directory is a read-only workspace subtree, empty disables tools. Never infer approval to enable collaboration.", ModelProposable: true},
 	}
 	for i := range entries {
 		if len(entries[i].InputSchema) == 0 || entries[i].Kind == ControlSetModelProfile {
@@ -2101,6 +2103,9 @@ func (service *ControlService) applyRecordLocked(ctx context.Context, record *co
 	if err := service.validatePublicOperation(ctx, *record); err != nil {
 		return err
 	}
+	if record.Operation.Kind == ControlManageAgent {
+		return service.applyMemberChange(ctx, record)
+	}
 	if record.Operation.Kind == ControlManageConversations {
 		return service.applyManagementControl(ctx, record)
 	}
@@ -2584,6 +2589,10 @@ func (service *ControlService) buildRecordLocked(ctx context.Context, request Co
 		}
 	} else if request.Kind == ControlChangeExtensionState || request.Kind == ControlInitExtensionStorage {
 		if err := service.buildExtensionState(ctx, &record, request.originRunID); err != nil {
+			return controlRecord{}, err
+		}
+	} else if request.Kind == ControlManageAgent {
+		if err := service.planMemberChange(ctx, &record); err != nil {
 			return controlRecord{}, err
 		}
 	} else if request.Kind == ControlManageConversations {
