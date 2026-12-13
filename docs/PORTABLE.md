@@ -1,11 +1,11 @@
 # Windows 便携版 · FreeAgent
 
-[使用指南](https://github.com/endview/FreeAgent/tree/main/docs) · [下载和校验](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.9) · [Linux 版](https://github.com/endview/FreeAgent/blob/main/docs/LINUX_PORTABLE.md) · [命令行](#command-line)
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs) · [下载和校验](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.10) · [Linux 版](https://github.com/endview/FreeAgent/blob/main/docs/LINUX_PORTABLE.md) · [命令行](#command-line)
 
 1. **首次启动**：将整个 Windows x64 ZIP 解压到可写目录，双击 `FreeAgent.exe`。没有 WebView2 时会改用浏览器。无需安装 Go、Node.js 或 PostgreSQL。
 2. **接入模型**：点「配置模型」，填写地址和 Key，选择模型后「保存并使用模型」。没有配置搜索服务时，只有支持原生搜索的模型才能使用自动搜索。
 3. **验证工作区**：把测试文件放到包内 `workspace`，请助手只读并引用一行原文。数据默认保存在 `data\Harness-pg-v1`，不要把这个目录当作工作区。
-4. **已有安装**：升级时保留原数据，先[核对备份](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.9/docs/POSTGRESQL.md#在线备份与恢复)，再替换配套程序。不要用新实例的空目录覆盖旧数据。
+4. **已有安装**：升级时保留原数据，先[核对备份](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.10/docs/POSTGRESQL.md#在线备份与恢复)，再替换配套程序。不要用新实例的空目录覆盖旧数据。
 
 This unsigned preview ships with the web UI and PostgreSQL. For an existing
 **schema 1** store only, stop the Owner and channels and run
@@ -13,7 +13,7 @@ This unsigned preview ships with the web UI and PostgreSQL. For an existing
 The backup target must not exist. The command verifies the backup before the change.
 See `docs/CONVERSATION_MANAGEMENT.md` in the package for migration and rollback.
 
-Telegram, Lark/Feishu and QQ are optional. See [Channel setup](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.9/docs/CHANNELS.md).
+Telegram, Lark/Feishu and QQ are optional. See [Channel setup](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.10/docs/CHANNELS.md).
 
 ## Start
 
@@ -37,7 +37,7 @@ Another Windows user or another computer must enter the Key again.
 
 On a new Core, the built-in local space reads from the workspace and asks before
 writing. Auto search requires a supported native model or a configured
-[search connection](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.9/docs/WEB_SEARCH.md). Existing data directories keep their settings.
+[search connection](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.10/docs/WEB_SEARCH.md). Existing data directories keep their settings.
 
 Stop does not undo completed side effects. An interrupted request can remain
 UNKNOWN and is never automatically replayed.
@@ -132,7 +132,7 @@ The live Provider evidence is maintained in the repository, not distributed
 in the package. One Provider and one model passing does not certify all
 Providers, model quality or every external failure mode.
 For per-release checks, see `BUILD_VERIFICATION.json` on the
-[release page](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.9).
+[release page](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.10).
 
 
 Provider profiles are disabled by default. Saving a Key, enabling a Provider or

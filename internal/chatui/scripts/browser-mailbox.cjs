@@ -12,10 +12,12 @@ if (!root) throw new Error('Use scripts/test-frontend.py with an isolated Core.'
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   let calls = [];
+  let summary;
   const outgoing = [{ request_key: 'fixture-request', target: 'fixture-core-b', state: 'failed', delivered: true, started: true, muted: false, task: { instructions: '核对测试报告中的失败用例' }, result: { state: 'failed', reason: 'mailbox_interrupted', text: '任务中断；保留已取得的部分证据。', evidence: [{ path: 'report.txt', line: 12, text: 'case 12: FAILED' }] } }];
   await page.route('**/api/environment', async route => { const response = await route.fetch(); const value = await response.json(); value.mailbox_paired = true; await route.fulfill({ response, json: value }); });
   await page.route('**/api/attach/mailbox', async route => {
     const input = route.request().postDataJSON(); calls.push(input.action);
+    if (input.action === 'summarize_plan') summary = input;
     if (input.action === 'status') return route.fulfill({ json: { settings: { enabled: false, space_id: '', directory: '', sample: '' }, members: [{ core_id: 'fixture-core-b', model_source: 'local' }], outgoing, bindings: [] } });
     if (input.action === 'redelegate') return route.fulfill({ json: { target: 'fixture-core-b', model_source: 'local', hash: 'fixture-hash', task: { request_key: 'new-request', instructions: '核对测试报告中的失败用例', materials: '人工选中的材料', version: '1' } } });
     return route.fulfill({ json: { saved: true } });
@@ -39,7 +41,15 @@ if (!root) throw new Error('Use scripts/test-frontend.py with an isolated Core.'
     await page.getByText('已发布的测试报告',{exact:true}).waitFor();
     await page.locator('.coordination-panel').screenshot({path:path.join(process.env.FREEAGENT_UI_ARTIFACTS,'coordination-panel.png')});
     await page.screenshot({path:path.join(process.env.FREEAGENT_UI_ARTIFACTS,'coordination-desktop.png')});
+    outgoing[0].plan_id = 'review';
+    outgoing.push({plan_id:'review',request_key:'review-c',target:'fixture-core-c',task:{instructions:'检查日志'},state:'running',started:true,delivered:true});
+    const plan = page.locator('.mailbox-plan');
+    await plan.getByText('并行核对 · 已收 1/2').waitFor({timeout:10000});
+    await plan.getByRole('button',{name:'汇总已收结果'}).click();
+    if (summary?.plan_id !== 'review' || summary.received.join() !== 'fixture-request') throw new Error('Wrong summary selection');
+    await page.locator('.mailbox-assignment').first().screenshot({path:path.join(process.env.FREEAGENT_UI_ARTIFACTS,'plan-desktop.png')});
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('.mailbox-assignment').first().screenshot({path:path.join(process.env.FREEAGENT_UI_ARTIFACTS,'plan-mobile.png')});
 	await page.getByRole('region', { name: 'Core 委派' }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(process.env.FREEAGENT_UI_ARTIFACTS, 'mailbox-card-mobile.png') });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);

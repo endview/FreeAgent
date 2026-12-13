@@ -28,6 +28,8 @@
   justify-content: flex-start;
   margin-top: 12px;
 }
+.mailbox-assignment {min-width:0;overflow-wrap:anywhere}
+.mailbox-plan {margin:8px 0;font-variant-numeric:tabular-nums}
 .mailbox-card {
   min-width: 0;
   padding: 16px;

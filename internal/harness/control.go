@@ -2668,7 +2668,11 @@ func (service *ControlService) buildRecordLocked(ctx context.Context, request Co
 			record.Operation.ResourceIDs = []string{"conversation.model:" + args.ConversationID}
 			record.Before = map[string]json.RawMessage{record.Operation.ResourceIDs[0]: mustJSON(conversation.ModelID)}
 			record.After = map[string]json.RawMessage{record.Operation.ResourceIDs[0]: mustJSON(args.ModelID)}
-			record.Operation.Preview = fmt.Sprintf("Set conversation %s model to %s for future Runs.", redactID(args.ConversationID), args.ModelID)
+			previous := conversation.ModelID
+			if previous == "" {
+				previous = "未单独指定"
+			}
+			record.Operation.Preview = fmt.Sprintf("仅对话 %s 的模型：%s → %s。下次运行生效，不改变 Core 默认模型。", redactID(args.ConversationID), previous, args.ModelID)
 		case ControlRenameConversation:
 			if strings.TrimSpace(args.Title) == "" {
 				return controlRecord{}, ErrInvalidConversationTitle
@@ -2802,6 +2806,9 @@ func buildConfigRecord(record *controlRecord, config *Config, ctx context.Contex
 	record.Operation.Preview = fmt.Sprintf("Change %s for future Runs from %s to %s.", record.Operation.Kind, redactJSON(record.Before[resource]), redactJSON(record.After[resource]))
 	if record.Operation.Kind == ControlSetPublicWeb {
 		record.Operation.Preview = publicPolicyPreview(before.PublicWeb, config.PublicWeb)
+	}
+	if record.Operation.Kind == ControlSetDefaultModel {
+		record.Operation.Preview = fmt.Sprintf("本 Core 默认模型：%s → %s。仅影响后续使用默认模型的运行，不覆盖单独指定的模型。", before.DefaultModel, config.DefaultModel)
 	}
 	return nil
 }

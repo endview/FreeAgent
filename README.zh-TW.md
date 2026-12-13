@@ -5,15 +5,15 @@
 <p align="center"><strong>本機 AI 工作台。讓助手讀取檔案、查資料、寫報告，寫入前由你確認。</strong></p>
 
 <p align="center">
-  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.9"><img src="docs/showcase/preview.svg" alt="Preview v9.1.0-dev.9"></a>
+  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.10"><img src="docs/showcase/preview.svg" alt="Preview v9.1.0-dev.10"></a>
   <a href="https://github.com/endview/FreeAgent/releases"><img src="docs/showcase/platforms.svg" alt="Windows x64, Linux x64"></a>
   <a href="LICENSE"><img src="docs/showcase/license.svg" alt="AGPL-3.0-only"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.9/FreeAgent-v9.1.0-dev.9-windows-amd64-portable.zip">Windows x64</a> ·
-  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.9/FreeAgent-v9.1.0-dev.9-linux-amd64-portable.tar.gz">Linux x64</a> ·
-  <a href="https://github.com/endview/FreeAgent/tree/v9.1.0-dev.9" title="預覽版原始碼">源碼</a> ·
+  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.10/FreeAgent-v9.1.0-dev.10-windows-amd64-portable.zip">Windows x64</a> ·
+  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.10/FreeAgent-v9.1.0-dev.10-linux-amd64-portable.tar.gz">Linux x64</a> ·
+  <a href="https://github.com/endview/FreeAgent/tree/v9.1.0-dev.10" title="預覽版原始碼">源碼</a> ·
   <a href="docs/README.md">指南</a>
 </p>
 
@@ -37,12 +37,12 @@
 <summary>Linux 啟動指令與升級注意事項</summary>
 
 ```sh
-tar -xzf FreeAgent-v9.1.0-dev.9-linux-amd64-portable.tar.gz
-cd FreeAgent-v9.1.0-dev.9-linux-amd64-portable
+tar -xzf FreeAgent-v9.1.0-dev.10-linux-amd64-portable.tar.gz
+cd FreeAgent-v9.1.0-dev.10-linux-amd64-portable
 ./FreeAgent
 ```
 
-這是未簽署的開發預覽版。請比對[發布頁](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.9)上的 `SHA256SUMS.txt`。升級前先備份，解壓縮到新目錄，沿用原資料目錄並一起更新 Core 與管道程式。預設分支的原始碼可能與預覽版不同。
+這是未簽署的開發預覽版。請比對[發布頁](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.10)上的 `SHA256SUMS.txt`。升級前先備份，解壓縮到新目錄，沿用原資料目錄並一起更新 Core 與管道程式。預設分支的原始碼可能與預覽版不同。
 
 </details>
 

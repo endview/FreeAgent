@@ -82,6 +82,12 @@ func TestControlBehaviorContract(t *testing.T) {
 				return controlAuth(cap, f.chat, "fixture-human", card.Code)
 			}
 			declined := plan()
+			if kind == ControlSetDefaultModel && (!strings.Contains(declined.Preview, "本 Core 默认模型") || !strings.Contains(declined.Preview, "→")) {
+				t.Fatal("missing default scope or model diff")
+			}
+			if kind == ControlSetConversationModel && (!strings.Contains(declined.Preview, "仅对话") || !strings.Contains(declined.Preview, "→")) {
+				t.Fatal("missing conversation scope or model diff")
+			}
 			if declined.Status != ControlPending {
 				t.Fatal("not a proposal", declined.Status)
 			}

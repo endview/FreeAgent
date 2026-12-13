@@ -671,9 +671,21 @@ func (tasks *TaskService) MailboxSend(ctx context.Context, preview MailboxPrevie
 	if err = mailboxConversationLocal(ctx, tx, preview.ConversationID); err != nil {
 		return out, err
 	}
+	out, err = enqueueMailboxPreviewTx(ctx, tx, checked, "")
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+// Caller holds the mailbox and live conversation locks. All the assignments
+// in a confirmed plan are recorded before any of them can leave the Core.
+func enqueueMailboxPreviewTx(ctx context.Context, tx *sql.Tx, preview MailboxPreview, plan string) (MailboxOutgoing, error) {
+	var out MailboxOutgoing
+	var err error
 	key := mailboxOutgoingPrefix + preview.Task.RequestKey
 	if err = metaRead(ctx, tx, key, &out); err == nil {
-		if out.Target != preview.Target || mailboxInputHash(out.Task) != mailboxInputHash(preview.Task) {
+		if out.ConversationID != preview.ConversationID || out.PlanID != plan || out.Target != preview.Target || mailboxInputHash(out.Task) != mailboxInputHash(preview.Task) {
 			return out, ErrRequestKey
 		}
 		return out, nil
@@ -681,13 +693,14 @@ func (tasks *TaskService) MailboxSend(ctx context.Context, preview MailboxPrevie
 		return out, err
 	}
 	out = MailboxOutgoing{RequestKey: preview.Task.RequestKey, ConversationID: preview.ConversationID, Target: preview.Target, Task: preview.Task, State: "pending"}
+	out.PlanID = plan
 	if err = metaWrite(ctx, tx, key, out); err != nil {
 		return out, err
 	}
 	if err = queueMailboxTx(ctx, tx, out.Target, "task", out.Task); err != nil {
 		return out, err
 	}
-	return out, tx.Commit()
+	return out, nil
 }
 func (tasks *TaskService) MailboxAction(ctx context.Context, request, action string) error {
 	if err := mailboxRequireLocal(ctx); err != nil {
