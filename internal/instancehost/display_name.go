@@ -8,9 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 type displayName struct {
+	Responsibility string `json:"responsibility,omitempty"`
+	RoleRevision   uint64 `json:"role_revision,omitempty"`
 	AvatarID       string `json:"avatar_id,omitempty"`
 	AvatarRevision uint64 `json:"avatar_revision,omitempty"`
 	Name           string `json:"name"`
@@ -36,6 +40,10 @@ func loadDisplayNames(journal string) (map[string]displayName, error) {
 		return nil, fail("storage", "实例显示名记录不可用")
 	}
 	return names, nil
+}
+
+func validResponsibility(s string) bool {
+	return utf8.RuneCountInString(s) <= 64 && strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }
 
 func (m *Manager) Rename(ctx context.Context, c Command, a Actor) error {
@@ -66,6 +74,18 @@ func (m *Manager) Rename(ctx context.Context, c Command, a Actor) error {
 		return err
 	}
 	old := names[c.ID]
+	if c.Action == "responsibility" {
+		if c.Responsibility == nil || !validResponsibility(*c.Responsibility) {
+			return fail("input", "职责限 64 个可显示字符")
+		}
+		if c.Revision != old.RoleRevision {
+			return fail("stale_revision", "成员职责已变化，请刷新后重试")
+		}
+		old.Responsibility = strings.TrimSpace(*c.Responsibility)
+		old.RoleRevision++
+		names[c.ID] = old
+		return saveState(namesPath(path), names)
+	}
 	if c.Action == "avatar" {
 		if c.AvatarID == nil || !corename.ValidAvatar(*c.AvatarID) {
 			return fail("input", "请选择内置头像")

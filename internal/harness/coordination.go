@@ -120,7 +120,7 @@ func (tasks *TaskService) CoordinationCommand(ctx context.Context, c coord.Comma
 			return nil, err
 		}
 	}
-	read := strings.HasSuffix(c.Action, ".list") || strings.HasSuffix(c.Action, ".read")
+	read := c.Action == "group.get" || strings.HasSuffix(c.Action, ".list") || strings.HasSuffix(c.Action, ".read")
 	if !read {
 		if err := metaWrite(ctx, tasks.core.Store.db, "coordination/request/"+c.ID+"/"+c.Action, c); err != nil {
 			return nil, err

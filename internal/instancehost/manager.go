@@ -35,20 +35,23 @@ type Actor struct {
 	AccountID, Epoch string
 }
 type Command struct {
-	DisplayName *string        `json:"display_name,omitempty"`
-	AvatarID    *string        `json:"avatar_id,omitempty"`
-	Action      string         `json:"action"`
-	RequestKey  string         `json:"request_key"`
-	Operation   string         `json:"operation"`
-	Target      string         `json:"target"`
-	Mailbox     string         `json:"mailbox"`
-	ModelSource string         `json:"model_source"`
-	ID          string         `json:"id"`
-	Hash        string         `json:"hash"`
-	Revision    uint64         `json:"revision"`
-	Settings    *Settings      `json:"settings,omitempty"`
-	Wizard      *WizardOptions `json:"wizard,omitempty"`
-	Step        int            `json:"step,omitempty"`
+	Enrollment     *EnrollmentInput `json:"enrollment,omitempty"`
+	Access         *RoomAccess      `json:"room_access,omitempty"`
+	Responsibility *string          `json:"responsibility,omitempty"`
+	DisplayName    *string          `json:"display_name,omitempty"`
+	AvatarID       *string          `json:"avatar_id,omitempty"`
+	Action         string           `json:"action"`
+	RequestKey     string           `json:"request_key"`
+	Operation      string           `json:"operation"`
+	Target         string           `json:"target"`
+	Mailbox        string           `json:"mailbox"`
+	ModelSource    string           `json:"model_source"`
+	ID             string           `json:"id"`
+	Hash           string           `json:"hash"`
+	Revision       uint64           `json:"revision"`
+	Settings       *Settings        `json:"settings,omitempty"`
+	Wizard         *WizardOptions   `json:"wizard,omitempty"`
+	Step           int              `json:"step,omitempty"`
 }
 type Request struct {
 	ID             string    `json:"id"`
@@ -70,16 +73,17 @@ type Request struct {
 	Reason         string    `json:"reason,omitempty"`
 }
 type Snapshot struct {
-	Supported bool            `json:"supported"`
-	Enabled   bool            `json:"enabled"`
-	Local     bool            `json:"local"`
-	Revision  uint64          `json:"revision"`
-	Instances []View          `json:"instances"`
-	Requests  []Request       `json:"requests"`
-	Settings  *Settings       `json:"settings,omitempty"`
-	Mailboxes []Mailbox       `json:"mailboxes,omitempty"`
-	Wizards   []Wizard        `json:"wizards,omitempty"`
-	Defaults  *WizardDefaults `json:"defaults,omitempty"`
+	Enrollment *EnrollmentSnapshot `json:"enrollment,omitempty"`
+	Supported  bool                `json:"supported"`
+	Enabled    bool                `json:"enabled"`
+	Local      bool                `json:"local"`
+	Revision   uint64              `json:"revision"`
+	Instances  []View              `json:"instances"`
+	Requests   []Request           `json:"requests"`
+	Settings   *Settings           `json:"settings,omitempty"`
+	Mailboxes  []Mailbox           `json:"mailboxes,omitempty"`
+	Wizards    []Wizard            `json:"wizards,omitempty"`
+	Defaults   *WizardDefaults     `json:"defaults,omitempty"`
 }
 type journal struct {
 	Settings Settings  `json:"settings"`
@@ -186,6 +190,9 @@ func (m *Manager) Snapshot(ctx context.Context, a Actor) (Snapshot, error) {
 		result.Enabled = false
 	}
 	result.Supported = true
+	if err := m.enrollmentSnapshot(path, j, a, rows, &result); err != nil {
+		return Snapshot{}, err
+	}
 	names, err := loadDisplayNames(path)
 	if err != nil {
 		return Snapshot{}, err
@@ -195,6 +202,7 @@ func (m *Manager) Snapshot(ctx context.Context, a Actor) (Snapshot, error) {
 		if visible(j.Settings, v, a) {
 			v.DisplayName, v.NameRevision = names[v.CoreID].Name, names[v.CoreID].Revision
 			v.AvatarID, v.AvatarRevision = names[v.CoreID].AvatarID, names[v.CoreID].AvatarRevision
+			v.Responsibility, v.RoleRevision = names[v.CoreID].Responsibility, names[v.CoreID].RoleRevision
 			if a.Public {
 				v.MailboxID = ""
 			}
@@ -572,6 +580,17 @@ func (m *Manager) Decide(ctx context.Context, c Command, a Actor) (Request, erro
 			return r, fail("stale_revision", "邮箱身份或状态已变化，请重新预览")
 		}
 	} else if r.Operation == "create" {
+		if r.Public {
+			state, e := readEnrollments(path)
+			if e != nil {
+				return r, e
+			}
+			if state.Grant.Enabled {
+				if e = checkCapacity(state, rows, ""); e != nil {
+					return r, e
+				}
+			}
+		}
 		identity, e := fileops.DirectoryIdentity(j.Settings.WorkspaceRoot)
 		if e != nil || identity != j.Settings.WorkspaceID {
 			return r, fail("stale_revision", "工作区根目录身份已变化")
@@ -616,7 +635,17 @@ func (m *Manager) Decide(ctx context.Context, c Command, a Actor) (Request, erro
 	case "pair":
 		err = m.Backend.(PairBackend).Pair(ctx, r.Target, r.Mailbox, r.ModelSource)
 	case "create":
-		err = m.Backend.Create(ctx, r.Target, r.Workspace)
+		if b, ok := m.Backend.(interface {
+			create(context.Context, string, string, *string) error
+		}); ok && r.Public {
+			var id string
+			err = b.create(ctx, r.Target, r.Workspace, &id)
+			if err == nil {
+				err = recordCreation(path, r, id)
+			}
+		} else {
+			err = m.Backend.Create(ctx, r.Target, r.Workspace)
+		}
 	case "start":
 		err = m.Backend.Start(ctx, r.Target)
 	case "stop":

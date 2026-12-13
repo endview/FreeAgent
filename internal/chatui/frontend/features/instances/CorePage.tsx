@@ -32,14 +32,22 @@ import { api } from "@/lib/api/client";
 import { Field, Result, useResource } from "@/features/settings/shared";
 import "./core-page.css";
 import { CreateCore, type CoreDefaults, type CoreWizard } from "./CreateCore";
-import { GroupSettings, type RoomGroup } from "./DiscussionPage";
-import { MemberMark, AvatarPicker } from "./Avatar";
+import {
+  EnrollMember,
+  RoomAccessSettings,
+  type EnrollmentSnapshot,
+  type EnrollmentPlan,
+} from "./Enrollment";
+import { GroupSettings, memberName, type RoomGroup } from "./DiscussionPage";
+import { MemberMark, AvatarPicker, MemberDuty } from "./Avatar";
 import {
   MemberRename,
   DisplayNameField,
   invalidDisplayName,
 } from "./MemberRename";
 type Instance = {
+  responsibility?: string;
+  role_revision?: number;
   avatar_id?: string;
   avatar_revision?: number;
   display_name?: string;
@@ -76,6 +84,7 @@ type Request = {
   reason?: string;
 };
 type Snapshot = {
+  enrollment?: EnrollmentSnapshot;
   supported: boolean;
   enabled: boolean;
   local: boolean;
@@ -125,6 +134,7 @@ export default function CorePage({
   onRoom: () => void;
 }) {
   const [creating, setCreating] = useState(false);
+  const [joining, setJoining] = useState<EnrollmentPlan | string>();
   const [resumeWizard, setResumeWizard] = useState<CoreWizard | undefined>();
   const [data, setData] = useState<Snapshot | null>(null),
     [error, setError] = useState(""),
@@ -177,7 +187,7 @@ export default function CorePage({
     section === "group" || Boolean(data?.instances.some((i) => i.paired)),
   );
   const instanceLabel = (i: Instance) =>
-    group.value?.member_names?.[i.core_id] || i.display_name || i.name;
+    group.value?.member_names?.[i.core_id] || memberName(i.core_id, [i]);
   const renameBase = useRef<Instance | undefined>(undefined);
   const tab =
     section === "requests" ||
@@ -351,7 +361,30 @@ export default function CorePage({
                 主机设置
               </Button>
             )}
+            {local &&
+              data?.enabled &&
+              data.settings?.public_enabled &&
+              data.enrollment && (
+                <RoomAccessSettings
+                  snapshot={data.enrollment}
+                  model={data.defaults?.model_id}
+                  boxes={data.mailboxes ?? []}
+                  members={data.instances}
+                  reload={reload}
+                />
+              )}
+            {!local && data?.enrollment?.access.enabled && (
+              <Button onClick={() => setJoining("new")}>
+                <Plus />
+                创建并接入
+              </Button>
+            )}
             <Button
+              variant={
+                !local && data?.enrollment?.access.enabled
+                  ? "outline"
+                  : "default"
+              }
               disabled={busy || (local ? !data?.defaults : !data?.enabled)}
               onClick={() =>
                 local
@@ -360,11 +393,43 @@ export default function CorePage({
               }
             >
               <Plus />
-              {local ? "创建 Core" : "申请创建 Core"}
+              {local
+                ? "创建 Core"
+                : data?.enrollment?.access.enabled
+                  ? "仅创建"
+                  : "申请创建 Core"}
             </Button>
           </div>
         </div>
         <Result error={error} text={notice} />
+        {!local && data?.enabled && !data.enrollment && (
+          <p className="cw-note">
+            仅开放创建申请。完整接入需在默认 Core 本机的「多 Core →
+            接入授权」开启。
+          </p>
+        )}
+        {!local && data?.enrollment && joining && (
+          <EnrollMember
+            snapshot={data.enrollment}
+            targetID={
+              typeof joining === "string" && joining !== "new"
+                ? joining
+                : undefined
+            }
+            resume={typeof joining === "string" ? undefined : joining}
+            close={() => {
+              setJoining(undefined);
+              void perform(async () => {
+                await reload();
+              });
+            }}
+            refresh={async () => {
+              await reload();
+              await group.reload();
+            }}
+            onRoom={onRoom}
+          />
+        )}
         {data && !data.enabled && (
           <p className="cw-note cw-disabled">
             {!data.supported
@@ -402,6 +467,64 @@ export default function CorePage({
             管理请求{pending > 0 && <span className="cw-count">{pending}</span>}
           </button>
         </div>
+        {!local &&
+          data?.enrollment?.plans
+            ?.filter(
+              (p) => p.state !== "done" && Date.parse(p.expires) > Date.now(),
+            )
+            .map((p) => (
+              <div className="cw-ticket" key={p.id}>
+                <div>
+                  <strong>
+                    {p.input.name} ·{" "}
+                    {p.state === "preview" ? "待确认" : "接入未完成"}
+                  </strong>
+                  <small>
+                    已完成 {p.step}/8 步 {p.reason}
+                  </small>
+                </div>
+                <Button variant="outline" onClick={() => setJoining(p)}>
+                  {p.state === "preview" ? "核对接入" : "继续接入"}
+                </Button>
+              </div>
+            ))}
+        {!local &&
+          tab === "instances" &&
+          data?.enrollment?.members?.map((m) => (
+            <div className="cw-ticket" key={m.core_id}>
+              <MemberMark
+                host={m}
+                id={m.core_id}
+                name={m.display_name || m.name}
+              />
+              <div>
+                <strong>
+                  {m.display_name || m.name} · {m.model}
+                </strong>
+                <small>
+                  {m.responsibility}{" "}
+                  {m.state === "running"
+                    ? "运行中"
+                    : m.state === "stopped"
+                      ? "已停止"
+                      : "待核实"}{" "}
+                  ·{" "}
+                  {group.value?.members?.includes(m.core_id)
+                    ? "已加入讨论室"
+                    : "尚未核实入房"}
+                </small>
+              </div>
+              {group.value?.members?.includes(m.core_id) ? (
+                <Button variant="outline" onClick={onRoom}>
+                  进入讨论室
+                </Button>
+              ) : (
+                <Button variant="outline" onClick={() => setJoining(m.core_id)}>
+                  完成接入
+                </Button>
+              )}
+            </div>
+          ))}
         {local &&
           data?.wizards
             ?.filter((w) => w.status !== "done")
@@ -480,11 +603,12 @@ export default function CorePage({
                 <div>
                   <h2>{instanceLabel(instance)}</h2>
                   <p>
-                    {instance.current
-                      ? "当前实例"
-                      : instance.named
-                        ? "独立实例"
-                        : "默认实例"}
+                    {instance.responsibility ||
+                      (instance.current
+                        ? "当前实例"
+                        : instance.named
+                          ? "独立实例"
+                          : "默认实例")}
                   </p>
                   {instanceLabel(instance) !== instance.name && (
                     <small>实例名：{instance.name}</small>
@@ -555,6 +679,13 @@ export default function CorePage({
                 ))}
               </dl>
               <div className="cw-actions">
+                {data?.supported && (local || data.enabled) && (
+                  <MemberDuty
+                    key={instance.core_id}
+                    host={instance}
+                    reload={reload}
+                  />
+                )}
                 {inRoom && (
                   <Button onClick={onRoom}>
                     <MessagesSquare />
@@ -785,13 +916,34 @@ export default function CorePage({
                       r.status === "done" && (
                         <p className="cw-note">
                           创建时已停止，未接入讨论室。
-                          {!data.instances.some((i) => i.name === r.target) &&
-                            "当前状态不可见。"}
-                          需在主机本机完成接入。
+                          {data.enrollment?.created?.[r.id]
+                            ? "当前状态见成员列表。"
+                            : data.enrollment?.access.enabled
+                              ? "原身份未绑定，请由主机管理员核验后从成员列表接入。"
+                              : "当前状态不可见。需在主机本机完成接入。"}
                         </p>
                       )}
                     {r.reason && <p>{r.reason}</p>}
                   </div>
+                  {!local &&
+                    data.enrollment?.created?.[r.id] &&
+                    (group.value?.members?.includes(
+                      data.enrollment.created[r.id],
+                    ) ? (
+                      <Button size="sm" variant="outline" onClick={onRoom}>
+                        进入讨论室
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setJoining(data.enrollment?.created?.[r.id])
+                        }
+                      >
+                        完成接入
+                      </Button>
+                    ))}
                   {r.status === "pending" &&
                     (local ||
                       (data?.enabled &&

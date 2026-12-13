@@ -10,7 +10,7 @@ const preview = require("./room-fixture.cjs");
   });
   const errors = [];
   const shots = path.resolve(__dirname, "../../../output/playwright/room-p1");
-  const service = preview(),
+  const service = preview(false, true),
     first = preview(true);
   const url = async (s) => {
     s.listen(0, "127.0.0.1");
@@ -54,6 +54,17 @@ const preview = require("./room-fixture.cjs");
     await button("点名回复设置").waitFor();
     const avatar = button("更换头像 性能分析师");
     const picker = p.locator(".portrait-dialog");
+    // Explicit portraits survive upgrades. Clearing them must not select
+    // another illustration merely because a model name matches.
+    assert.match(await avatar.locator("img").getAttribute("src"), /claude/);
+    await avatar.click();
+    await button("恢复默认").click();
+    await button("保存头像").click();
+    await avatar.locator('[data-avatar="core"]').waitFor();
+    await avatar.click();
+    await button("数据分析").click();
+    await button("保存头像").click();
+    await avatar.locator('[data-avatar="analytics"]').waitFor();
     await avatar.click();
     await picker.getByRole("button", { name: "豆包", exact: true }).click();
     await p.waitForFunction(
@@ -74,6 +85,12 @@ const preview = require("./room-fixture.cjs");
     const pick = (name) =>
       p.locator(".member-row").filter({ hasText: name }).click();
     await p.getByText("已搜索房间", { exact: true }).waitFor();
+    assert.match(await avatar.locator("img").getAttribute("src"), /claude/);
+    await avatar.click();
+    await button("恢复默认").click();
+    await button("保存头像").click();
+    await picker.waitFor({ state: "hidden" });
+    assert.match(await avatar.locator("img").getAttribute("src"), /doubao/);
     assert(await tools.isDisabled());
     await pick("性能分析师");
     await tools.click();

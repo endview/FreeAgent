@@ -5,15 +5,15 @@
 <p align="center"><strong>A local AI workbench for file tasks, research and reports. Review changes before they reach your workspace.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.8"><img src="docs/showcase/preview.svg" alt="Preview v9.1.0-dev.8"></a>
+  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.9"><img src="docs/showcase/preview.svg" alt="Preview v9.1.0-dev.9"></a>
   <a href="https://github.com/endview/FreeAgent/releases"><img src="docs/showcase/platforms.svg" alt="Windows x64, Linux x64"></a>
   <a href="LICENSE"><img src="docs/showcase/license.svg" alt="AGPL-3.0-only"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.8/FreeAgent-v9.1.0-dev.8-windows-amd64-portable.zip">Windows x64</a> ·
-  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.8/FreeAgent-v9.1.0-dev.8-linux-amd64-portable.tar.gz">Linux x64</a> ·
-  <a href="https://github.com/endview/FreeAgent/tree/v9.1.0-dev.8" title="Source for this preview">Source</a> ·
+  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.9/FreeAgent-v9.1.0-dev.9-windows-amd64-portable.zip">Windows x64</a> ·
+  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.9/FreeAgent-v9.1.0-dev.9-linux-amd64-portable.tar.gz">Linux x64</a> ·
+  <a href="https://github.com/endview/FreeAgent/tree/v9.1.0-dev.9" title="Source for this preview">Source</a> ·
   <a href="docs/README.md" title="Guide in Chinese">Guide</a>
 </p>
 
@@ -37,12 +37,12 @@ On first launch, the built-in local space can read workspace files and asks befo
 <summary>Linux commands and upgrade notes</summary>
 
 ```sh
-tar -xzf FreeAgent-v9.1.0-dev.8-linux-amd64-portable.tar.gz
-cd FreeAgent-v9.1.0-dev.8-linux-amd64-portable
+tar -xzf FreeAgent-v9.1.0-dev.9-linux-amd64-portable.tar.gz
+cd FreeAgent-v9.1.0-dev.9-linux-amd64-portable
 ./FreeAgent
 ```
 
-This is an unsigned prerelease. Verify your download against `SHA256SUMS.txt` on the [release page](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.8). Before upgrading, back up your data. Extract into a new folder, point the new Core at your existing data directory and update the channel binary with it. The default branch may differ from the preview.
+This is an unsigned prerelease. Verify your download against `SHA256SUMS.txt` on the [release page](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.9). Before upgrading, back up your data. Extract into a new folder, point the new Core at your existing data directory and update the channel binary with it. The default branch may differ from the preview.
 
 </details>
 

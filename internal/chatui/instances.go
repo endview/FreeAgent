@@ -78,11 +78,13 @@ func (s *Server) instancesAPI(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	// The public whitelist admits one narrow endpoint; each action is checked again.
-	if remote && c.Action != "preview" && c.Action != "submit" && c.Action != "approve" && c.Action != "rename" && c.Action != "avatar" {
-		s.writeError(w, 403, "local_only", "此操作只能在本机办理")
-		return true
-	}
 	if remote {
+		switch c.Action {
+		case "preview", "submit", "approve", "rename", "avatar", "responsibility", "enroll.preview", "enroll.step":
+		default:
+			s.writeError(w, 403, "local_only", "此操作只能在本机办理")
+			return true
+		}
 		release, err := s.public.auth.BeginDecision(public.Session, public.IP, true)
 		if err != nil {
 			s.adminDecisionFailure(w, err)
@@ -93,7 +95,24 @@ func (s *Server) instancesAPI(w http.ResponseWriter, r *http.Request) bool {
 	ctx, cancel := context.WithTimeout(s.ctx, 90*time.Second)
 	defer cancel()
 	switch c.Action {
-	case "rename", "avatar":
+	case "enroll.policy":
+		if c.Access == nil {
+			s.writeError(w, 400, "settings", "缺少接入授权")
+			return true
+		}
+		if err := m.SetRoomAccess(ctx, *c.Access, actor); err != nil {
+			failure(err)
+		} else {
+			s.writeJSON(w, 200, map[string]bool{"saved": true})
+		}
+	case "enroll.preview", "enroll.step":
+		result, err := m.Enroll(ctx, c, actor)
+		if err != nil {
+			failure(err)
+		} else {
+			s.writeJSON(w, 200, result)
+		}
+	case "rename", "avatar", "responsibility":
 		if err := m.Rename(ctx, c, actor); err != nil {
 			failure(err)
 		} else {

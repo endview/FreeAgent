@@ -1,5 +1,17 @@
 import { useState } from "react";
-import { Camera, Check, RotateCcw } from "lucide-react";
+import {
+  Camera,
+  Check,
+  RotateCcw,
+  Monitor,
+  CodeXml,
+  ChartNoAxesColumn,
+  Microscope,
+  ShieldCheck,
+  PenLine,
+  Box,
+  Pencil,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,6 +25,14 @@ import { api } from "@/lib/api/client";
 import type { RoomGroup } from "./DiscussionPage";
 import "./avatar.css";
 
+export const professional = [
+  { id: "station", name: "工作站", icon: Monitor },
+  { id: "code", name: "编程", icon: CodeXml },
+  { id: "analytics", name: "数据分析", icon: ChartNoAxesColumn },
+  { id: "research", name: "研究", icon: Microscope },
+  { id: "review", name: "审核", icon: ShieldCheck },
+  { id: "writing", name: "写作", icon: PenLine },
+];
 const names = [
   "Claude",
   "GPT",
@@ -35,6 +55,9 @@ const choices = names.map((name) => {
   return { id, name, src: portraits["./portraits/" + id + ".webp"] };
 });
 export type HostPortrait = {
+  named?: boolean;
+  responsibility?: string;
+  role_revision?: number;
   core_id: string;
   name?: string;
   model?: string;
@@ -52,11 +75,12 @@ export function MemberMark({
   host?: HostPortrait;
   room?: RoomGroup;
 }) {
-  const model = host?.model?.toLowerCase().split(/[^a-z0-9]+/) ?? [];
   const selected = room?.member_avatars?.[id] || host?.avatar_id;
-  const portrait = choices.find((c) =>
-    selected ? c.id === selected : model.includes(c.id),
-  );
+  const portrait = choices.find((c) => c.id === selected);
+  const role =
+    professional.find((c) => c.id === selected) ??
+    (host?.named === false ? professional[0] : undefined);
+  const Icon = role?.icon ?? Box;
   const hash = Array.from(id).reduce(
     (n, c) => (n * 31 + c.charCodeAt(0)) >>> 0,
     0,
@@ -70,8 +94,13 @@ export function MemberMark({
       height={32}
     />
   ) : (
-    <span aria-hidden="true" className={"member-mark tone-" + (hash % 4)}>
-      {Array.from(name)[0]?.toUpperCase()}
+    <span
+      aria-hidden="true"
+      data-avatar={role?.id ?? "core"}
+      title={name}
+      className={"member-mark pro-mark tone-" + (hash % 4)}
+    >
+      <Icon size={20} />
     </span>
   );
 }
@@ -126,6 +155,25 @@ export function AvatarPicker(props: Props) {
           <DialogDescription>
             {base.name} · {base.room ? "讨论室成员头像" : "本机默认头像"}
           </DialogDescription>
+          <strong>专业</strong>
+          <div className="portrait-grid pro-grid">
+            {professional.map(({ id, name, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={id === selected}
+                disabled={busy}
+                onClick={() => select(id)}
+              >
+                <span className="pro-mark" data-avatar={id}>
+                  <Icon size={24} />
+                </span>
+                {name}
+                {id === selected && <Check size={16} />}
+              </button>
+            ))}
+          </div>
+          <strong>角色插画</strong>
           <div className="portrait-grid">
             {choices.map((c) => (
               <button
@@ -196,6 +244,85 @@ export function AvatarPicker(props: Props) {
               }}
             >
               {busy ? "正在保存…" : "保存头像"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
+
+export function MemberDuty({
+  host,
+  reload,
+}: {
+  host: HostPortrait;
+  reload: () => Promise<unknown>;
+}) {
+  const [base, setBase] = useState<HostPortrait>();
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <Dialog
+      open={!!base}
+      onOpenChange={(open) => {
+        if (busy) return;
+        setBase(open ? host : undefined);
+        setValue(host.responsibility ?? "");
+        setError("");
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="outline">
+          <Pencil />
+          编辑职责
+        </Button>
+      </DialogTrigger>
+      {base && (
+        <DialogContent>
+          <DialogTitle>成员职责</DialogTitle>
+          <DialogDescription>{base.name} · 仅用于成员展示</DialogDescription>
+          <input
+            className="member-duty"
+            aria-label="成员职责"
+            maxLength={64}
+            value={value}
+            placeholder="例如：检查逻辑与异常处理"
+            onChange={(e) => setValue(e.target.value)}
+          />
+          {error && <p role="alert">{error}</p>}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => setBase(undefined)}
+            >
+              取消
+            </Button>
+            <Button
+              disabled={busy || value.trim() === (base.responsibility ?? "")}
+              onClick={async () => {
+                setBusy(true);
+                setError("");
+                try {
+                  await api("instances", {
+                    action: "responsibility",
+                    target: base.name,
+                    id: base.core_id,
+                    revision: base.role_revision ?? 0,
+                    responsibility: value.trim(),
+                  });
+                  await reload();
+                  setBase(undefined);
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              保存职责
             </Button>
           </DialogFooter>
         </DialogContent>

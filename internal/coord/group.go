@@ -31,6 +31,7 @@ type GroupView struct {
 }
 
 type GroupPost struct {
+	Parent    string       `json:"parent,omitempty"`
 	Material  *MaterialRef `json:"material,omitempty"`
 	UseTools  bool         `json:"use_tools,omitempty"`
 	UsedTools []string     `json:"used_tools,omitempty"`
@@ -73,6 +74,7 @@ func groupHistory(ctx context.Context, tx *sql.Tx, r Record, before int64) (Grou
 			return v, err
 		}
 		p.Text, p.Targets, p.Kind = body.Text, body.Targets, body.Kind
+		p.Parent = body.Parent
 		p.Material, p.UseTools, p.UsedTools = body.Material, body.UseTools, body.UsedTools
 		v.Posts = append(v.Posts, p)
 	}

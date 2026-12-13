@@ -15,6 +15,11 @@ import { useRuntime } from "@/lib/store/runtime";
 import { api, remote } from "@/lib/api/client";
 import { RoomChat } from "./RoomChat";
 import { CreateCore, type CoreDefaults } from "./CreateCore";
+import {
+  EnrollMember,
+  type EnrollmentSnapshot,
+  type EnrollmentPlan,
+} from "./Enrollment";
 import { MemberRename } from "./MemberRename";
 import { Loading, Result, useResource } from "@/features/settings/shared";
 import "./discussion.css";
@@ -38,21 +43,24 @@ type Group = RoomGroup;
 type InstanceName = {
   core_id: string;
   name: string;
+  named?: boolean;
+  current?: boolean;
   display_name?: string;
   model?: string;
   state?: string;
 };
 type Host = {
+  enrollment?: EnrollmentSnapshot;
   instances: InstanceName[];
   defaults?: CoreDefaults;
   local: boolean;
   supported: boolean;
 };
-const memberName = (id: string, instances: InstanceName[] = []) => {
+export const memberName = (id: string, instances: InstanceName[] = []) => {
   const i = instances.find((row) => row.core_id === id);
-  return (
-    i?.display_name || i?.name || (id.length > 16 ? id.slice(0, 12) + "…" : id)
-  );
+  if (i?.display_name) return i.display_name;
+  if (i?.current && !i.named && i.name === "core-" + id) return "主工作站";
+  return i?.name || (id.length > 16 ? id.slice(0, 12) + "…" : id);
 };
 const status = {
   unpaired: "当前 Core 尚未配对协作邮箱。",
@@ -445,10 +453,19 @@ export default function DiscussionPage({
   } = useResource<Group>("group-room");
   const aliases = useResource<Host>(
     "instances",
-    !!value &&
-      (value.state === "ready" || (!remote && value.state !== "unavailable")),
+    !!value && (remote || value.state !== "unavailable"),
   );
   const [creating, setCreating] = useState(false);
+  const [joining, setJoining] = useState<"new" | EnrollmentPlan>();
+  const enrollment = remote ? aliases.value?.enrollment : undefined;
+  const paused = enrollment?.plans?.find(
+    (p) =>
+      (p.state === "paused" || p.state === "running") &&
+      Date.parse(p.expires) > Date.now(),
+  );
+  const roster = [...(aliases.value?.instances ?? [])];
+  for (const m of enrollment?.members ?? [])
+    if (!roster.some((i) => i.core_id === m.core_id)) roster.push(m);
   const [panel, setPanel] = useState(0);
   const host =
     !remote && aliases.value?.local && aliases.value.supported
@@ -461,7 +478,7 @@ export default function DiscussionPage({
   const refresh = useCallback(async () => {
     try {
       const next = await reload();
-      if (next.state === "ready" || (!remote && next.state !== "unavailable"))
+      if (remote || next.state !== "unavailable")
         await aliases.reload().catch(() => aliases.setValue(null));
       setError("");
     } catch (e) {
@@ -486,6 +503,17 @@ export default function DiscussionPage({
             </div>
           </div>
           <div className="group-actions">
+            {enrollment?.access.enabled && (
+              <Button
+                variant="ghost"
+                title="添加讨论成员"
+                aria-label="添加讨论成员"
+                onClick={() => setJoining(paused ?? "new")}
+              >
+                <Plus />
+                <span>{paused ? "继续接入" : "添加成员"}</span>
+              </Button>
+            )}
             {value?.state === "ready" && (
               <Button
                 variant="ghost"
@@ -529,7 +557,18 @@ export default function DiscussionPage({
           <div className="room-start-symbol">
             <MessagesSquare aria-hidden="true" />
           </div>
-          {value.state === "unavailable" || remote ? (
+          {enrollment?.access.first_room ? (
+            <>
+              <h2>添加第一位讨论成员</h2>
+              <Button
+                onClick={() => setJoining(paused ?? "new")}
+                aria-label="添加讨论成员"
+              >
+                <Plus />
+                {paused ? "继续接入" : "新建或接入成员"}
+              </Button>
+            </>
+          ) : value.state === "unavailable" || remote ? (
             <>
               <h2>
                 {value.state === "unavailable"
@@ -598,16 +637,24 @@ export default function DiscussionPage({
         <RoomChat
           key={value.group_id}
           group={value}
-          label={(id) =>
-            value.member_names?.[id] ||
-            memberName(id, aliases.value?.instances ?? [])
-          }
+          label={(id) => value.member_names?.[id] || memberName(id, roster)}
           refresh={refresh}
           update={setValue}
           libraryRequest={libraryRequest}
           memberRequest={panel}
           onGroup={onGroup}
-          instances={aliases.value?.instances ?? []}
+          instances={roster}
+        />
+      )}
+      {joining && enrollment && (
+        <EnrollMember
+          snapshot={enrollment}
+          resume={joining === "new" ? undefined : joining}
+          close={() => {
+            setJoining(undefined);
+            void refresh();
+          }}
+          refresh={refresh}
         />
       )}
       {creating && host?.defaults && (

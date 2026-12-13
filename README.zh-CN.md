@@ -5,15 +5,15 @@
 <p align="center"><strong>本地 AI 工作台。让助手读文件、查资料、写报告，写入前由你确认。</strong></p>
 
 <p align="center">
-  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.8"><img src="docs/showcase/preview.svg" alt="Preview v9.1.0-dev.8"></a>
+  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.9"><img src="docs/showcase/preview.svg" alt="Preview v9.1.0-dev.9"></a>
   <a href="https://github.com/endview/FreeAgent/releases"><img src="docs/showcase/platforms.svg" alt="Windows x64, Linux x64"></a>
   <a href="LICENSE"><img src="docs/showcase/license.svg" alt="AGPL-3.0-only"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.8/FreeAgent-v9.1.0-dev.8-windows-amd64-portable.zip">Windows x64</a> ·
-  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.8/FreeAgent-v9.1.0-dev.8-linux-amd64-portable.tar.gz">Linux x64</a> ·
-  <a href="https://github.com/endview/FreeAgent/tree/v9.1.0-dev.8" title="预览版对应源码">源码</a> ·
+  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.9/FreeAgent-v9.1.0-dev.9-windows-amd64-portable.zip">Windows x64</a> ·
+  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.9/FreeAgent-v9.1.0-dev.9-linux-amd64-portable.tar.gz">Linux x64</a> ·
+  <a href="https://github.com/endview/FreeAgent/tree/v9.1.0-dev.9" title="预览版对应源码">源码</a> ·
   <a href="docs/README.md">指南</a>
 </p>
 
@@ -37,12 +37,12 @@
 <summary>Linux 启动命令与升级注意事项</summary>
 
 ```sh
-tar -xzf FreeAgent-v9.1.0-dev.8-linux-amd64-portable.tar.gz
-cd FreeAgent-v9.1.0-dev.8-linux-amd64-portable
+tar -xzf FreeAgent-v9.1.0-dev.9-linux-amd64-portable.tar.gz
+cd FreeAgent-v9.1.0-dev.9-linux-amd64-portable
 ./FreeAgent
 ```
 
-这是未签名的开发预发行版。请按[发布页](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.8)的 `SHA256SUMS.txt` 校验下载。升级前先备份，解压到新目录，沿用原数据目录并配套更新 Core 与渠道程序。默认分支源码与预发行包可能不同。
+这是未签名的开发预发行版。请按[发布页](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.9)的 `SHA256SUMS.txt` 校验下载。升级前先备份，解压到新目录，沿用原数据目录并配套更新 Core 与渠道程序。默认分支源码与预发行包可能不同。
 
 </details>
 

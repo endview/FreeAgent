@@ -70,7 +70,7 @@
   color: var(--primary);
   font-weight: 600;
 }
-.portrait-grid button svg {
+.portrait-grid button > svg {
   position: absolute;
   bottom: 22px;
   right: -2px;
@@ -84,8 +84,47 @@
 .portrait-dialog [role="alert"] {
   color: var(--destructive);
 }
+.portrait-grid.pro-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.pro-mark[data-avatar] {
+  display: inline-grid;
+  place-items: center;
+  color: var(--mark-color, var(--primary));
+  background: color-mix(in srgb, currentColor 13%, var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent);
+}
+.pro-mark[data-avatar="analytics"],
+.pro-mark[data-avatar="code"] {
+  --mark-color: light-dark(#155897, #92caff);
+}
+.pro-mark[data-avatar="research"],
+.pro-mark[data-avatar="writing"] {
+  --mark-color: light-dark(#6751ad, #c4b7fb);
+}
+.pro-mark[data-avatar="review"] {
+  --mark-color: light-dark(#955400, #ffd18f);
+}
+.portrait-grid .pro-mark {
+  aspect-ratio: 1;
+  width: 100%;
+  border-radius: 8px;
+}
+.portrait-grid button:hover .pro-mark,
+.portrait-grid [aria-pressed="true"] .pro-mark {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.member-duty {
+  min-width: 0;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
 @media (max-width: 460px) {
-  .portrait-grid {
+  .portrait-grid,
+  .portrait-grid.pro-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .portrait-dialog [data-slot="dialog-footer"] {

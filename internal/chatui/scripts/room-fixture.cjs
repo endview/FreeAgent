@@ -30,7 +30,7 @@ const posts = [
   },
 ].map((p, i) => ({ ...p, sequence: i + 1, id: String(i + 1) }));
 
-function fixture(empty = false) {
+function fixture(empty = false, legacyPortraits = false) {
   const ids = empty ? ["a"] : members;
   return {
     environment: {
@@ -69,7 +69,7 @@ function fixture(empty = false) {
           members,
           paired: members,
           member_names: names,
-          member_avatars: { a: "gpt", b: "claude", c: "gemini" },
+          member_avatars: legacyPortraits ? { a: "gpt", b: "claude", c: "gemini" } : {},
         },
     "group-room/posts": {
       posts: structuredClone(posts),
@@ -94,7 +94,9 @@ function fixture(empty = false) {
         core_id: id,
         name: ["default", "performance", "review"][i],
         display_name: names[id],
-        avatar_id: ["gpt", "claude", "gemini"][i],
+        avatar_id: legacyPortraits
+          ? ["gpt", "claude", "gemini"][i]
+          : ["", "analytics", "review"][i],
         state: "running",
         model: ["GPT-5", "Sonnet 4.5", "Gemini 3 Pro"][i],
         paired: !empty,
@@ -106,8 +108,8 @@ function fixture(empty = false) {
   };
 }
 
-function preview(empty = false) {
-  const data = fixture(empty);
+function preview(empty = false, legacyPortraits = false) {
+  const data = fixture(empty, legacyPortraits);
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const p = url.pathname;
@@ -169,6 +171,12 @@ function preview(empty = false) {
           !body ||
           ![
             "",
+            "station",
+            "code",
+            "analytics",
+            "research",
+            "review",
+            "writing",
             "gpt",
             "claude",
             "gemini",

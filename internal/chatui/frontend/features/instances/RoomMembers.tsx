@@ -35,6 +35,10 @@ export function RoomMembers({
   const visible = members.filter(
     (id) =>
       label(id).toLowerCase().includes(query.trim().toLowerCase()) ||
+      instances
+        .find((i) => i.core_id === id)
+        ?.responsibility?.toLowerCase()
+        .includes(query.trim().toLowerCase()) ||
       id.includes(query.trim()),
   );
   return (
@@ -94,6 +98,9 @@ export function RoomMembers({
                 />
                 <span className="member-name">
                   <strong>{name}</strong>
+                  {i?.responsibility && (
+                    <small title={i.responsibility}>{i.responsibility}</small>
+                  )}
                   {id === group.self && <small>本 Core</small>}
                   {duplicate && <code>{id}</code>}
                   {i?.state === "stopped" ? (

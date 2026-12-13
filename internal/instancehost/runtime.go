@@ -22,6 +22,8 @@ import (
 )
 
 type View struct {
+	Responsibility string `json:"responsibility,omitempty"`
+	RoleRevision   uint64 `json:"role_revision,omitempty"`
 	DisplayName    string `json:"display_name,omitempty"`
 	NameRevision   uint64 `json:"name_revision,omitempty"`
 	AvatarID       string `json:"avatar_id,omitempty"`
@@ -279,6 +281,10 @@ func (r Runtime) List(ctx context.Context) ([]View, error) {
 	return views, nil
 }
 func (r Runtime) Create(ctx context.Context, name, workspace string) error {
+	return r.create(ctx, name, workspace, nil)
+}
+
+func (r Runtime) create(ctx context.Context, name, workspace string, bound *string) error {
 	unlock, err := apppaths.LockPrivateState("instance-lifecycle")
 	if err != nil {
 		return err
@@ -324,6 +330,9 @@ func (r Runtime) Create(ctx context.Context, name, workspace string) error {
 		return err
 	}
 	_, err = apppaths.RegisterInstance(apppaths.Instance{Name: name, CoreID: c.CoreID, DataDir: data, KeysFile: filepath.Join(base, "keys.json"), Named: true})
+	if err == nil && bound != nil {
+		*bound = c.CoreID
+	}
 	return err
 }
 func named(name string) (apppaths.Instance, error) {
@@ -334,6 +343,9 @@ func named(name string) (apppaths.Instance, error) {
 	return item, err
 }
 func (r Runtime) Start(ctx context.Context, name string) error {
+	return r.startBound(ctx, name, "")
+}
+func (r Runtime) startBound(ctx context.Context, name, id string) error {
 	unlock, err := apppaths.LockPrivateState("instance-lifecycle")
 	if err != nil {
 		return err
@@ -342,6 +354,9 @@ func (r Runtime) Start(ctx context.Context, name string) error {
 	item, err := named(name)
 	if err != nil {
 		return err
+	}
+	if id != "" && item.CoreID != id {
+		return fail("identity", "实例身份已变化")
 	}
 	if os.Getenv(postgres.ServiceFileEnv) != "" {
 		return errors.New("命名实例需要独立托管 PostgreSQL")
