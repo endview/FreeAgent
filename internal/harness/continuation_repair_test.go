@@ -319,7 +319,18 @@ func TestLegacyReadDenialReconciliationPreservesEvidenceAndIsIdempotent(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, _, err := core.Store.CreateRun(t.Context(), chat, "legacy", "read extension", snapshot)
+	// The migration recognizes a historical tool signature, not the current
+	// discovery text. Reconstruct that snapshot without changing live tools.
+	var legacy runSnapshot
+	if err := json.Unmarshal([]byte(snapshot), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	for i := range legacy.Tools {
+		if legacy.Tools[i].Name == controlReadTool {
+			legacy.Tools[i].Description = legacyControlReadDescription
+		}
+	}
+	run, _, err := core.Store.CreateRun(t.Context(), chat, "legacy", "read extension", string(mustJSON(legacy)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,6 +355,13 @@ func TestLegacyReadDenialReconciliationPreservesEvidenceAndIsIdempotent(t *testi
 	original := string(mustJSON(ToolResult{Outcome: &ToolOutcome{Status: "unknown", Dispatched: true}}))
 	if err = core.Store.markUnknown(t.Context(), a, "tool outcome unknown", original); err != nil {
 		t.Fatal(err)
+	}
+	current := run
+	current.ConfigJSON = snapshot
+	unknown := a
+	unknown.Status, unknown.ResponseJSON = "unknown", original
+	if provableReadDenial(current, unknown) {
+		t.Fatal("current tool signature cannot prove a legacy denial")
 	}
 	preview, err := core.Store.ReconcileReadDenials(t.Context(), "")
 	if err != nil || len(preview.Attempts) != 1 {
