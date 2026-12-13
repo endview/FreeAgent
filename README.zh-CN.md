@@ -1,86 +1,139 @@
-<h1 align="center">FreeAgent</h1>
+<a name="top"></a>
+
+<h1 align="center"><img src="docs/showcase/mark.svg" width="36" alt=""> FreeAgent</h1>
 
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="README.zh-TW.md">繁體中文</a></p>
 
-<p align="center"><strong>本地 AI 工作台。让助手读文件、查资料、写报告，写入前由你确认。</strong></p>
+<p align="center"><strong>在一个对话里读文件、查资料、写报告。需要第二份意见时，让两位助手并行核对。</strong></p>
 
 <p align="center">
-  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.9"><img src="docs/showcase/preview.svg" alt="Preview v9.1.0-dev.9"></a>
+  <a href="https://github.com/endview/FreeAgent/releases"><img src="docs/showcase/preview.svg" alt="FreeAgent Preview"></a>
   <a href="https://github.com/endview/FreeAgent/releases"><img src="docs/showcase/platforms.svg" alt="Windows x64, Linux x64"></a>
   <a href="LICENSE"><img src="docs/showcase/license.svg" alt="AGPL-3.0-only"></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.9/FreeAgent-v9.1.0-dev.9-windows-amd64-portable.zip">Windows x64</a> ·
-  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.9/FreeAgent-v9.1.0-dev.9-linux-amd64-portable.tar.gz">Linux x64</a> ·
-  <a href="https://github.com/endview/FreeAgent/tree/v9.1.0-dev.9" title="预览版对应源码">源码</a> ·
-  <a href="docs/README.md">指南</a>
-</p>
+<p align="center"><a href="#start">快速上手</a> · <a href="#members">双人评审</a> · <a href="#cores">多 Core</a> · <a href="#download">下载</a></p>
 
-![FreeAgent 工作台：对比两版移动端性能，右侧查看工具调用、耗时和上下文用量](docs/showcase/workbench.png)
+<p align="center"><img src="docs/showcase/workbench.png" alt="工作台示例：对照两版性能数据，查看工具调用，取回生成的 Markdown 报告。"></p>
+<p align="center"><em>工作台示例：对照两版性能数据，查看工具调用，取回生成的 Markdown 报告。</em></p>
 
-*示例数据：助手比较两版性能报告，生成 Markdown 文件。右侧可以核对它读了什么、做了什么。*
+<a name="start"></a>
 
 ## 第一次使用
 
-便携包自带 Web 界面和 PostgreSQL，不用安装 Go、Node.js 或数据库。**模型需自行接入**，可以先用一个 Core，不需要配置消息渠道或协作服务。
+从一个默认助手开始。便携包自带 Web 界面和 PostgreSQL，你只需要接入自己的模型。
 
-1. **启动。** Windows 完整解压后双击 `FreeAgent.exe`。Linux 使用普通用户运行下方命令，打开终端输出的本机地址。这个地址包含访问凭据，请勿分享。
-2. **选模型。** 在对话页点「配置模型」，填写服务地址和密钥，测试连接后选择模型，或手动输入模型 ID。点「保存并使用模型」。
-3. **试一次文件任务。** 在包内 `workspace/` 放一份不含敏感信息的 `notes.md`，然后发送：
+1. <strong>启动。</strong>完整解压后，Windows 双击 `FreeAgent.exe`，Linux 用普通用户运行 `./FreeAgent`。
+2. <strong>接入模型。</strong>在对话页点「配置模型」，填写服务地址和密钥，选择模型后点「保存并使用模型」。
+3. <strong>试一次文件任务。</strong>把两份不含敏感信息的报告放进 `workspace/`，然后发送：
 
-> 阅读 notes.md，把已决定的事项和未解决的问题分开，注明对应的原文。先给我预览，确认后再写入 review.md。
+```text
+对比 report-A.md 和 report-B.md，列出变化并引用原句。先给我预览，确认后再写入 review.md。
+```
 
-首次启动时，内置本地空间默认可读工作区，写入前需确认（`Ask`）。自行新建的空间默认关闭工具（`None`）。接入远端模型时，任务所需的内容可能发给模型服务商。
+> 新安装的内置本地空间默认在写入前请求确认。使用远端模型时，任务所需内容可能发送给模型服务商。联网搜索需要模型原生支持或单独的搜索服务。
+
+<a name="members"></a>
+
+## 一个 Core，两位评审
+
+受信本机入口。每位 Agent 都可以有自己的职责、模型和对话，使用同一个 Core 的运行服务。换助手不用重启，也不需要再部署一套数据库。
+
+在默认助手的本地普通对话中打开「本 Core 成员」，新建两位成员：代码工程师核对逻辑，测试工程师寻找遗漏的测试条件。手动开启「多 Agent 协作」后，选择两位成员，输入共同材料。
+
+<p align="center"><img src="docs/showcase/members.png" alt="本 Core 成员 · 界面节选，成员名为展示示例。"></p>
+<p align="center"><em>本 Core 成员 · 界面节选，成员名为展示示例。</em></p>
+
+```text
+规则：满 100 元免运费。
+实现：订单金额大于 100 元时免运费。
+已有测试：99 元收运费；101 元免运费。
+```
+
+点「确认只读分工」。下面是核对方向示例，完成后可点「汇总结果」。
+
+| 成员 | 核对重点 |
+| --- | --- |
+| 代码工程师 | 恰好 100 元时应当免运费，但当前实现会收费。 |
+| 测试工程师 | 补上金额为 100 元的用例，预期运费为 0。 |
+
+<details>
+<summary>也可以直接说出分工</summary>
+
+按图中的名称创建两位成员并开启协作后，可以在默认助手的本机普通对话里使用这句中文指令：
+
+```text
+让代码工程师查逻辑，让测试工程师看测试
+```
+
+自动识别限明确的双人只读句式。涉及文件时，先给成员设置允许读取的工作区子目录；留空时禁用文件工具。
+
+</details>
+
+<a name="arch"></a>
+
+## 一个 Core 如何工作
+
+Agent 是负责工作的助手，Core 是它们共用的运行环境。一个 Core 就能做双人评审。要请另一个独立环境核对它自己的资料时，再接入其他 Core。
+
+<p align="center"><img src="docs/showcase/architecture.svg" alt="同一 Core 内按成员授权，跨 Core 时另行确认外发内容。"></p>
+<p align="center"><em>同一 Core 内按成员授权，跨 Core 时另行确认外发内容。</em></p>
+
+<details>
+<summary>谁能管理另一个 Core？</summary>
+
+在同一台主机上，目标 Core 先授权来源，来源方才能在 Full 权限的本机对话中核对差异、确认切换目标的默认模型。主 Core 只是当前浏览器的选择偏好，没有额外管理权。
+
+</details>
+
+<a name="cores"></a>
+
+## 和多个 Core 一起工作
+
+讨论室适合共同评审。比如把一份性能报告发给房间，点名性能分析师核对数据，再请发布评审判断风险。
+
+<p align="center"><img src="docs/showcase/discussion.png" alt="多 Core 讨论室 · 同一份报告，两种评审视角"></p>
+<p align="center"><em>多 Core 讨论室 · 同一份报告，两种评审视角</em></p>
+
+<strong>点名决定请谁回复，不是私发。</strong>房间成员都能看到发言与共享资料。需要独立核对时，从受信本机普通对话发起委派，按目标预览材料，结果回到原对话。
+
+<details>
+<summary>本 Core 讨论和跨 Core 委派的区别</summary>
+
+“本 Core 讨论”只邀请当前 Core 的成员。不点名只保存发言，房间回复不继承个人文件工具。跨 Core 委派需另行配对和开启接单，回执不自动触发模型。上述成员管理与自然语言委派不向公网或聊天渠道开放。
+
+</details>
+
+<a name="download"></a>
+
+## 下载与升级
+
+[Windows x64 · Linux x64](https://github.com/endview/FreeAgent/releases) · [查看源码](https://github.com/endview/FreeAgent/tree/3d982f313c840082fc955cd8cd7ef60e87fb618d) · [发布记录](https://github.com/endview/FreeAgent/releases)
+
+便携包未签名，下载后请核对发布页的 `SHA256SUMS.txt`。
 
 <details>
 <summary>Linux 启动命令与升级注意事项</summary>
 
 ```sh
-tar -xzf FreeAgent-v9.1.0-dev.9-linux-amd64-portable.tar.gz
-cd FreeAgent-v9.1.0-dev.9-linux-amd64-portable
 ./FreeAgent
 ```
 
-这是未签名的开发预发行版。请按[发布页](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.9)的 `SHA256SUMS.txt` 校验下载。升级前先备份，解压到新目录，沿用原数据目录并配套更新 Core 与渠道程序。默认分支源码与预发行包可能不同。
+完整解压后，在便携包目录中以普通用户运行。升级前等待任务结束并核对备份；回退时使用升级前的兼容副本。
 
 </details>
 
-## 和多个 Core 一起工作
+<a name="docs"></a>
 
-同一份报告，可以请一个 Core 核对数据，另一个评估发布风险。在讨论室选成员、附资料，按需开启「本次允许查阅」。**点名决定请谁回复，房间成员都能看到发言和共享资料。** 不点名只记录消息。
+## 指南与参考
 
-![讨论室示例：选中性能分析师和发布评审，两位成员分别给出结论](docs/showcase/discussion.png)
-
-只想让指定 Core 核对它本机的文件？从符合条件的本地对话发起「委派核对」，预览外发材料再确认，结果返回原对话。[多 Core 使用指南](docs/MULTI_CORE_GUIDE.zh-CN.md)
-
-<details>
-<summary>FreeAgent 和 OpenClaw 怎么选？</summary>
-
-想在一个工作台查看工具调用、核对文件改动，或请两个 Core 评审同一份报告，可以先试 FreeAgent。若主要想在 WhatsApp、Discord 或 Slack 使用助手，先看 [OpenClaw 的渠道指南](https://docs.openclaw.ai/channels)。FreeAgent 的[渠道指南](docs/CHANNELS.md)介绍 Telegram、飞书和 QQ 的接入方式。
-
-</details>
-
-## 按用途查文档
-
-| 想做什么 | 从这里开始 |
+| 主题 | 文档 |
 | --- | --- |
-| 接入模型，启用联网搜索 | [模型与权限](docs/CONFIGURATION.md) · [搜索服务](docs/WEB_SEARCH.md) |
-| 查阅附件、记忆与长对话 | [附件](docs/ATTACHMENTS.md) · [记忆](docs/MEMORY.md) · [上下文](docs/CONTEXT_MANAGEMENT.md) |
-| 在服务器或聊天渠道使用 | [服务器部署](docs/SERVER_DEPLOYMENT.md) · [公网 Web](docs/PUBLIC_WEB.md) · [Telegram、飞书和 QQ](docs/CHANNELS.md) |
-| 增加工具和扩展 | [浏览器与桌面操作](docs/AUTOMATION_EXTENSIONS.md) · [扩展开发](docs/EXTENSION_DEVELOPMENT_GUIDE.md) · [示例](examples/README.md) |
-| 备份、排查或恢复 | [PostgreSQL](docs/POSTGRESQL.md) · [诊断与更新](docs/DIAGNOSIS_AND_UPDATES.md) · [恢复](docs/RECOVERY.md) |
+| 模型与文件 | [模型与权限](docs/CONFIGURATION.md) · [附件](docs/ATTACHMENTS.md) · [联网搜索](docs/WEB_SEARCH.md) |
+| 团队与渠道 | [多 Core 与讨论室](docs/MULTI_CORE_GUIDE.zh-CN.md) · [消息渠道](docs/CHANNELS.md) |
+| 接入与维护 | [服务器部署](docs/SERVER_DEPLOYMENT.md) · [公网 Web](docs/PUBLIC_WEB.md) · [备份与恢复](docs/POSTGRESQL.md) |
+| 扩展能力 | [浏览器与桌面工具](docs/AUTOMATION_EXTENSIONS.md) · [扩展开发](docs/EXTENSION_DEVELOPMENT_GUIDE.md) |
 
-<details>
-<summary>在命令行继续已有对话</summary>
+---
 
-在 Windows 便携包目录中运行，第二条命令将示例 ID 换成第一条列出的会话 ID：
-
-```powershell
-.\bin\freeagent.exe sessions --data-dir .\data\Harness-pg-v1
-.\bin\freeagent.exe chat --data-dir .\data\Harness-pg-v1 --resume '<会话ID>'
-```
-
-</details>
-
-[贡献指南](CONTRIBUTING.md) · [安全反馈](SECURITY.md) · [AGPL-3.0-only](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [历次发布](https://github.com/endview/FreeAgent/releases) · [旧版完整说明](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/README.zh-CN.md)
+[贡献指南](CONTRIBUTING.md) · [安全反馈](SECURITY.md) · [AGPL-3.0-only](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [回到顶部](#top)

@@ -1,86 +1,139 @@
-<h1 align="center">FreeAgent</h1>
+<a name="top"></a>
+
+<h1 align="center"><img src="docs/showcase/mark.svg" width="36" alt=""> FreeAgent</h1>
 
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong> · <a href="README.zh-TW.md">繁體中文</a></p>
 
-<p align="center"><strong>A local AI workbench for file tasks, research and reports. Review changes before they reach your workspace.</strong></p>
+<p align="center"><strong>Read files, research a topic and write a report in one conversation. Get a second opinion with two independent reviewers.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.9"><img src="docs/showcase/preview.svg" alt="Preview v9.1.0-dev.9"></a>
+  <a href="https://github.com/endview/FreeAgent/releases"><img src="docs/showcase/preview.svg" alt="FreeAgent Preview"></a>
   <a href="https://github.com/endview/FreeAgent/releases"><img src="docs/showcase/platforms.svg" alt="Windows x64, Linux x64"></a>
   <a href="LICENSE"><img src="docs/showcase/license.svg" alt="AGPL-3.0-only"></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.9/FreeAgent-v9.1.0-dev.9-windows-amd64-portable.zip">Windows x64</a> ·
-  <a href="https://github.com/endview/FreeAgent/releases/download/v9.1.0-dev.9/FreeAgent-v9.1.0-dev.9-linux-amd64-portable.tar.gz">Linux x64</a> ·
-  <a href="https://github.com/endview/FreeAgent/tree/v9.1.0-dev.9" title="Source for this preview">Source</a> ·
-  <a href="docs/README.md" title="Guide in Chinese">Guide</a>
-</p>
+<p align="center"><a href="#start">Start</a> · <a href="#members">Two reviewers</a> · <a href="#cores">Multiple Cores</a> · <a href="#download">Downloads</a></p>
 
-![FreeAgent compares two performance reports, with tool calls, timing and context usage alongside the conversation](docs/showcase/workbench.png)
+<p align="center"><img src="docs/showcase/workbench.png" alt="Workbench example: compare two builds, inspect tool calls and retrieve the Markdown report."></p>
+<p align="center"><em>Workbench example: compare two builds, inspect tool calls and retrieve the Markdown report.</em></p>
 
-*Sample workspace: compare two mobile builds, inspect the tools used and open the resulting Markdown report.*
+<a name="start"></a>
 
-## Run your first task
+## Your first task
 
-The portable packages include the web interface and PostgreSQL. You don't need Go, Node.js or a database server. **Bring a model connection.** Start with one Core; messaging channels and collaboration are optional.
+Start with the default assistant. The portable package includes a web interface and PostgreSQL. Connect your own model to get started.
 
-1. **Launch.** On Windows, extract the whole ZIP and open `FreeAgent.exe`. On Linux, use the commands below as a non-root user. Open the printed local URL in your browser and keep it private: it contains an access key.
-2. **Connect a model.** In Chat, choose **Configure model**. Enter your provider URL and key, test the connection and select a model, or enter a model ID. Save and use the model.
-3. **Try a file task.** Place a non-sensitive `notes.md` in the package's `workspace/` folder and send:
+1. <strong>Launch.</strong> Extract the full archive. On Windows, open `FreeAgent.exe`. On Linux, as a non-root user, run `./FreeAgent`.
+2. <strong>Connect a model.</strong> In the conversation, open model setup, enter your endpoint and key, select a model, then save and use it.
+3. <strong>Try a file task.</strong> Place two sample reports without sensitive information in `workspace/` and send:
 
-> Read notes.md. Separate decisions from open questions, quoting the line that supports each item. Show me the draft and wait for approval before writing review.md.
-
-On first launch, the built-in local space can read workspace files and asks before writing (`Ask`). Spaces you add start with tools disabled (`None`). If you connect a remote model, it may receive content needed for the task.
-
-<details>
-<summary>Linux commands and upgrade notes</summary>
-
-```sh
-tar -xzf FreeAgent-v9.1.0-dev.9-linux-amd64-portable.tar.gz
-cd FreeAgent-v9.1.0-dev.9-linux-amd64-portable
-./FreeAgent
+```text
+Compare report-A.md and report-B.md. Cite the changed lines. Preview the result and wait for my approval before writing review.md.
 ```
 
-This is an unsigned prerelease. Verify your download against `SHA256SUMS.txt` on the [release page](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.9). Before upgrading, back up your data. Extract into a new folder, point the new Core at your existing data directory and update the channel binary with it. The default branch may differ from the preview.
+> The initial local space asks before writes. A remote provider may receive task content. Web search requires model support or a configured search service.
+
+<a name="members"></a>
+
+## One Core, two reviewers
+
+Trusted local entry. Each Agent can have its own role, model and conversations while sharing one Core. No separate database or restart is needed.
+
+Open the local member panel from the default assistant. Create a software engineer to review logic and a test engineer to look for gaps. Enable multi-Agent collaboration, select both and provide the same material.
+
+<p align="center"><img src="docs/showcase/members.png" alt="Local members · Interface, cropped with example display names."></p>
+<p align="center"><em>Local members · Interface, cropped with example display names.</em></p>
+
+```text
+Rule: Shipping is free for orders of 100 or more.
+Implementation: Shipping is free when the total exceeds 100.
+Tests: 99 pays shipping; 101 ships free.
+```
+
+Confirm the read-only review. Here is what to look for. Once complete, select the summary action.
+
+| Member | What to look for |
+| --- | --- |
+| Software engineer | An order of exactly 100 should ship free, but the implementation charges for it. |
+| Test engineer | Add a test at exactly 100 and assert that shipping is zero. |
+
+<details>
+<summary>Assign two readers in one sentence</summary>
+
+With the two members named as shown in the screenshot, enable collaboration and try this supported Chinese prompt in the default local conversation:
+
+```text
+让代码工程师查逻辑，让测试工程师看测试
+```
+
+Auto-routing supports explicit two-person, read-only prompts. A blank member directory disables file tools. Set a permitted workspace subdirectory for file tasks.
 
 </details>
+
+<a name="arch"></a>
+
+## How a Core works
+
+An Agent is a working member. A Core is the environment it runs in. One Core is enough for two reviewers. Connect another Core when you need a separate environment to check its own files.
+
+<p align="center"><img src="docs/showcase/architecture.en.svg" alt="Members use their own permissions. Review exported material before cross-Core delegation."></p>
+<p align="center"><em>Members use their own permissions. Review exported material before cross-Core delegation.</em></p>
+
+<details>
+<summary>Who can manage another Core?</summary>
+
+On the same machine, the destination must authorize the source first. A local conversation with Full access can then preview and confirm a default model change. The preferred Core is a browser preference, not a privilege.
+
+</details>
+
+<a name="cores"></a>
 
 ## Work with multiple Cores
 
-Ask one Core to check the numbers and another to assess release risk. Pick both in a discussion room, attach the report and decide whether to allow lookup for this message. **Mentions invite replies. Everyone in the room can see shared messages and materials.** A post without mentions stays in the room without triggering a model call.
+Use a discussion room for a shared review. Give a performance report to the room, then invite an analyst to check the numbers and a reviewer to assess release risks.
 
-![Sample discussion: two Cores review performance and release risk](docs/showcase/discussion.png)
+<p align="center"><img src="docs/showcase/discussion.png" alt="Multi-Core discussion · One report, two perspectives"></p>
+<p align="center"><em>Multi-Core discussion · One report, two perspectives</em></p>
 
-Need just one Core to check files in its own workspace? Delegate from an eligible local conversation, review what will be sent, then confirm. Results return to that conversation. [Multi-Core guide (Chinese)](docs/MULTI_CORE_GUIDE.zh-CN.md)
+<strong>A mention invites a reply, not a private audience.</strong> Everyone in the room can see the messages and shared material. For separate reviews, delegate from a trusted local chat, review the material per recipient and collect results in the original chat.
 
 <details>
-<summary>FreeAgent or OpenClaw?</summary>
+<summary>Local rooms and cross-Core delegation</summary>
 
-For a task you want to inspect as it runs, try FreeAgent’s workbench. You can review a file change, follow tool calls, and ask two Cores to compare the same report. If you mainly want to reach an assistant from WhatsApp, Discord, or Slack, start with [OpenClaw’s channel guide](https://docs.openclaw.ai/channels). FreeAgent’s [channel guide](docs/CHANNELS.md) covers Telegram, Feishu and QQ.
+A local discussion stays within one Core. Unaddressed posts are saved without requesting a reply. Room replies do not inherit personal file tools. Cross-Core delegation needs pairing and acceptance. Receiving results does not trigger another model call. Local member management and model delegation are unavailable from public web and chat channels.
 
 </details>
 
-## Guides
+<a name="download"></a>
 
-| Task | Documentation |
-| --- | --- |
-| Connect a model and enable web search | [Configuration](docs/CONFIGURATION.md) · [Web search](docs/WEB_SEARCH.md) |
-| Work with files and long conversations | [Attachments](docs/ATTACHMENTS.md) · [Memory](docs/MEMORY.md) · [Context](docs/CONTEXT_MANAGEMENT.md) |
-| Deploy or connect messaging channels | [Server setup](docs/SERVER_DEPLOYMENT.md) · [Public web](docs/PUBLIC_WEB.md) · [Telegram, Lark and QQ](docs/CHANNELS.md) |
-| Add tools and extensions | [Browser and desktop automation](docs/AUTOMATION_EXTENSIONS.md) · [Extensions](docs/EXTENSION_DEVELOPMENT_GUIDE.md) · [Examples](examples/README.md) |
-| Back up, troubleshoot or recover | [PostgreSQL](docs/POSTGRESQL.md) · [Diagnostics](docs/DIAGNOSIS_AND_UPDATES.md) · [Recovery](docs/RECOVERY.md) |
+## Downloads and upgrades
+
+[Windows x64 · Linux x64](https://github.com/endview/FreeAgent/releases) · [Source](https://github.com/endview/FreeAgent/tree/3d982f313c840082fc955cd8cd7ef60e87fb618d) · [Releases](https://github.com/endview/FreeAgent/releases)
+
+Verify unsigned packages against `SHA256SUMS.txt`.
 
 <details>
-<summary>Resume a conversation in the CLI</summary>
+<summary>Linux launch and upgrades</summary>
 
-Run these commands from the Windows portable folder. Replace the placeholder with a conversation ID from the first command.
-
-```powershell
-.\bin\freeagent.exe sessions --data-dir .\data\Harness-pg-v1
-.\bin\freeagent.exe chat --data-dir .\data\Harness-pg-v1 --resume '<conversation-id>'
+```sh
+./FreeAgent
 ```
 
+Run as a non-root user in the extracted folder. Let tasks finish and verify a backup before upgrading. Roll back with a compatible pre-upgrade copy.
+
 </details>
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [AGPL-3.0-only](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Releases](https://github.com/endview/FreeAgent/releases) · [Previous in-depth guide](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.8/README.md)
+<a name="docs"></a>
+
+## Guides and references
+
+| Topic | Guides |
+| --- | --- |
+| Models and files | [Configuration](docs/CONFIGURATION.md) · [Attachments](docs/ATTACHMENTS.md) · [Search](docs/WEB_SEARCH.md) |
+| Teams | [Multi-Core guide](docs/MULTI_CORE_GUIDE.zh-CN.md) · [Channels](docs/CHANNELS.md) |
+| Deployment | [Server](docs/SERVER_DEPLOYMENT.md) · [Public Web](docs/PUBLIC_WEB.md) · [Backup](docs/POSTGRESQL.md) |
+| Extensions | [Automation](docs/AUTOMATION_EXTENSIONS.md) · [Development](docs/EXTENSION_DEVELOPMENT_GUIDE.md) |
+
+---
+
+[Contribute](CONTRIBUTING.md) · [Security](SECURITY.md) · [AGPL-3.0-only](LICENSE) · [Notices](THIRD_PARTY_NOTICES.md) · [Back to top](#top)

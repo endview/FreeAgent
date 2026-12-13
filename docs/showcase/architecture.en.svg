@@ -1,0 +1,26 @@
+<svg width="780" height="454" font-family="Segoe UI,Microsoft YaHei,Arial,sans-serif" viewBox="0 0 780 454" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Two Agents share Core A’s runtime. Delegation to Core B requires approval.">
+<title>Two Agents share Core A’s runtime. Delegation to Core B requires approval.</title>
+<rect width="780" height="454" rx="8" fill="#0d1117"/>
+<rect x="16" y="14" width="492" height="425" rx="8" stroke="#73e3c5" fill="#0d1117" stroke-width="1.5"/>
+<rect x="534" y="14" width="230" height="425" rx="8" stroke="#394350" fill="#0d1117" stroke-width="1.5"/>
+<g font-weight="600" font-size="18" fill="#f0f6fc">
+<text x="39" y="51">Core A</text><text x="558" y="51">Core B</text></g>
+<g font-size="15" text-anchor="end" fill="#a4afbb"><text x="484" y="51">Current workspace</text><text x="742" y="51">Independent</text></g>
+<g fill="none" stroke="#a4afbb" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<path d="M262 131V169H144V190m-5 -6 5 6 5 -6M262 169H381V190m-5 -6 5 6 5 -6M144 250V271H381V250M262 271v17m-5 -6 5 6 5 -6M262 351v21m-5 -6 5 6 5 -6"/>
+<path d="M649 132v57m-5 -6 5 6 5 -6M649 252v35m-5 -6 5 6 5 -6M649 351v21m-5 -6 5 6 5 -6"/>
+<path d="M486 320h70m-7 -5 7 5 -7 5m-56 -10 -7 5 7 5" stroke="#edb56c" stroke-width="2.5"/>
+</g>
+<g stroke="#394350" fill="#151b23">
+<rect x="40" y="74" width="444" height="58" rx="6" fill="#122925" stroke="#73e3c5"/><rect x="40" y="192" width="208" height="58" rx="6" fill="#162638"/><rect x="274" y="192" width="210" height="58" rx="6" fill="#162638"/>
+<rect x="40" y="290" width="444" height="60" rx="6"/><rect x="40" y="374" width="444" height="44" rx="6"/>
+<rect x="557" y="74" width="185" height="58" rx="6"/><rect x="557" y="192" width="185" height="58" rx="6"/>
+<rect x="557" y="290" width="185" height="60" rx="6" fill="#2c2118"/><rect x="557" y="374" width="185" height="44" rx="6"/></g>
+<g font-size="17" text-anchor="middle" font-weight="600" fill="#f0f6fc">
+<text x="262" y="110" fill="#73e3c5">Default assistant · Local chat</text>
+<text x="144" y="227" fill="#96c7ff">Software engineer</text><text x="379" y="227" fill="#96c7ff">Test engineer</text>
+<text x="262" y="327">Shared runtime · Per-member permissions</text>
+<text x="262" y="402">Local records · PostgreSQL</text>
+<text x="650" y="110">Another assistant</text><text x="650" y="227">Models and tools</text><text x="650" y="327" fill="#edb56c">Approved task</text><text x="650" y="402">Private storage</text>
+</g><rect x="185" y="153" rx="4" width="154" height="30" fill="#0d1117"/><text x="262" y="173" text-anchor="middle" font-size="15" fill="#a4afbb">Optional review</text>
+</svg>
