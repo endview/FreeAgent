@@ -41,7 +41,17 @@ class Model(http.server.BaseHTTPRequestHandler):
         self.calls.append((prompt, len(tools)))
         message = {'role': 'assistant', 'content': 'Fixture conversation ready.'}
         reason = 'stop'
-        if 'Read the sample' in prompt:
+        if 'named-evidence' in prompt and 'Assigned objective:' in prompt:
+            sample = 'tests.txt' if 'verify review' in str(messages[0]) else 'logic.txt'
+            if not tools:
+                reason = 'tool_calls'
+                message = {'role':'assistant','content':'','tool_calls':[{
+                    'id':'member-read','type':'function','function':{'name':'file_read',
+                    'arguments':json.dumps({'path':sample})}}]}
+            else:
+                assert 'fixture-' + sample in str(tools)
+                message['content'] = 'Reviewed ' + sample
+        elif 'Read the sample' in prompt:
             if not tools:
                 reason = 'tool_calls'
                 message = {'role': 'assistant', 'content': '', 'tool_calls': [{
@@ -68,6 +78,7 @@ def main():
     parser.add_argument('--browser', help='optional Playwright Chromium channel, e.g. msedge')
     parser.add_argument('--previous-engine', type=Path, help='also exercise upgrade and code rollback with synthetic data')
     parser.add_argument('--members', action='store_true', help='exercise opt-in member and peer settings')
+    parser.add_argument('--member-browser', help='exercise the isolated UI with actual file evidence')
     a = parser.parse_args()
     a.output.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix='v4-', dir=a.output.resolve()))
@@ -194,6 +205,14 @@ def main():
             owner = start_owner(engine)
             until(lambda: (data/'engine.json').is_file(), 'Candidate did not start after rehearsal')
         boot = read(data,'engine.json')
+        if a.member_browser:
+            for name in ('tests.txt','logic.txt'):
+                (work/name).write_text('fixture-'+name, encoding='utf8')
+            subprocess.run(['node',str(repo/'internal/chatui/scripts/browser-members.cjs')],
+                cwd=repo,env=dict(env,FREEAGENT_BROWSER_CHANNEL=a.member_browser,
+                FREEAGENT_MEMBER_EVIDENCE='1'),check=True,timeout=125)
+            for name in ('tests.txt','logic.txt'):
+                assert (work/name).read_text(encoding='utf8')=='fixture-'+name
         assert not host()['enabled'] and host()['defaults']['model_id']=='fixture'
         if a.browser:
             subprocess.run(['node', str(repo/'internal/chatui/scripts/browser-multicore-v4.cjs')],
@@ -311,6 +330,8 @@ def main():
             checks['previous_history_credentials_and_code_rollback']=True
         if a.members:
             checks['peer_grant_revoke_apply_readback']=True
+        if a.member_browser:
+            checks['browser_member_evidence']=True
         (root/'results.json').write_text(json.dumps(checks,indent=2),encoding='utf-8')
         print(json.dumps({'checks':checks,'artifacts':str(root)},ensure_ascii=False))
     finally:

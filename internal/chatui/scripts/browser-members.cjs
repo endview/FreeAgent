@@ -3,6 +3,7 @@ const fs = require("node:fs"),
   path = require("node:path");
 const { chromium } = require("playwright");
 const root = process.env.FREEAGENT_UI_TEST_ROOT;
+const evidence = process.env.FREEAGENT_MEMBER_EVIDENCE === "1";
 if (!root) throw Error("Run through scripts/test-frontend.py");
 (async () => {
   const { origin } = JSON.parse(
@@ -31,6 +32,7 @@ if (!root) throw Error("Run through scripts/test-frontend.py");
       await button("新建成员").click();
       await page.getByLabel("成员名称").fill(name);
       await page.getByLabel("职责与指令").fill(name + " review");
+      if (evidence) await page.getByLabel("只读范围").fill(".");
       await button("预览变更").click();
       await button("确认保存").click();
       await button("编辑 " + name).waitFor();
@@ -39,7 +41,7 @@ if (!root) throw Error("Run through scripts/test-frontend.py");
     await button("确认保存").click();
     for (const name of ["dd", "verify"])
       await page.getByLabel("选择 " + name, { exact: true }).check();
-    await page.getByLabel("两位成员共同收到的材料").fill("review fixture");
+    await page.getByLabel("两位成员共同收到的材料").fill(evidence?"named-evidence":"review fixture");
     await button("确认只读分工").click();
     await panel.getByRole("region", { name: "核对结果" }).waitFor();
     await panel.screenshot({ path: path.join(root, "browser/members.png") });
@@ -50,6 +52,8 @@ if (!root) throw Error("Run through scripts/test-frontend.py");
     await page.reload();
     await button("本 Core 成员").click();
     await panel.getByRole("region", { name: "核对结果" }).waitFor();
+    if(evidence) for(const name of ["logic.txt","tests.txt"])
+      await panel.getByText(name,{exact:true}).waitFor();
     await button("汇总结果").click();
     await panel.waitFor({ state: "hidden" });
     await button("本 Core 成员").click();
