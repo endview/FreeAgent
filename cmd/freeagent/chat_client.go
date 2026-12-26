@@ -293,6 +293,21 @@ func (remote *remoteChat) wait(ctx context.Context, chat, key, runID string) (ha
 					return harness.RunResult{}, err
 				}
 				if !status.Found {
+					if item := status.Queue; item != nil {
+						switch item.Status {
+						case "pending", "adopted":
+							select {
+							case <-ctx.Done():
+								return harness.RunResult{}, ctx.Err()
+							case <-ticker.C:
+								continue
+							}
+						case "expired":
+							return harness.RunResult{}, harness.ErrForegroundExpired
+						case "cancelled":
+							return harness.RunResult{}, harness.ErrInputNotPending
+						}
+					}
 					if remote.requestError != "" {
 						return harness.RunResult{}, errors.New(remote.requestError)
 					}

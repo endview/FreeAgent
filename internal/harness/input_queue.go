@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 var ErrInputTargetEnded = errors.New("harness: steering target has ended; input retained, no new task started")
@@ -16,6 +17,7 @@ var ErrQueuePaused = errors.New("harness: input queue is paused; inspect and res
 var ErrInputNotPending = errors.New("harness: input has already been sent or cancelled; inspect its saved state")
 
 type InputCommand struct {
+	capacity     bool
 	Capabilities *CapabilitySelection `json:"capabilities,omitempty"`
 	ModelID      string               `json:"model_id,omitempty"`
 	Reasoning    *ReasoningSelection  `json:"reasoning,omitempty"`
@@ -29,6 +31,7 @@ type InputCommand struct {
 // Only sequence, disposition and authorization bindings are stored in meta.
 // User content remains in messages; there are no placeholder Runs or jobs.
 type PendingInput struct {
+	Ticket         *QueueTicket         `json:"ticket,omitempty"`
 	Reasoning      *ReasoningSelection  `json:"reasoning,omitempty"`
 	AdoptedAt      string               `json:"adopted_at,omitempty"`
 	ProfileHash    string               `json:"profile_hash"`
@@ -69,7 +72,11 @@ func loadInput(ctx context.Context, reader interface {
 }, chat, key string) (PendingInput, error) {
 	var input PendingInput
 	var raw string
-	err := reader.QueryRowContext(ctx, `SELECT value FROM fa.meta WHERE key=$1`, inputKey(chat, key)).Scan(&raw)
+	query := `SELECT value FROM fa.meta WHERE key=$1`
+	if _, locking := reader.(*sql.Tx); locking {
+		query += " FOR UPDATE"
+	}
+	err := reader.QueryRowContext(ctx, query, inputKey(chat, key)).Scan(&raw)
 	if err == nil && json.Unmarshal([]byte(raw), &input) != nil {
 		err = ErrStoreFormat
 	}
@@ -109,7 +116,10 @@ func (tasks *TaskService) acceptInput(ctx context.Context, chat string, command 
 	}
 	core := tasks.core.runCopy()
 	core.Config = tasks.Config()
-	if err := core.resolvePermission(ctx, chat, "", false); err != nil {
+	if remote, ok := PublicEntryFrom(ctx); ok {
+		core.remoteEntry = &remote
+	}
+	if err := core.resolvePermission(ctx, chat, options.Permission, options.ConfirmFullAccess); err != nil {
 		return PendingInput{}, err
 	}
 	if options.channel != nil {
@@ -238,6 +248,33 @@ func (tasks *TaskService) acceptInput(ctx context.Context, chat string, command 
 	}
 	if count >= 20 {
 		return input, ErrInputQueueFull
+	}
+	if command.Action == "queue" && (command.capacity || count == 0) {
+		if _, e := runByRequest(ctx, tx, chat, input.Key); e == nil {
+			return input, ErrRequestKey
+		} else if !errors.Is(e, sql.ErrNoRows) {
+			return input, e
+		}
+		if count > 0 {
+			return input, ErrActiveRun
+		}
+		var blocked bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM fa.runs WHERE conversation_id=$1 AND `+activeRunPredicate+`) OR EXISTS(SELECT 1 FROM fa.meta WHERE key='input-paused/'||$1 AND value='true')`, chat).Scan(&blocked); err != nil {
+			return input, err
+		}
+		if blocked && command.capacity {
+			return input, ErrActiveRun
+		}
+		if !blocked {
+			priority := PriorityNormal
+			if command.capacity {
+				priority = PriorityInteractive
+			}
+			input.Ticket, err = newTicket(ctx, tx, tasks.ForegroundLimits(), chat, priority, time.Now(), time.Time{})
+			if err != nil {
+				return input, err
+			}
+		}
 	}
 	message := ModelMessage{Kind: messageUser, Role: "user", Content: command.Prompt, Attachments: refs, Deferred: true, Public: options.channel != nil}
 	if options.channel != nil {
@@ -380,7 +417,7 @@ func (tasks *TaskService) CancelInput(ctx context.Context, chat, key string) (Pe
 	if i.Principal != InteractivePrincipal(ctx, "local") && InteractivePrincipal(ctx, "local") != "local" {
 		return i, ErrPermissionDenied
 	}
-	if i.Status == "pending" || i.Status == "target_ended" {
+	if i.Status == "pending" || i.Status == "target_ended" || i.Status == "expired" {
 		i.Status = "cancelled"
 		if err := saveInput(ctx, tx, i); err != nil {
 			return i, err
@@ -513,6 +550,9 @@ func (tasks *TaskService) QueuedConversations(ctx context.Context) ([]string, er
 // RunQueued is driven by the existing Owner dispatcher, so foreground quotas,
 // cancellation, delivery and shutdown use the same path as ordinary input.
 func (tasks *TaskService) RunQueued(ctx context.Context, chat string) (RunResult, error) {
+	return tasks.RunQueuedKey(ctx, chat, "")
+}
+func (tasks *TaskService) RunQueuedKey(ctx context.Context, chat, expected string) (RunResult, error) {
 	if ctx == nil || tasks == nil || tasks.core == nil || tasks.core.Store == nil {
 		return RunResult{}, errors.New("harness: task service and context are required")
 	}
@@ -532,6 +572,12 @@ func (tasks *TaskService) RunQueued(ctx context.Context, chat string) (RunResult
 	var input PendingInput
 	if json.Unmarshal([]byte(raw), &input) != nil {
 		return RunResult{}, ErrStoreFormat
+	}
+	if expected != "" && input.Key != expected {
+		return RunResult{}, nil
+	}
+	if input.Ticket.expired(time.Now()) {
+		return RunResult{}, tasks.ExpireWaiting(ctx, time.Now())
 	}
 	if input.Remote != nil {
 		ctx = WithPublicEntry(ctx, input.Remote.Principal, input.Remote.IP)
@@ -571,7 +617,7 @@ func (tasks *TaskService) validateQueuedInput(ctx context.Context, chat string, 
 	if err != nil || hash != input.ConfigHash || string(mustJSON(binding)) != string(mustJSON(input.Binding)) {
 		return nil, errors.Join(ErrConfigChanged, err)
 	}
-	if err := core.resolvePermission(ctx, chat, "", false); err != nil {
+	if err := core.resolvePermission(ctx, chat, input.Permission, true); err != nil {
 		return nil, err
 	}
 	if input.Channel != nil {

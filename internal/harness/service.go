@@ -895,7 +895,7 @@ func (service *Service) embed(ctx context.Context, run Run, purpose string, inpu
 	if err := service.checkDispatchConfig(run, true); err != nil {
 		return EmbeddingResponse{}, err
 	}
-	release, err := service.Store.acquireModel(ctx)
+	release, err := service.Store.acquireModel(ctx, binding.Config.Key)
 	if err != nil {
 		return EmbeddingResponse{}, err
 	}
@@ -1064,7 +1064,7 @@ func (service *Service) dispatchModel(ctx context.Context, run Run, request Mode
 	if err := service.checkDispatchConfig(run, true); err != nil {
 		return Attempt{}, ModelResponse{}, err
 	}
-	release, err := service.Store.acquireModel(ctx)
+	release, err := service.Store.acquireModel(ctx, binding.Config.Key)
 	if err != nil {
 		return Attempt{}, ModelResponse{}, err
 	}

@@ -35,6 +35,11 @@ func TestParallelConversationsBoundSlotsCancelAndFreezeGlobalCommit(t *testing.T
 		}
 	}))
 	tasks := NewTaskService(service)
+	limits := tasks.ForegroundLimits()
+	limits.Concurrent = 2
+	if _, err := tasks.SaveForegroundLimits(t.Context(), limits); err != nil {
+		t.Fatal(err)
+	}
 	tasks.SetEvents(func(e Event) { eventsMu.Lock(); events = append(events, e); eventsMu.Unlock() })
 	a, b, c := conversation(t, service), conversation(t, service), conversation(t, service)
 	type outcome struct {

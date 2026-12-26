@@ -75,9 +75,9 @@ func main() {
 	exec(`INSERT INTO fa.conversations(id,title,workspace,space_id,created_at,updated_at) SELECT md5('historical-chat-'||g),'synthetic history',$1,'local',$2,$2 FROM generate_series(0,999) g`, work, now)
 	config, _ := json.Marshal(cfg)
 	for offset := 0; offset < 100000; offset += 1000 {
-		exec(`INSERT INTO fa.runs(id,conversation_id,request_key,prompt,config_json,status,stop_reason,steps,elapsed_ms,output,created_at,updated_at) SELECT md5('historical-run-'||g),md5('historical-chat-'||(g%1000)),g::text,repeat('p',512),$3,'completed','',1,1,repeat('o',512),$4,$4 FROM generate_series($1::int,$2::int) g`, offset, offset+999, string(config), now)
+		exec(`INSERT INTO fa.run_rows(id,conversation_id,request_key,prompt,config_json,status,stop_reason,steps,elapsed_ms,output,created_at,updated_at) SELECT md5('historical-run-'||g),md5('historical-chat-'||(g%1000)),g::text,repeat('p',512),$3,'completed','',1,1,repeat('o',512),$4,$4 FROM generate_series($1::int,$2::int) g`, offset, offset+999, string(config), now)
 		exec(`INSERT INTO fa.messages(conversation_id,run_id,body_json) SELECT md5('historical-chat-'||(g%1000)),md5('historical-run-'||g),jsonb_build_object('role',CASE WHEN m%2=0 THEN 'assistant' ELSE 'user' END,'content',repeat('m',512)) FROM generate_series($1::int,$2::int) g CROSS JOIN generate_series(1,4) m`, offset, offset+999)
-		exec(`INSERT INTO fa.attempts(id,run_id,kind,call_id,status,request_json,response_json) SELECT md5('historical-attempt-'||g||'-'||a),md5('historical-run-'||g),'model','','finished',jsonb_build_object('content',repeat('q',512))::text,jsonb_build_object('content',repeat('r',512))::text FROM generate_series($1::int,$2::int) g CROSS JOIN generate_series(1,3) a`, offset, offset+999)
+		exec(`INSERT INTO fa.attempt_rows(id,run_id,kind,call_id,status,request_json,response_json) SELECT md5('historical-attempt-'||g||'-'||a),md5('historical-run-'||g),'model','','finished',jsonb_build_object('content',repeat('q',512))::text,jsonb_build_object('content',repeat('r',512))::text FROM generate_series($1::int,$2::int) g CROSS JOIN generate_series(1,3) a`, offset, offset+999)
 	}
 	exec(`ANALYZE fa.runs; ANALYZE fa.messages; ANALYZE fa.attempts; ANALYZE fa.conversations`)
 	report["history_runs"] = 100000

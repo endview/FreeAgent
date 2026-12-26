@@ -27,6 +27,7 @@ interface Rule {
   max_delay_seconds: number;
 }
 interface Policy extends Record<string, unknown> {
+  next_slots?:Record<string,string>;
   generation_enabled: Record<string, boolean>;
   sticker_limit: number;
   interval_ms: number;
@@ -108,7 +109,7 @@ function Editor({
     "delivery-policy",
     savedPolicy(initial),
   );
-  const { expected_revisions, ...argumentsPolicy } = policy;
+  const { expected_revisions, next_slots: _nextSlots, ...argumentsPolicy } = policy;
   const [selected, setSelected] = useState(0);
   const [reloadBusy, setReloadBusy] = useState(false),
     [reloadError, setReloadError] = useState("");
@@ -216,6 +217,9 @@ function Editor({
           <summary>
             {rule.id} · {rule.enabled ? "开启" : "关闭"}
           </summary>
+          {rule.generation && initial.next_slots?.[rule.id] && (
+            <p className="form-hint">下次计划 · {new Date(initial.next_slots[rule.id]).toLocaleString()}</p>
+          )}
           <Field label="规则标识">
             <input
               value={rule.id}
@@ -434,7 +438,9 @@ function Editor({
           .map((o) => (
             <details key={o.id}>
               <summary>
-                {o.state} · {o.delivery_state || o.not_before}
+                {o.state==="queued"?(Date.parse(o.not_before)>Date.now()?"等待触发":"等待执行位"):
+                  ({generating:"执行中",generated:"待投递",delivery_queued:"待投递",delivered:"已送达",skipped:"已跳过",cancelled:"已取消",unknown:"结果待核实",failed:"失败",previewed:"已预览"} as Record<string,string>)[o.state]||o.state}
+                {" · "}{o.delivery_state || new Date(o.not_before).toLocaleString()}
               </summary>
               <p>{o.reason}</p>
               {o.text && <p>{o.text}</p>}

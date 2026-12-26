@@ -166,7 +166,7 @@ func insertCollaborationRun(ctx context.Context, tx *sql.Tx, workspace, title, r
 
 func insertPlannedRun(ctx context.Context, tx *sql.Tx, conversationID, request, prompt, snapshot string) (Run, error) {
 	run := Run{ID: newID(), ConversationID: conversationID, RequestKey: request, Prompt: prompt, ConfigJSON: snapshot, Status: "stopped", CreatedAt: nowText(), UpdatedAt: nowText()}
-	_, err := tx.ExecContext(ctx, `INSERT INTO fa.runs(`+runColumns+`) VALUES($1,$2,$3,$4,$5,'stopped','explicit collaboration continuation required',0,0,'',$6,$7,'')`,
+	_, err := tx.ExecContext(ctx, `INSERT INTO fa.run_rows(`+runColumns+`) VALUES($1,$2,$3,$4,$5,'stopped','explicit collaboration continuation required',0,0,'',$6,$7,'')`,
 		run.ID, conversationID, request, prompt, snapshot, run.CreatedAt, run.UpdatedAt)
 	if err != nil {
 		return Run{}, err

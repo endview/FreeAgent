@@ -111,6 +111,7 @@ func TestSettingsContractCoverage(t *testing.T) {
 		t.Errorf("settings contract missing operation %s", op)
 	}
 	for _, extra := range []string{"account.identity", "account.password", "account.sessions", "connector.credentials",
+		"foreground.concurrent", "foreground.waiting", "foreground.minutes", "foreground.model_concurrent", "foreground.provider_limits",
 		"telegram.group_settings", "telegram.confirmers", "telegram.admin_binding", "control.result", "control.revert", "instance.identity", "instance.lifecycle", "mailbox.members", "mailbox.delegation"} {
 		if !extras[extra] {
 			t.Errorf("settings contract missing dedicated entry %s", extra)

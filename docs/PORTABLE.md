@@ -8,7 +8,8 @@
 4. **已有安装**：升级时保留原数据，先[核对备份](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.10/docs/POSTGRESQL.md#在线备份与恢复)，再替换配套程序。不要用新实例的空目录覆盖旧数据。
 
 This unsigned preview ships with the web UI and PostgreSQL. For an existing
-**schema 1** store only, stop the Owner and channels and run
+**schema 1 or 2** store, stop the Owner and channels and run the following
+for each Core (including stopped named instances), using distinct backups:
 `bin\freeagent.exe store-upgrade --data-dir DATA --backup NEW_BACKUP --confirm`.
 The backup target must not exist. The command verifies the backup before the change.
 See `docs/CONVERSATION_MANAGEMENT.md` in the package for migration and rollback.

@@ -8,7 +8,8 @@ Linux amd64 includes the CLI, the loopback web interface and PostgreSQL.
 It does not include the Windows desktop app. No Go, Node.js, Python or
 external web server is required to run the portable package.
 
-Existing schema 1 stores need an explicit offline upgrade before startup:
+Existing schema 1 or 2 stores need an explicit offline upgrade before startup
+for each Core (including stopped named instances), using distinct backups:
 stop Owner/channel processes, then run `./bin/freeagent store-upgrade --data-dir DATA
 --backup NEW_BACKUP --confirm` on one line. The command creates and verifies a
 complete backup before migration. Rollback requires the old program and the

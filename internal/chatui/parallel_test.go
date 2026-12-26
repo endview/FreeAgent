@@ -25,6 +25,11 @@ func TestOwnerTwoConversationsPreserveStreamsScopedStopAndHandoff(t *testing.T) 
 		}
 	}))
 	a, b, c := ui.create(t), ui.create(t), ui.create(t)
+	limits := ui.tasks.ForegroundLimits()
+	limits.Concurrent = 2
+	if _, err := ui.tasks.SaveForegroundLimits(t.Context(), limits); err != nil {
+		t.Fatal(err)
+	}
 	for _, item := range []struct{ chat, text string }{{a, "A"}, {b, "B"}} {
 		code, raw := ui.request(t, "POST", "/api/chats/"+item.chat+"/submit", map[string]string{"prompt": item.text, "request_key": item.text})
 		if code != 202 {
@@ -48,8 +53,15 @@ func TestOwnerTwoConversationsPreserveStreamsScopedStopAndHandoff(t *testing.T) 
 			t.Fatalf("chat=%s state=%s", chat, raw)
 		}
 	}
-	if code, _ := ui.request(t, "POST", "/api/chats/"+c+"/submit", map[string]string{"prompt": "third", "request_key": "third"}); code != 409 {
-		t.Fatal("third foreground accepted", code)
+	var receipt struct{ Queued bool }
+	if code, raw := ui.request(t, "POST", "/api/chats/"+c+"/submit", map[string]string{"prompt": "third", "request_key": "third"}); code != 202 || json.Unmarshal(raw, &receipt) != nil || !receipt.Queued {
+		t.Fatal("third request not queued", code, string(raw))
+	}
+	if item, err := ui.tasks.CancelInput(t.Context(), c, "third"); err != nil || item.Status != "cancelled" {
+		t.Fatal("could not cancel wait", err)
+	}
+	if _, found, err := ui.tasks.RequestStatus(t.Context(), c, "third"); err != nil || found {
+		t.Fatal("queue created a premature Run", err)
 	}
 	code, raw := ui.request(t, "POST", "/api/attach/cancel", map[string]string{"conversation_id": a, "binding": "wrong"})
 	if code != 200 || !containsJSONFalse(raw, "requested") {

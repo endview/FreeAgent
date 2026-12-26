@@ -42,8 +42,8 @@ func (server *Server) readChatSnapshot(ctx context.Context, chat, before string,
 		activeChats := server.activeChatsLocked()
 		busy := server.running[chat] != nil
 		payload := map[string]any{"view": view, "streams": streams, "busy": busy || !stable,
-			"stopping": server.stopping && busy, "running_elsewhere": len(server.running) >= harness.MaxForegroundRuns && !busy,
-			"active_chat": activeChat, "active_chats": activeChats, "foreground_capacity": harness.MaxForegroundRuns,
+			"stopping": server.stopping && busy, "running_elsewhere": len(server.running) >= server.tasks.ForegroundLimits().Concurrent && !busy,
+			"active_chat": activeChat, "active_chats": activeChats, "foreground_capacity": server.tasks.ForegroundLimits().Concurrent,
 			"generation": server.generation, "snapshot_seq": server.eventSeq, "snapshot_stable": stable, "server_version": buildinfo.Version}
 		server.mu.Unlock()
 		payload["background_active"] = server.tasks.HasCommands()

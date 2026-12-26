@@ -12,7 +12,7 @@ func TestMaintenanceStatusKeepsUncertainEvidenceSeparate(t *testing.T) {
 	if _, err := service.Store.db.ExecContext(t.Context(), `UPDATE fa.runs SET status='waiting_confirmation' WHERE id=$1`, run.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Store.db.ExecContext(t.Context(), `INSERT INTO fa.attempts(id,run_id,kind,call_id,status,request_json,response_json) VALUES('maintenance-unknown',$1,'model','','unknown','{}','')`, run.ID); err != nil {
+	if _, err := service.Store.db.ExecContext(t.Context(), `INSERT INTO fa.attempt_rows(id,run_id,kind,call_id,status,request_json,response_json) VALUES('maintenance-unknown',$1,'model','','unknown','{}','')`, run.ID); err != nil {
 		t.Fatal(err)
 	}
 	status, err := service.Store.MaintenanceStatus(t.Context())

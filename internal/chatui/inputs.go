@@ -2,7 +2,9 @@ package chatui
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"time"
 
 	"github.com/endview/freeagent/internal/harness"
 )
@@ -75,29 +77,75 @@ func (server *Server) inputsAPI(writer http.ResponseWriter, request *http.Reques
 }
 
 func (server *Server) advanceQueue(chat string) {
-	if server.ctx.Err() != nil {
-		return
-	}
-	state, err := server.tasks.Inputs(server.ctx, chat)
-	if err != nil || state.Paused {
-		return
-	}
-	for _, input := range state.Entries {
-		if input.Action == "queue" && input.Status == "pending" {
-			_ = server.dispatchBound(chat, "queue", func(ctx context.Context) (harness.RunResult, error) { return server.tasks.RunQueued(ctx, chat) })
-			return
-		}
-	}
+	server.wakeQueues()
 }
 
 func (server *Server) advanceInputQueues() {
-	chats, err := server.tasks.QueuedConversations(server.ctx)
+	// The previous scan can legitimately return no eligible head while a
+	// conversation is still running. Recheck once at its completion boundary.
+	server.wakeQueues()
+}
+func (server *Server) wakeQueues() {
+	server.queueWaiting.Store(true)
+	select {
+	case server.queueSignal <- struct{}{}:
+	default:
+	}
+}
+func (server *Server) queueLoop() {
+	defer close(server.queueDone)
+	var retry <-chan time.Time
+	for {
+		select {
+		case <-server.ctx.Done():
+			return
+		case <-server.queueSignal:
+		case <-retry:
+		}
+		retry = nil
+		if server.pumpQueues() {
+			retry = time.After(5 * time.Second)
+		}
+	}
+}
+func (server *Server) pumpQueues() bool {
+	server.queueMu.Lock()
+	defer server.queueMu.Unlock()
+	return server.pumpLocked(harness.PriorityBackground)
+}
+
+func (server *Server) pumpLocked(maxPriority int) bool {
+	if server.ctx.Err() != nil {
+		return false
+	}
+	server.queueWaiting.Store(false)
+	items, err := server.tasks.WaitingWork(server.ctx, time.Now())
 	if err != nil {
-		return
+		server.queueWaiting.Store(true)
+		return true
 	}
-	for _, chat := range chats {
-		server.advanceQueue(chat)
+	if len(items) > 0 {
+		server.queueWaiting.Store(true)
 	}
+	for _, job := range items {
+		if job.Priority > maxPriority {
+			break
+		}
+		item, e := server.reserveSlot(server.ctx, job.Chat, job.Key)
+		if errors.Is(e, harness.ErrForegroundFull) {
+			break
+		}
+		if e != nil {
+			continue
+		}
+		server.runBound(item, job.Chat, func(ctx context.Context) (harness.RunResult, error) {
+			if job.Wake != "" {
+				return server.tasks.RunWaitingWake(ctx, job.Wake)
+			}
+			return server.tasks.RunQueuedKey(ctx, job.Chat, job.Key)
+		})
+	}
+	return len(items) > 0
 }
 
 // Startup recovery runs after transports are registered. Stopped or unresolved
@@ -123,8 +171,8 @@ func (server *Server) StartInputQueues() {
 			_ = server.tasks.PauseQueue(server.ctx, chat.ID, true)
 			continue
 		}
-		server.advanceQueue(chat.ID)
 	}
+	server.wakeQueues()
 }
 
 func (server *Server) branchAPI(writer http.ResponseWriter, request *http.Request) {

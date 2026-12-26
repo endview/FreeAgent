@@ -131,7 +131,8 @@ def build(target, go, output, allow_dirty=False, postgres_runtime=None):
         'RELEASE_NOTES_V9_1_0_DEV_6.md','VALIDATION_FIRST_USE_2026-12-07.md',
         'RELEASE_NOTES_V9_1_0_DEV_7.md','RELEASE_NOTES_V9_1_0_DEV_8.md',
         'RELEASE_NOTES_V9_1_0_DEV_9.md','RELEASE_NOTES_V9_1_0_DEV_10.md',
-        'RELEASE_NOTES_V9_2_0_DEV_1.md')})
+        'RELEASE_NOTES_V9_2_0_DEV_1.md',
+        'RELEASE_NOTES_V9_2_0_DEV_2.md')})
     if goos=='linux':
         files.update({'deploy/freeagent.service':'deploy/freeagent.service',
                       'deploy/freeagent-channel.service':'deploy/freeagent-channel.service',

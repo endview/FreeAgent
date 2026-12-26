@@ -165,5 +165,5 @@ func runStoreUpgrade(ctx context.Context, args []string, out, errOut io.Writer) 
 	if err := harness.UpgradeConversationStore(ctx, *data, *backup); err != nil {
 		return err
 	}
-	return writeJSON(out, map[string]any{"upgraded": true, "schema": 2, "backup": *backup})
+	return writeJSON(out, map[string]any{"upgraded": true, "schema": harness.StoreSchemaVersion, "backup": *backup})
 }

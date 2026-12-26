@@ -5,6 +5,43 @@ import (
 	"time"
 )
 
+// NextGenerationSlots reports configured clock times, not a promise to send.
+// The actual wake must still pass quiet-hours, authorization and quota checks.
+func NextGenerationSlots(cfg Config, now time.Time) map[string]time.Time {
+	result := map[string]time.Time{}
+	for _, rule := range cfg.Delivery.Rules {
+		if !cfg.Delivery.Enabled || !rule.Enabled || !rule.Generation || !cfg.Delivery.GenerationEnabled[rule.Extension] || !cfg.Extensions.Enabled[rule.Extension] {
+			continue
+		}
+		loc, err := time.LoadLocation(rule.Timezone)
+		if err != nil {
+			continue
+		}
+		local := now.In(loc)
+		slots := rule.Slots
+		if len(slots) == 0 {
+			slots = []string{"10:00", "18:00"}
+		}
+		for _, slot := range slots {
+			parsed, e := time.Parse("15:04", slot)
+			if e != nil {
+				continue
+			}
+			for day := 0; day <= 2; day++ {
+				due := time.Date(local.Year(), local.Month(), local.Day()+day, parsed.Hour(), parsed.Minute(), 0, 0, loc)
+				if !due.After(now) || due.Format("15:04") != slot {
+					continue
+				}
+				if prior, ok := result[rule.ID]; !ok || due.Before(prior) {
+					result[rule.ID] = due
+				}
+				break
+			}
+		}
+	}
+	return result
+}
+
 func scheduledTargetInputKey(target ChannelTarget) string {
 	return "scheduled/target-input/" + contentHash(mustJSON(target))
 }

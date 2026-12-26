@@ -253,7 +253,7 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		}
 		server.writeJSON(writer, http.StatusOK, map[string]any{"protocol": "freeagent-attach-v1", "data_format": "freeagent-harness-v10",
 			"generation": generation, "owner_kind": owner.OwnerKind, "pid": owner.PID, "expires_at": owner.ExpiresAt,
-			"stopping": stopping, "last_seq": seq, "active_chat": active, "active_binding": binding, "active_chats": activeChats, "active_bindings": activeBindings, "foreground_capacity": harness.MaxForegroundRuns, "active_commands": server.tasks.HasCommands(), "control": state, "conversations": conversations})
+			"stopping": stopping, "last_seq": seq, "active_chat": active, "active_binding": binding, "active_chats": activeChats, "active_bindings": activeBindings, "foreground_capacity": server.tasks.ForegroundLimits().Concurrent, "active_commands": server.tasks.HasCommands(), "control": state, "conversations": conversations})
 		return true
 	case path == "events" && request.Method == http.MethodGet:
 		return server.attachEvents(writer, request)
@@ -291,6 +291,17 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		if err != nil {
 			server.fail(writer, err)
 			return true
+		}
+		if !found {
+			item, exists, e := server.tasks.QueueStatus(request.Context(), body.ConversationID, body.RequestKey)
+			if e != nil {
+				server.fail(writer, e)
+				return true
+			}
+			if exists && item.Ticket != nil {
+				server.writeJSON(writer, http.StatusOK, map[string]any{"found": false, "request_key": body.RequestKey, "queue": item})
+				return true
+			}
 		}
 		server.writeJSON(writer, http.StatusOK, map[string]any{"found": found, "request_key": body.RequestKey, "run": run})
 		return true
@@ -342,6 +353,19 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		}
 		if strings.TrimSpace(body.ConversationID) == "" || strings.TrimSpace(body.Prompt) == "" || strings.TrimSpace(body.RequestKey) == "" {
 			server.writeError(writer, http.StatusBadRequest, "input", "conversation_id、prompt 和 request_key 均不能为空。")
+			return true
+		}
+		if request.URL.Query().Get("queue") == "1" {
+			server.submitWithReceipt(writer, request, body.ConversationID, body.RequestKey, body.Prompt, body.Options, func(ctx context.Context, accepted func(harness.Run)) (harness.RunResult, error) {
+				options := body.Options
+				options.Accepted = accepted
+				if options.Collaboration == nil {
+					off := harness.DefaultCollaborationSettings()
+					off.Mode = "off"
+					options.Collaboration = &off
+				}
+				return server.tasks.SubmitWithOptions(ctx, body.ConversationID, body.RequestKey, body.Prompt, options)
+			})
 			return true
 		}
 		server.startBound(writer, body.ConversationID, body.RequestKey, func(ctx context.Context) (harness.RunResult, error) {

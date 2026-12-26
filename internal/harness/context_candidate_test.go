@@ -19,7 +19,7 @@ func TestGeneratedCandidateOnlyBecomesHistoryAfterConfirmedPublication(t *testin
 				t.Fatal(err)
 			}
 			run.ConfigJSON = string(mustJSON(config))
-			if _, err = s.Store.db.ExecContext(t.Context(), `UPDATE fa.runs SET config_json=$1 WHERE id=$2`, run.ConfigJSON, run.ID); err != nil {
+			if _, err = s.Store.db.ExecContext(t.Context(), `UPDATE fa.run_rows SET config_json=$1 WHERE id=$2`, run.ConfigJSON, run.ID); err != nil {
 				t.Fatal(err)
 			}
 			attempt, err := s.Store.startModel(t.Context(), run, `{}`, 0)

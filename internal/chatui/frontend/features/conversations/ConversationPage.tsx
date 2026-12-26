@@ -107,6 +107,7 @@ import {
 } from "@/lib/presentation/activity.mjs";
 
 interface PendingInput {
+  ticket?: {enqueued: string; deadline:string;priority:number;sequence:number};
   capabilities?: CapabilitySelection;
   attachments?: Attachment[];
   reasoning?: ReasoningCapabilities["default"];
@@ -120,6 +121,16 @@ interface PendingInput {
 interface Inputs {
   entries: PendingInput[];
   paused: boolean;
+}
+function QueueTime({ticket}:{ticket:NonNullable<PendingInput["ticket"]>}){
+  const [now,setNow]=useState(()=>Date.now());
+  useEffect(()=>{
+    const timer=window.setInterval(()=>setNow(Date.now()),15000);
+    return ()=>window.clearInterval(timer);
+  },[]);
+  const minutes=Math.max(0,Math.floor((now-Date.parse(ticket.enqueued))/60000));
+  const priority=Math.max(0,ticket.priority-Math.floor(minutes/5));
+  return <small>{["交互","普通","后台"][priority]} · 已等待 {minutes} 分钟 · {new Date(ticket.deadline).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})} 到期</small>;
 }
 const emptyStreams: Stream[] = [];
 const scrollPositions = new Map<string, number>();
@@ -987,7 +998,8 @@ export default function ConversationPage({
       });
     } else {
       if (chosenModel) await api(`chats/${chat}/model`, { model: chosenModel });
-      await api(`chats/${chat}/submit`, body);
+      const receipt=await api<{queued?:boolean}>(`chats/${chat}/submit`, body);
+      if(receipt.queued) notify("已排队，正在等待空闲执行位");
     }
     consumeSentDraft(chat, command);
     if (current().selected === chat) {
@@ -1510,20 +1522,21 @@ export default function ConversationPage({
                 )}
                 {inputs.entries.filter(
                   (item) =>
-                    item.status === "pending" || item.status === "target_ended",
+                    ["pending","expired","target_ended"].includes(item.status),
                 ).length > 0 && (
                   <div className="queue-list">
                     {inputs.entries
                       .filter(
                         (item) =>
-                          item.status === "pending" ||
-                          item.status === "target_ended",
+                          ["pending","expired","target_ended"].includes(item.status),
                       )
                       .map((item) => (
                         <div key={item.key}>
                           <Clock3 size={14} />
                           <span>
                             {item.prompt || item.action}
+                            {item.ticket && item.status==="pending" && <QueueTime ticket={item.ticket}/>}
+                            {item.status==="expired" && <small>排队已过期 · 未执行</small>}
                             {item.action === "queue" && (
                               <small>
                                 准备使用{" "}
@@ -1537,7 +1550,7 @@ export default function ConversationPage({
                           {item.status === "target_ended" && (
                             <span>目标任务已结束，尚未执行</span>
                           )}
-                          {item.action === "queue" && latest && (
+                          {item.action === "queue" && item.status==="pending" && latest && runBusy && (
                             <button
                               onClick={() => inputAction("steer", item.key)}
                             >
@@ -1548,7 +1561,8 @@ export default function ConversationPage({
                             退回输入框
                           </button>
                           <button
-                            aria-label="删除排队消息"
+                            aria-label="取消排队"
+                            title="取消排队"
                             onClick={() => inputAction("cancel", item.key)}
                           >
                             <X size={14} />

@@ -634,7 +634,7 @@ func (tasks *TaskService) editRun(ctx context.Context, runID string, edit func(*
 		return err
 	}
 	// Both the binding and limits change are atomic; consumption is untouched.
-	_, err = core.Store.db.ExecContext(ctx, `UPDATE fa.runs SET config_json=$1,updated_at=$2 WHERE id=$3`, snapshot, nowText(), runID)
+	_, err = core.Store.db.ExecContext(ctx, `UPDATE fa.run_rows SET config_json=$1,updated_at=$2 WHERE id=$3`, snapshot, nowText(), runID)
 	return err
 }
 

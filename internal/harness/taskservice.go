@@ -716,7 +716,12 @@ func (tasks *TaskService) execute(ctx context.Context, chat string, call func(co
 	if entry, remote := PublicEntryFrom(ctx); remote {
 		core.remoteEntry = &entry
 	}
-	release, err := core.acquireConversation(chat)
+	lease, _ := ctx.Value(reservationKey{}).(*reservation)
+	if err := core.Store.checkLiveConversation(ctx, chat); err != nil {
+		tasks.mu.Unlock()
+		return RunResult{}, err
+	}
+	release, err := core.Store.runMu.acquireReserved(chat, true, lease)
 	if err != nil {
 		tasks.mu.Unlock()
 		return RunResult{}, err

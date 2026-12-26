@@ -84,9 +84,10 @@ type AttachEvents struct {
 }
 
 type AttachRunStatus struct {
-	Found      bool        `json:"found"`
-	RequestKey string      `json:"request_key"`
-	Run        harness.Run `json:"run"`
+	Queue      *harness.PendingInput `json:"queue,omitempty"`
+	Found      bool                  `json:"found"`
+	RequestKey string                `json:"request_key"`
+	Run        harness.Run           `json:"run"`
 }
 
 func NewClient(info EngineInfo, secret string) (*Client, error) {
@@ -220,7 +221,7 @@ func (client *Client) Submit(ctx context.Context, conversationID, requestKey, pr
 }
 
 func (client *Client) SubmitWithOptions(ctx context.Context, conversationID, requestKey, prompt string, options harness.RunOptions) error {
-	return client.request(ctx, http.MethodPost, "/api/attach/submit", struct {
+	return client.request(ctx, http.MethodPost, "/api/attach/submit?queue=1", struct {
 		ConversationID string             `json:"conversation_id"`
 		RequestKey     string             `json:"request_key"`
 		Prompt         string             `json:"prompt"`

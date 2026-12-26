@@ -63,7 +63,7 @@
     "active_chats": [],
     "background_active": false,
     "busy": false,
-    "foreground_capacity": 2,
+    "foreground_capacity": 4,
     "generation": "synthetic-generation",
     "running_elsewhere": false,
     "server_version": "contract-sample",

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/endview/freeagent/internal/buildinfo"
@@ -34,6 +35,10 @@ type Stream struct {
 
 // Server owns only transport state; TaskService owns execution and persistence.
 type Server struct {
+	queueSignal     chan struct{}
+	queueDone       chan struct{}
+	queueMu         sync.Mutex
+	queueWaiting    atomic.Bool
 	hostManagement  *instancehost.Manager
 	clients         map[string]time.Time
 	clientRequests  int
@@ -105,7 +110,10 @@ func newServer(ctx context.Context, tasks *harness.TaskService, origin, token, a
 	tasks.SetCommandGeneration(server.generation)
 	tasks.SetApproval(nil)
 	tasks.SetEvents(server.onEvent)
-	tasks.SetScheduledGenerationOwner(lifetime, server.DispatchChannel)
+	server.queueSignal = make(chan struct{}, 1)
+	tasks.SetScheduledGenerationOwner(lifetime, server.DispatchChannel, server.wakeQueues)
+	server.queueDone = make(chan struct{})
+	go server.queueLoop()
 	go server.watchDatabaseOwner()
 	return server, nil
 }
@@ -150,6 +158,9 @@ func (server *Server) Close() {
 	server.mu.Unlock()
 	server.cancel()
 	server.tasks.Cancel()
+	if server.queueDone != nil {
+		<-server.queueDone
+	}
 	server.wg.Wait()
 	_ = server.tasks.CloseCommands("owner_shutdown")
 	if server.channelBridge != nil {
@@ -158,6 +169,9 @@ func (server *Server) Close() {
 }
 
 func (server *Server) onEvent(event harness.Event) {
+	if event.Kind == harness.EventInputChanged {
+		server.wakeQueues()
+	}
 	server.mu.Lock()
 	defer server.mu.Unlock()
 	server.eventSeq++
@@ -722,7 +736,7 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 				}
 			}
 		}
-		server.submitWithReceipt(writer, request, chat, body.RequestKey, func(ctx context.Context, accepted func(harness.Run)) (harness.RunResult, error) {
+		server.submitWithReceipt(writer, request, chat, body.RequestKey, body.Prompt, harness.RunOptions{Permission: body.Permission, ConfirmFullAccess: body.ConfirmFullAccess, Capabilities: body.Capabilities, Attachments: body.Attachments, Reasoning: body.Reasoning}, func(ctx context.Context, accepted func(harness.Run)) (harness.RunResult, error) {
 			// Explicit member reviews do not enable the legacy planning model.
 			off := harness.DefaultCollaborationSettings()
 			off.Mode = "off"
@@ -817,7 +831,12 @@ func (server *Server) conversationsAPI(writer http.ResponseWriter, request *http
 			return true
 		}
 		if !found {
-			server.writeJSON(writer, http.StatusOK, map[string]any{"found": false, "request_key": parts[2]})
+			item, exists, e := server.tasks.QueueStatus(server.executionContext(writer), chatID, parts[2])
+			if e != nil {
+				server.fail(writer, e)
+				return true
+			}
+			server.writeJSON(writer, http.StatusOK, map[string]any{"found": exists && item.Ticket != nil, "request_key": parts[2], "status": item.Status})
 			return true
 		}
 		server.writeJSON(writer, http.StatusOK, map[string]any{"found": true, "request_key": parts[2],
@@ -1062,6 +1081,12 @@ func userError(err error) (string, string) {
 		return "context_budget", err.Error()
 	case errors.Is(err, harness.ErrModelCapability):
 		return "capability", "当前模型能力或上下文限额不足。"
+	case errors.Is(err, harness.ErrForegroundQueueFull):
+		return "queue_full", "等待队列或本会话等待位已满，未接收本次请求。"
+	case errors.Is(err, harness.ErrForegroundExpired):
+		return "queue_expired", "排队已超时，任务未执行。"
+	case errors.Is(err, harness.ErrForegroundSettings):
+		return "invalid_limits", "请核对并发任务、手动模型并发和 Provider 上限（1～32），等待任务（1～512），排队时间（1～1440 分钟）。"
 	case errors.Is(err, harness.ErrActiveRun):
 		return "busy", "存在未完成任务，请先继续、停止或明确结束。"
 	case errors.Is(err, harness.ErrInputTargetEnded):

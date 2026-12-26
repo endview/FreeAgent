@@ -567,6 +567,19 @@
       ]
     },
     {
+      "id": "foreground-queue",
+      "owner": "Core",
+      "scope": "per Core",
+      "entry": "dedicated local advanced settings",
+      "save": "PATCH /api/settings/foreground",
+      "read": "GET /api/settings/foreground",
+      "revision": "revision",
+      "effect": "new admissions and future queue tickets",
+      "sensitive": "no credentials; trusted local user only",
+      "why": "Live queue limits belong to the Owner, not a frozen model configuration.",
+      "extras": ["foreground.concurrent", "foreground.waiting", "foreground.minutes", "foreground.model_concurrent", "foreground.provider_limits"]
+    },
+    {
       "id": "runtime-limits",
       "owner": "Core",
       "scope": "instance",
