@@ -53,7 +53,7 @@ func TestStoreRejectsUnexpectedOccupancyIndexWithoutWriting(t *testing.T) {
 	if err := core.Store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := admin.ExecContext(t.Context(), `DROP INDEX fa.one_active_run; CREATE UNIQUE INDEX one_active_run ON fa.runs(conversation_id) WHERE status='running'`); err != nil {
+	if _, err := admin.ExecContext(t.Context(), `DROP INDEX fa.one_active_run; CREATE UNIQUE INDEX one_active_run ON fa.run_rows(conversation_id) WHERE status='running'`); err != nil {
 		t.Fatal(err)
 	}
 	before, err := schemaIdentity(t.Context(), admin)

@@ -236,27 +236,30 @@ def main():
         run('key', 'add', '--name', 'loopback-fixture', '--url', f'http://127.0.0.1:{fixture.server_port}/v1', '--no-key', '--enable', input_text='y\n')
         run('config', 'model', '--id', 'fixture', '--key', 'loopback-fixture', '--model', 'fixture', '--default',
             input_text='y\n')
-        a, b, c = (new_chat('parallel ' + name) for name in ('A', 'B', 'C'))
-        for current, text in ((a, 'A'), (b, 'B')):
+        a, b, c, d, e = (new_chat('parallel ' + name) for name in 'ABCDE')
+        for current, text in zip((a, b, c, d), 'ABCD'):
             api('POST', f'/api/chats/{current}/submit', {'prompt': text, 'request_key': text}, 202)
-        wait_for(lambda: len(fixture_calls) == 2, 'Two model requests did not overlap')
+        wait_for(lambda: len(fixture_calls) == 4, 'Four model requests did not overlap')
         state = api('GET', '/api/attach/state')
-        require(set(state['active_chats']) == {a, b}, 'Owner does not track both conversations')
-        api('POST', f'/api/chats/{c}/submit', {'prompt': 'third', 'request_key': 'third'}, 409)
+        require(set(state['active_chats']) == {a, b, c, d}, 'Owner does not track all four conversations')
+        receipt = api('POST', f'/api/chats/{e}/submit', {'prompt': 'E', 'request_key': 'E'}, 202)
+        require(receipt.get('queued') and len(fixture_calls) == 4, 'Fifth conversation was not queued')
         api('POST', f'/api/chats/{a}/submit', {'prompt': 'same', 'request_key': 'same'}, 409)
         api('POST', f'/api/chats/{a}/stop', {})
         stopped = wait_for(lambda: settled(a), 'Stopped A did not settle')
         require(stopped['view']['turns'][-1]['state'] == 'unknown', 'Interrupted dispatch lost UNKNOWN')
-        require(api('GET', f'/api/chats/{b}')['busy'], 'Stopping A stopped B')
+        wait_for(lambda: len(fixture_calls) == 5, 'Fifth conversation did not start after A stopped')
+        require(set(api('GET', '/api/attach/state')['active_chats']) == {b, c, d, e}, 'Stop crossed conversations')
         fixture_release.set()
-        finished = wait_for(lambda: settled(b), 'B did not finish')
-        require(finished['view']['turns'][-1]['state'] == 'completed' and len(fixture_calls) == 2,
-                'Parallel execution replayed or crossed replies')
+        for current in (b, c, d, e):
+            finished = wait_for(lambda: settled(current), 'Parallel conversation did not finish')
+            require(finished['view']['turns'][-1]['state'] == 'completed', 'Parallel conversation failed')
+        require(sorted(fixture_calls) == list('ABCDE'), 'Parallel execution missed or replayed requests')
         unknown_run = stopped['view']['turns'][-1]['key']
         refused = run('continue', '--run', unknown_run, '--json', success=False)
-        require(refused.returncode != 0 and len(fixture_calls) == 2, 'UNKNOWN was replayed')
+        require(refused.returncode != 0 and len(fixture_calls) == 5, 'UNKNOWN was replayed')
         api('POST', f'/api/chats/{a}/end', {'acknowledge': True})
-        checks['two_foreground_scoped_stop_and_unknown'] = True
+        checks['four_foreground_queue_scoped_stop_and_unknown'] = True
         run('config', 'model', '--id', 'echo', '--default', input_text='y\n')
 
         shell = str(Path(shutil.which('sh')).resolve())
