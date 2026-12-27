@@ -15,6 +15,8 @@ import (
 func (s *Server) groupRoomID() string { return "group-room-" + s.Mailbox.CoordID }
 
 type GroupView struct {
+	Google         bool              `json:"agy_google,omitempty"` // Set only by the local hosting Core.
+	Assistants     []Assistant       `json:"assistants,omitempty"`
 	MemberAvatars  map[string]string `json:"member_avatars,omitempty"`
 	AvatarRevision int64             `json:"avatar_revision,omitempty"`
 	MemberNames    map[string]string `json:"member_names,omitempty"`
@@ -31,16 +33,19 @@ type GroupView struct {
 }
 
 type GroupPost struct {
-	Parent    string       `json:"parent,omitempty"`
-	Material  *MaterialRef `json:"material,omitempty"`
-	UseTools  bool         `json:"use_tools,omitempty"`
-	UsedTools []string     `json:"used_tools,omitempty"`
-	ID        string       `json:"id"`
-	Owner     string       `json:"owner"`
-	Sequence  int64        `json:"sequence"`
-	Kind      string       `json:"kind"`
-	Text      string       `json:"text"`
-	Targets   []string     `json:"targets,omitempty"`
+	Progress   map[string]string `json:"progress,omitempty"`
+	Recipients []Recipient       `json:"recipients,omitempty"`
+	Author     *Assistant        `json:"assistant,omitempty"`
+	Parent     string            `json:"parent,omitempty"`
+	Material   *MaterialRef      `json:"material,omitempty"`
+	UseTools   bool              `json:"use_tools,omitempty"`
+	UsedTools  []string          `json:"used_tools,omitempty"`
+	ID         string            `json:"id"`
+	Owner      string            `json:"owner"`
+	Sequence   int64             `json:"sequence"`
+	Kind       string            `json:"kind"`
+	Text       string            `json:"text"`
+	Targets    []string          `json:"targets,omitempty"`
 }
 
 type GroupHistory struct {
@@ -75,6 +80,7 @@ func groupHistory(ctx context.Context, tx *sql.Tx, r Record, before int64) (Grou
 		}
 		p.Text, p.Targets, p.Kind = body.Text, body.Targets, body.Kind
 		p.Parent = body.Parent
+		p.Recipients, p.Author = body.Recipients, body.Author
 		p.Material, p.UseTools, p.UsedTools = body.Material, body.UseTools, body.UsedTools
 		v.Posts = append(v.Posts, p)
 	}
@@ -104,6 +110,7 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 	}
 	v = GroupView{State: "unconfigured", GroupID: s.Mailbox.CoordID, Self: core}
 	if exists {
+		v.Assistants = room.Assistants
 		v.MemberAvatars, v.AvatarRevision = room.MemberAvatars, room.AvatarRevision
 		v.MemberNames, v.NamesRevision = room.MemberNames, room.NamesRevision
 		v.State, v.Owner, v.Revision, v.Web, v.Paused = "ready", r.Owner, r.Revision, room.Web, room.Paused
@@ -117,6 +124,45 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 		return v, nil, fail("stale_revision")
 	}
 	switch op {
+	case "assistants":
+		if web || (exists && core != r.Owner) {
+			return v, nil, fail("forbidden")
+		}
+		if c.Revision != r.Revision || c.NamesRevision != room.NamesRevision || c.AvatarRevision != room.AvatarRevision {
+			return v, nil, fail("stale_revision")
+		}
+		if !validAssistants(room, c.Assistants) || !exists && len(c.Assistants) == 0 {
+			return v, nil, fail("invalid_members")
+		}
+		if !exists {
+			r = Record{Kind: "room", Owner: core, ID: roomID}
+			room.Group, room.Title = true, "Core 群聊"
+		}
+		if exists && slices.EqualFunc(room.Assistants, c.Assistants, func(a, b Assistant) bool {
+			a.Name, a.Avatar = b.Name, b.Avatar
+			return a == b
+		}) {
+			for i, a := range c.Assistants {
+				if room.Assistants[i].Name != a.Name {
+					room.NamesRevision++
+				}
+				if room.Assistants[i].Avatar != a.Avatar {
+					room.AvatarRevision++
+				}
+			}
+			room.Assistants = c.Assistants
+			if _, err := tx.ExecContext(ctx, "UPDATE collaboration.records SET body=$1 WHERE id=$2", string(encode(room)), roomID); err != nil {
+				return v, nil, err
+			}
+			return s.groupCommand(ctx, tx, core, Command{Action: "group.get"})
+		}
+		room.Assistants = c.Assistants
+		if err = save(ctx, tx, &r, room); err != nil {
+			return v, nil, err
+		}
+		return s.groupCommand(ctx, tx, core, Command{Action: "group.get"})
+	case "assistant.check", "assistant.reply":
+		return assistantCommand(ctx, tx, core, c, r, room, web, op)
 	case "get", "configure":
 		if web && op != "get" {
 			return v, nil, fail("forbidden")
@@ -149,7 +195,7 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 		}
 		members := slices.Clone(c.Members)
 		slices.Sort(members)
-		if len(members) > 32 || (!exists && len(members) == 0) {
+		if len(members)+len(room.Assistants) > 32 || (!exists && len(members) == 0) {
 			return v, nil, fail("invalid_members")
 		}
 		for i, id := range members {
@@ -214,6 +260,11 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 			return v, nil, fail("invalid_member_name")
 		}
 		if name != "" {
+			for _, a := range room.Assistants {
+				if strings.EqualFold(a.Name, name) {
+					return v, nil, fail("duplicate_member_name")
+				}
+			}
 			for _, id := range v.Members {
 				if id != c.ID && (strings.EqualFold(id, name) || strings.EqualFold(room.MemberNames[id], name)) {
 					return v, nil, fail("duplicate_member_name")
@@ -259,7 +310,7 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 		}
 		page, e := listRoomMaterials(ctx, tx, roomID, c.After)
 		return page, nil, e
-	case "posts", "send":
+	case "posts", "send", "assistant.send":
 		if !exists {
 			return v, nil, fail("forbidden")
 		}
@@ -276,6 +327,15 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 			return v, nil, fail("invalid_message")
 		}
 		post := Post{UseTools: c.UseRoomTools}
+		if op == "assistant.send" {
+			if core != r.Owner || !validRecipients(room, c, web) {
+				return v, nil, fail("forbidden")
+			}
+			post.Recipients, post.PublicOrigin, post.RoomRevision = c.Recipients, web, r.Revision
+			post.ReviewHash = ReviewHash(c)
+		} else if len(c.Recipients) > 0 {
+			return v, nil, fail("forbidden")
+		}
 		if post.UseTools {
 			if len(c.Targets) == 0 {
 				return v, nil, fail("invalid_message")

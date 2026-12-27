@@ -69,6 +69,61 @@ const { chromium } = require("playwright");
     await desk.getByRole("option", { name: "讨论室专用空间" }).click();
     await button(settings, "保存点名设置").click();
     await settings.getByText("点名回复设置已保存。").waitFor();
+    await button(settings, "外部助手").click();
+    const picker = desk.getByRole("dialog");
+    const authURL = "**/api/group-room/assistants/google";
+    const checkURL = "**/api/group-room/assistants";
+    const agy = picker.locator("section").filter({hasText:"Antigravity"});
+    await desk.route(authURL,async (route)=>{
+      const body = route.request().postDataJSON();
+      if(body.action==="start")return route.fulfill({json:{id:"demo-only",url:"https://accounts.google.com/o/oauth2/auth"}});
+      if(body.action==="finish"){
+        assert.equal(body.id,"demo-only");
+        assert.equal(body.code,"demo-local-only");
+        return route.fulfill({json:{connected:true}});
+      }
+      return route.fulfill({json:{}});
+    });
+    await desk.route(checkURL,async route=>{
+      if(route.request().postDataJSON().kind!=="agy")return route.continue();
+      assert.equal(route.request().postDataJSON().google,true);
+      return route.fulfill({json:{ready:true,version:"1.6.2"}});
+    });
+    await button(agy,"API Key").click();
+    await button(agy,"检测 Antigravity").waitFor();
+    await button(agy,"Google 个人账号").click();
+    await button(agy,"登录 Google").click();
+    const otp = agy.getByLabel("Google 授权码");
+    await otp.waitFor();
+    assert.equal(await otp.getAttribute("type"),"password");
+    assert.equal(await button(agy,"完成登录").isDisabled(),true);
+    if(shot)await desk.screenshot({path:path.join(shot,"google-login.png")});
+    await desk.setViewportSize({width:390,height:844});
+    if(shot)await desk.screenshot({path:path.join(shot,"google-mobile.png"),animations:"disabled"});
+    const bounds = await picker.boundingBox();
+    assert.ok(bounds && bounds.x>=0 && bounds.x+bounds.width<=390,"login outside viewport");
+    assert.ok(await picker.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await otp.fill("demo-local-only");
+    await button(agy,"完成登录").click();
+    await button(agy,"加入").click();
+    await agy.getByText("已登录",{exact:true}).waitFor();
+    await button(agy,"移出").click();
+    await button(agy,"退出登录").click();
+    await button(agy,"确认退出").click();
+    await button(agy,"登录 Google").waitFor();
+    await desk.setViewportSize({width:1280,height:900});
+    await desk.unroute(authURL);
+    await desk.unroute(checkURL);
+    for (const name of ["Codex CLI","Claude Code"]) {
+      await button(picker,"检测 "+name).click();
+      await button(picker,"加入").click();
+      const option=picker.locator("section").filter({hasText:name});
+      await option.getByLabel("允许公网点名").check();
+      if(name==="Codex CLI")await option.getByLabel("可接收资料").check();
+    }
+    if(shot)await desk.screenshot({path:path.join(shot,"room-assistants.png")});
+    await button(picker,"确认修改").click();
+    await picker.waitFor({state:"hidden"});
     if (shot)
       await desk.screenshot({ path: path.join(shot, "group-settings.png") });
     await page.reload();
@@ -125,6 +180,21 @@ const { chromium } = require("playwright");
       .waitFor();
     await button(material, "用于这条消息").click();
     await button(page, "移除资料 验收报告.md").click();
+    assert.equal(await button(page,"外部助手").count(),0);
+    await button(page,"共享资料").click();
+    await material.getByRole("button",{name:/验收报告.md/}).click();
+    await button(material,"用于这条消息").click();
+    await page.getByLabel("房间发言").fill("@Codex @Claude 分别评审");
+    await button(page,"请 2 位回复").click();
+    const consent=page.getByRole("dialog");
+    const share=consent.getByLabel(/同时发送/);
+    assert.equal(await share.count(),1);
+    assert(!(await share.isChecked()));
+    await share.check();
+    if(shot)await page.screenshot({path:path.join(shot,"room-consent.png")});
+    await button(consent,"确认发送").click();
+    await messages.getByText("Codex received case-42",{exact:true}).waitFor();
+    await messages.getByText("Claude received text only",{exact:true}).waitFor();
     if (shot)
       await page.screenshot({ path: path.join(shot, "group-desktop.png") });
     await page.setViewportSize({ width: 375, height: 812 });

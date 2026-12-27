@@ -11,6 +11,10 @@ import (
 
 // GroupRoomRequest is deliberately not a coordination or attach command.
 type GroupRoomRequest struct {
+	Google         bool                 `json:"-"`
+	Assistants     []coord.Assistant    `json:"assistants,omitempty"`
+	Recipients     []coord.Recipient    `json:"recipients,omitempty"`
+	Confirmed      bool                 `json:"confirmed,omitempty"`
 	AvatarID       string               `json:"avatar_id,omitempty"`
 	AvatarRevision int64                `json:"avatar_revision,omitempty"`
 	MemberID       string               `json:"member_id,omitempty"`
@@ -37,7 +41,7 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 	prefix := "group."
 	if remote {
 		admin, ok := publicAdministratorFrom(ctx)
-		if !ok || op == "configure" {
+		if !ok || op == "configure" || op == "assistants" {
 			return nil, ErrPermissionDenied
 		}
 		release, err := admin.begin(false)
@@ -48,7 +52,7 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 		prefix = "group.web."
 	}
 	switch op {
-	case "get", "posts", "send", "configure", "pause", "materials", "material", "rename", "avatar":
+	case "get", "posts", "send", "configure", "pause", "materials", "material", "rename", "avatar", "assistants", "assistant.stop":
 	default:
 		return nil, ErrPermissionDenied
 	}
@@ -63,6 +67,10 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 	}
 	c := coord.Command{Action: prefix + op, Target: q.GroupID, Revision: q.Revision}
 	switch op {
+	case "assistants":
+		return tasks.saveAssistants(ctx, client, c, q)
+	case "assistant.stop":
+		return tasks.stopAssistant(ctx, client, q, remote)
 	case "get", "configure", "pause", "rename", "avatar":
 		c.Members, c.Enabled = q.Members, q.Web
 		if op == "pause" {
@@ -78,11 +86,33 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 		if err := client.Coordinate(ctx, c, &v); err != nil {
 			return nil, err
 		}
+		if (op == "pause" || op == "configure") && len(v.Assistants) > 0 && v.Revision != q.Revision {
+			tasks.invalidateReviews(ctx, q.GroupID, v.Revision)
+		}
+		if remote {
+			for i := range v.Assistants {
+				if !v.Assistants[i].Web {
+					v.Assistants[i].Paused = true
+				}
+			}
+		} else if v.Owner == tasks.CoreID() {
+			for _, a := range v.Assistants {
+				if a.Kind == "agy" {
+					var pin assistantPin
+					if metaRead(ctx, tasks.core.Store.db, profileKey(v.GroupID, a.ID), &pin) == nil {
+						v.Google = pin.Google
+					}
+				}
+			}
+		}
 		return v, nil
 	case "posts":
 		c.After = q.Before
 		var v coord.GroupHistory
 		if err := client.Coordinate(ctx, c, &v); err != nil {
+			return nil, err
+		}
+		if err := tasks.reviewProgress(ctx, q.GroupID, &v); err != nil {
 			return nil, err
 		}
 		return v, nil
@@ -99,6 +129,14 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 	default:
 		c.Upload, c.MaterialID, c.UseRoomTools = q.Upload, q.MaterialID, q.UseTools
 		c.ID, c.Text, c.Targets = q.RequestID, q.Text, q.Targets
+		if len(q.Recipients) > 0 {
+			if !q.Confirmed {
+				return nil, ErrPermissionDenied
+			}
+			c.Action = prefix + "assistant.send"
+			c.Recipients = q.Recipients
+			return tasks.sendReview(ctx, client, c, remote)
+		}
 		var record coord.Record
 		if err := client.Coordinate(ctx, c, &record); err != nil {
 			return nil, err

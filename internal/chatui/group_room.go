@@ -8,12 +8,105 @@ import (
 	"github.com/endview/freeagent/internal/coord"
 	"github.com/endview/freeagent/internal/harness"
 	"github.com/endview/freeagent/internal/mailbox"
+	"github.com/endview/freeagent/internal/roomcli"
 )
 
 func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 	var op string
 	var q harness.GroupRoomRequest
 	switch r.URL.Path {
+	case "/api/group-room/assistants/google":
+		if _, remote := publicRequestFrom(r.Context()); remote || r.Method != "POST" {
+			http.NotFound(w, r)
+			return true
+		}
+		var cmd roomcli.GoogleRequest
+		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		if !s.readBody(w, r, &cmd) {
+			return true
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		state, e := s.tasks.GoogleLogin(s.ctx, r.Context(), r.Header.Get("X-FreeAgent-Client"), cmd)
+		if e != nil {
+			switch e {
+			case roomcli.ErrGoogleBusy, roomcli.ErrGoogleCode, roomcli.ErrGoogleExpired, roomcli.ErrGoogleProfile, roomcli.ErrSandbox, roomcli.ErrMissing, roomcli.ErrPath, roomcli.ErrStart:
+				s.writeError(w, 409, "google_login", e.Error())
+			default:
+				s.writeError(w, 409, "google_login", "登录未完成，请重新获取 Google 授权码。")
+			}
+		} else {
+			s.writeJSON(w, 200, state)
+		}
+		return true
+	case "/api/group-room/assistants":
+		if _, remote := publicRequestFrom(r.Context()); remote {
+			s.writeError(w, 403, "local_only", "只能从建房 Core 的本机入口管理助手。")
+			return true
+		}
+		if r.Method == "POST" {
+			var probe struct {
+				Kind   string `json:"kind"`
+				Google bool   `json:"google,omitempty"`
+			}
+			if !s.readBody(w, r, &probe) {
+				return true
+			}
+			status, err := s.tasks.ProbeAssistant(r.Context(), probe.Kind, probe.Google)
+			if err != nil {
+				s.writeError(w, 403, "local_only", "请从本机检测助手。")
+			} else {
+				s.writeJSON(w, 200, status)
+			}
+			return true
+		}
+		if r.Method == "PUT" {
+			var change struct {
+				Google         bool               `json:"google,omitempty"`
+				GroupID        string             `json:"group_id"`
+				Revision       int64              `json:"revision"`
+				Assistants     *[]coord.Assistant `json:"assistants"`
+				NamesRevision  int64              `json:"names_revision"`
+				AvatarRevision int64              `json:"avatar_revision"`
+				Confirmed      bool               `json:"confirmed"`
+			}
+			if !s.readBody(w, r, &change) {
+				return true
+			}
+			if !change.Confirmed || change.Assistants == nil {
+				s.writeError(w, 400, "input", "请确认助手名单。")
+				return true
+			}
+			if change.GroupID == "" && len(*change.Assistants) > 0 && !s.tasks.MailboxPaired() {
+				if s.hostManagement == nil || s.hostManagement.PrepareRoom(r.Context()) != nil || s.tasks.ActivateMailbox(r.Context()) != nil {
+					s.writeError(w, 409, "setup", "请在本机多 Core 页确认协作连接，再重试。")
+					return true
+				}
+				group, e := s.tasks.GroupRoom(r.Context(), "get", q)
+				if e != nil || group.(coord.GroupView).State != "unconfigured" {
+					s.writeError(w, 409, "setup", "请刷新讨论室，核对当前房间。")
+					return true
+				}
+				change.GroupID = group.(coord.GroupView).GroupID
+			}
+			op = "assistants"
+			q.Google = change.Google
+			q.NamesRevision, q.AvatarRevision = change.NamesRevision, change.AvatarRevision
+			q.GroupID, q.Revision, q.Assistants, q.Confirmed = change.GroupID, change.Revision, *change.Assistants, true
+		}
+	case "/api/group-room/assistant-stop":
+		if r.Method == "POST" {
+			var stop struct {
+				Group    string `json:"group_id"`
+				Revision int64  `json:"revision"`
+				Parent   string `json:"parent"`
+				Seat     string `json:"seat"`
+			}
+			if !s.readBody(w, r, &stop) {
+				return true
+			}
+			op = "assistant.stop"
+			q.GroupID, q.Revision, q.RequestID, q.MemberID = stop.Group, stop.Revision, stop.Parent, stop.Seat
+		}
 	case "/api/group-room":
 		if r.Method == http.MethodGet {
 			op = "get"
@@ -47,6 +140,8 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 			}
 		case http.MethodPost:
 			var post struct {
+				Recipients []coord.Recipient    `json:"recipients,omitempty"`
+				Confirmed  bool                 `json:"confirmed,omitempty"`
 				Upload     *coord.MaterialInput `json:"upload,omitempty"`
 				MaterialID string               `json:"material_id,omitempty"`
 				UseTools   bool                 `json:"use_tools,omitempty"`
@@ -62,6 +157,7 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 			op = "send"
 			q = harness.GroupRoomRequest{GroupID: post.GroupID, Revision: post.Revision, RequestID: post.RequestID, Text: post.Text, Targets: post.Targets}
 			q.Upload, q.MaterialID, q.UseTools = post.Upload, post.MaterialID, post.UseTools
+			q.Recipients, q.Confirmed = post.Recipients, post.Confirmed
 		}
 	case "/api/group-room/pause":
 		if r.Method == http.MethodPost {
@@ -142,6 +238,10 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 	switch {
 	case err == nil:
 		s.writeJSON(w, 200, result)
+	case errors.Is(err, roomcli.ErrUnsafe):
+		s.writeError(w, 409, "assistant", "助手暂不可用，请重新检测安装、登录与权限。")
+	case errors.Is(err, harness.ErrApprovalChanged):
+		s.writeError(w, 409, "group_changed", "成员已变更，请刷新后重试。")
 	case errors.Is(err, harness.ErrPermissionDenied), mailbox.Is(err, "forbidden"), mailbox.Is(err, "unauthorized"):
 		s.writeError(w, 403, "group_access", "此讨论室未开放，或当前 Core 已不在成员名单中。")
 	case mailbox.Is(err, "stale_revision"), mailbox.Is(err, "conflict"):

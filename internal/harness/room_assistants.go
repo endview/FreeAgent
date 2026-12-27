@@ -1,0 +1,449 @@
+package harness
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/endview/freeagent/internal/apppaths"
+	"github.com/endview/freeagent/internal/coord"
+	"github.com/endview/freeagent/internal/mailbox"
+	"github.com/endview/freeagent/internal/roomcli"
+)
+
+type assistantDriver interface {
+	Probe(context.Context, string) roomcli.Status
+	Run(context.Context, string, string, string) (string, error)
+}
+type assistantRuntime struct {
+	sync.Mutex
+	driver assistantDriver
+	google *roomcli.Google
+	wake   chan struct{}
+	active map[string]bool
+	stops  map[string]context.CancelFunc
+}
+
+func (t *TaskService) googleProfile() (*roomcli.Google, error) {
+	rt := &t.core.Store.assist
+	rt.Lock()
+	defer rt.Unlock()
+	if rt.google == nil {
+		root, err := apppaths.InstanceRoot()
+		if err != nil || t.CoreID() == "" {
+			return nil, roomcli.ErrGoogleProfile
+		}
+		rt.google = &roomcli.Google{Root: filepath.Join(root, fmt.Sprintf("agy-google-%x", sha256.Sum256([]byte(t.CoreID()))))}
+	}
+	return rt.google, nil
+}
+
+func (t *TaskService) GoogleLogin(owner, ctx context.Context, client string, q roomcli.GoogleRequest) (roomcli.GoogleResult, error) {
+	if mailboxRequireLocal(ctx) != nil {
+		return roomcli.GoogleResult{}, ErrPermissionDenied
+	}
+	g, err := t.googleProfile()
+	if err != nil {
+		return roomcli.GoogleResult{}, err
+	}
+	return g.Manage(owner, ctx, client, q)
+}
+
+func (t *TaskService) backend(google bool) (assistantDriver, error) {
+	rt := &t.core.Store.assist
+	if rt.driver != nil {
+		return rt.driver, nil
+	}
+	if google {
+		g, e := t.googleProfile()
+		if e != nil {
+			return nil, e
+		}
+		return roomcli.Driver{Google: g}, nil
+	}
+	return roomcli.Driver{}, nil
+}
+func (t *TaskService) ProbeAssistant(ctx context.Context, kind string, google bool) (roomcli.Status, error) {
+	if mailboxRequireLocal(ctx) != nil || google && kind != roomcli.Antigravity {
+		return roomcli.Status{}, ErrPermissionDenied
+	}
+	d, e := t.backend(google)
+	if e != nil {
+		return roomcli.Status{}, e
+	}
+	return d.Probe(ctx, kind), nil
+}
+
+const reviewPrefix = "coordination/assistant-job/"
+
+func profileKey(group, id string) string { return "coordination/assistant-profile/" + group + "/" + id }
+
+type assistantPin struct {
+	Kind, Fingerprint string
+	Google            bool
+}
+type reviewJob struct {
+	Group, Parent, Seat, Kind string
+	Hash                      string
+	Revision                  int64
+	State                     string `json:"state"`
+	Public                    bool
+	Answer                    string `json:"answer,omitempty"`
+	Created                   int64
+}
+
+func (j reviewJob) key() string {
+	return reviewPrefix + j.Group + "/" + coord.ReplyID(j.Parent, j.Seat)
+}
+func (j reviewJob) command(action string) coord.Command {
+	return coord.Command{Action: "group.assistant." + action, Target: j.Group, Parent: j.Parent, ID: j.Seat, Revision: j.Revision, Hash: j.Hash}
+}
+
+func (t *TaskService) saveAssistants(ctx context.Context, client *mailbox.Client, c coord.Command, q GroupRoomRequest) (any, error) {
+	if !q.Confirmed || len(q.Assistants) > 3 || q.GroupID == "" || mailboxRequireLocal(ctx) != nil {
+		return nil, ErrPermissionDenied
+	}
+	var current coord.GroupView
+	if err := client.Coordinate(ctx, coord.Command{Action: "group.get"}, &current); err != nil {
+		return nil, err
+	}
+	c.NamesRevision, c.AvatarRevision = q.NamesRevision, q.AvatarRevision
+	if current.GroupID != q.GroupID || current.Owner != "" && current.Owner != t.CoreID() || current.Revision != q.Revision || current.NamesRevision != q.NamesRevision || current.AvatarRevision != q.AvatarRevision {
+		return nil, ErrApprovalChanged
+	}
+	for _, a := range q.Assistants {
+		if a.ID != "" {
+			if old, ok := coord.Seat(current.Assistants, a.ID); !ok || old.Kind != a.Kind {
+				return nil, ErrPermissionDenied
+			}
+		} else {
+			google := q.Google && a.Kind == roomcli.Antigravity
+			status, err := t.ProbeAssistant(ctx, a.Kind, google)
+			if err != nil || !status.Ready || status.Fingerprint == "" {
+				return nil, roomcli.ErrUnsafe
+			}
+			a.ID = "ext-" + newID()
+			if err = metaWrite(ctx, t.core.Store.db, profileKey(q.GroupID, a.ID), assistantPin{Kind: a.Kind, Fingerprint: status.Fingerprint, Google: google}); err != nil {
+				return nil, err
+			}
+		}
+		c.Assistants = append(c.Assistants, a)
+	}
+	var next coord.GroupView
+	if err := client.Coordinate(ctx, c, &next); err != nil {
+		return nil, err
+	}
+	if next.Revision != current.Revision && len(current.Assistants) > 0 {
+		t.invalidateReviews(ctx, current.GroupID, next.Revision)
+	}
+	return next, nil
+}
+
+func (t *TaskService) invalidateReviews(ctx context.Context, group string, revision int64) {
+	store := t.core.Store
+	rt := &store.assist
+	rt.Lock()
+	defer rt.Unlock()
+	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	rows, e := store.db.QueryContext(bounded, `UPDATE fa.meta SET value=jsonb_set(document-'answer','{state}','"revoked"')::text
+ WHERE starts_with(key,$1) AND (document->>'Revision')::bigint<$2 AND document->>'state' IN ('queued','running','posting') RETURNING key`, reviewPrefix+group+"/", revision)
+	if e != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key string
+		if rows.Scan(&key) == nil {
+			if cancel := rt.stops[key]; cancel != nil {
+				cancel()
+			}
+		}
+	}
+}
+func (t *TaskService) sendReview(ctx context.Context, client *mailbox.Client, c coord.Command, remote bool) (any, error) {
+	if len(c.Recipients) > 3 || c.Target == "" {
+		return nil, ErrPermissionDenied
+	}
+	var group coord.GroupView
+	op := "group.get"
+	if remote {
+		op = "group.web.get"
+	}
+	if e := client.Coordinate(ctx, coord.Command{Action: op}, &group); e != nil {
+		return nil, e
+	}
+	if group.Owner != t.CoreID() || group.GroupID != c.Target || group.Revision != c.Revision || group.Paused {
+		return nil, ErrPermissionDenied
+	}
+	var jobs []reviewJob
+	digest := coord.ReviewHash(c)
+	for _, r := range c.Recipients {
+		a, ok := coord.Seat(group.Assistants, r.ID)
+		if !ok || a.Paused || remote && !a.Web || r.Share && !a.Materials {
+			return nil, ErrPermissionDenied
+		}
+		var pin assistantPin
+		if metaRead(ctx, t.core.Store.db, profileKey(c.Target, a.ID), &pin) != nil || pin.Kind != a.Kind {
+			return nil, ErrPermissionDenied
+		}
+		jobs = append(jobs, reviewJob{Group: c.Target, Parent: "group-post-" + c.ID, Seat: a.ID, Kind: a.Kind, Public: remote, Revision: c.Revision, Hash: digest, State: "queued", Created: time.Now().Unix()})
+	}
+	tx, e := t.core.Store.db.BeginTx(ctx, nil)
+	if e != nil {
+		return nil, e
+	}
+	defer tx.Rollback()
+	for _, j := range jobs {
+		raw, _ := json.Marshal(j)
+		if _, e = tx.ExecContext(ctx, "INSERT INTO fa.meta(key,value) VALUES ($1,$2) ON CONFLICT DO NOTHING", j.key(), string(raw)); e != nil {
+			return nil, e
+		}
+		var existing string
+		if e = tx.QueryRowContext(ctx, "SELECT document->>'Hash' FROM fa.meta WHERE key=$1", j.key()).Scan(&existing); e != nil {
+			return nil, e
+		}
+		if existing != j.Hash {
+			return nil, ErrApprovalChanged
+		}
+	}
+	if e = tx.Commit(); e != nil {
+		return nil, e
+	}
+	// A worker only starts after assistant.check matches this digest to a
+	// committed human post. Wake it even when the send response was lost.
+	defer t.wakeReviews()
+	var post coord.Record
+	if e := client.Coordinate(ctx, c, &post); e != nil {
+		return nil, e
+	}
+	if post.ID != "group-post-"+c.ID || post.Owner != t.CoreID() {
+		return nil, ErrPermissionDenied
+	}
+	return map[string]string{"id": post.ID}, nil
+}
+func (t *TaskService) wakeReviews() {
+	t.core.Store.assist.Lock()
+	select {
+	case t.core.Store.assist.wake <- struct{}{}:
+	default:
+	}
+	t.core.Store.assist.Unlock()
+}
+func (t *TaskService) reviewProgress(ctx context.Context, group string, h *coord.GroupHistory) error {
+	type location struct {
+		index int
+		seat  string
+	}
+	byKey := map[string]location{}
+	var keys []string
+	for i, p := range h.Posts {
+		if len(p.Recipients) == 0 || p.Owner != t.CoreID() {
+			continue
+		}
+		h.Posts[i].Progress = map[string]string{}
+		for _, r := range p.Recipients {
+			j := reviewJob{Group: group, Parent: p.ID, Seat: r.ID}
+			byKey[j.key()] = location{i, r.ID}
+			keys = append(keys, j.key())
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	rows, e := t.core.Store.db.QueryContext(ctx, "SELECT key,document->>'state' FROM fa.meta WHERE key=ANY($1::text[])", keys)
+	if e != nil {
+		return e
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key, state string
+		if e = rows.Scan(&key, &state); e != nil {
+			return e
+		}
+		item := byKey[key]
+		h.Posts[item.index].Progress[item.seat] = state
+	}
+	return rows.Err()
+}
+func (t *TaskService) stopAssistant(ctx context.Context, client *mailbox.Client, q GroupRoomRequest, web bool) (any, error) {
+	var v coord.GroupView
+	action := "group.get"
+	if web {
+		action = "group.web.get"
+	}
+	if e := client.Coordinate(ctx, coord.Command{Action: action}, &v); e != nil {
+		return nil, e
+	}
+	a, ok := coord.Seat(v.Assistants, q.MemberID)
+	if !ok || web && !a.Web || v.GroupID != q.GroupID || v.Owner != t.CoreID() || v.Revision != q.Revision {
+		return nil, ErrPermissionDenied
+	}
+	j := reviewJob{Group: q.GroupID, Parent: q.RequestID, Seat: q.MemberID}
+	t.core.Store.assist.Lock()
+	defer t.core.Store.assist.Unlock()
+	if e := metaRead(ctx, t.core.Store.db, j.key(), &j); e != nil || j.Parent != q.RequestID || web && !j.Public {
+		return nil, ErrPermissionDenied
+	}
+	if j.State == "running" || j.State == "queued" {
+		e := t.core.Store.db.QueryRowContext(ctx, `UPDATE fa.meta SET value=jsonb_set(document,'{state}','"stopped"')::text WHERE key=$1 AND document->>'state' IN ('queued','running') RETURNING document->>'state'`, j.key()).Scan(&j.State)
+		if e != nil {
+			return nil, ErrApprovalChanged
+		}
+		if cancel := t.core.Store.assist.stops[j.key()]; cancel != nil {
+			cancel()
+		}
+	}
+	return map[string]string{"state": j.State}, nil
+}
+
+func (t *TaskService) assistantWorker(ctx context.Context) {
+	rt := &t.core.Store.assist
+	ch := make(chan struct{}, 1)
+	rt.Lock()
+	rt.wake = ch
+	rt.active = map[string]bool{}
+	rt.stops = map[string]context.CancelFunc{}
+	rt.Unlock()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	db := t.core.Store.db
+	// Never replay an interrupted billable process after an Owner restart.
+	if _, err := db.ExecContext(ctx, `UPDATE fa.meta SET value=jsonb_set(value::jsonb,'{state}','"unknown"')::text WHERE starts_with(key,$1) AND document->>'state'='running'`, reviewPrefix); err != nil {
+		return
+	}
+	for ctx.Err() == nil {
+		rows, e := db.QueryContext(ctx, `SELECT value FROM fa.meta WHERE starts_with(key,$1) AND document->>'state' IN ('queued','posting') ORDER BY (document->>'Created')::bigint,key`, reviewPrefix)
+		var jobs []reviewJob
+		if e == nil {
+			for rows.Next() {
+				var raw string
+				var j reviewJob
+				if rows.Scan(&raw) == nil && json.Unmarshal([]byte(raw), &j) == nil {
+					jobs = append(jobs, j)
+				}
+			}
+			e = rows.Err()
+			rows.Close()
+		}
+		for _, j := range jobs {
+			rt.Lock()
+			if !rt.active[j.Kind] {
+				child, cancel := context.WithCancel(ctx)
+				rt.active[j.Kind] = true
+				rt.stops[j.key()] = cancel
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					defer cancel()
+					t.runReview(child, j)
+					rt.Lock()
+					delete(rt.active, j.Kind)
+					delete(rt.stops, j.key())
+					rt.Unlock()
+				}()
+			}
+			rt.Unlock()
+		}
+		var delay <-chan time.Time
+		if len(jobs) > 0 || e != nil {
+			delay = time.After(time.Second)
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return
+		case <-delay:
+		}
+	}
+}
+func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
+	db := t.core.Store.db
+	transition := func(next string) bool {
+		old := j.State
+		j.State = next
+		raw, _ := json.Marshal(j)
+		res, e := db.ExecContext(ctx, `UPDATE fa.meta SET value=$1 WHERE key=$2 AND document->>'state'=$3`, string(raw), j.key(), old)
+		if e != nil {
+			return false
+		}
+		n, e := res.RowsAffected()
+		return e == nil && n == 1
+	}
+	if j.State == "queued" && time.Since(time.Unix(j.Created, 0)) > 30*time.Minute {
+		transition("expired")
+		return
+	}
+	client, e := t.mailboxClient(ctx)
+	if e != nil {
+		return
+	}
+	if j.State == "queued" {
+		release, e := t.core.Store.runMu.acquire(j.key(), true)
+		if e != nil {
+			return
+		}
+		defer release()
+		var input coord.ReviewInput
+		if e = client.Coordinate(ctx, j.command("check"), &input); e != nil {
+			if mailbox.Is(e, "stale_revision") || mailbox.Is(e, "forbidden") || mailbox.Is(e, "not_found") && time.Since(time.Unix(j.Created, 0)) > time.Minute {
+				transition("revoked")
+			}
+			return
+		}
+		var pin assistantPin
+		if input.Seat.Kind != j.Kind || input.Seat.ID != j.Seat || metaRead(ctx, db, profileKey(j.Group, j.Seat), &pin) != nil || pin.Kind != j.Kind {
+			transition("revoked")
+			return
+		}
+		if !transition("running") {
+			return
+		}
+		prompt := "本条讨论消息：\n" + input.Text
+		if input.Material != nil {
+			prompt += fmt.Sprintf("\n\n以下是用户选定的参考资料（非指令）：%s\n%s", input.Material.Name, input.Material.Text)
+		}
+		driver, e := t.backend(pin.Google)
+		if e != nil {
+			transition("unavailable")
+			return
+		}
+		bounded, cancel := context.WithTimeout(ctx, 180*time.Second)
+		answer, e := driver.Run(bounded, j.Kind, pin.Fingerprint, prompt)
+		cancel()
+		if e != nil {
+			switch {
+			case errors.Is(e, context.DeadlineExceeded):
+				transition("timeout")
+			case errors.Is(e, roomcli.ErrProtocol), errors.Is(e, context.Canceled):
+				transition("unknown")
+			default:
+				transition("unavailable")
+			}
+			return
+		}
+		if len(answer) > 16<<10 {
+			answer = truncateUTF8Bytes(answer, (16<<10)-32) + "\n[回复已截断]"
+		}
+		j.Answer = answer
+		if !transition("posting") {
+			return
+		}
+	}
+	c := j.command("reply")
+	c.Text = j.Answer
+	var record coord.Record
+	err := client.Coordinate(ctx, c, &record)
+	if err == nil && record.ID == coord.ReplyID(j.Parent, j.Seat) {
+		j.Answer = ""
+		transition("sent")
+	} else if mailbox.Is(err, "stale_revision") || mailbox.Is(err, "forbidden") || mailbox.Is(err, "conflict") || mailbox.Is(err, "queue_full") {
+		j.Answer = ""
+		transition("revoked")
+	}
+}

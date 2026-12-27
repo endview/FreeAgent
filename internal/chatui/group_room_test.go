@@ -81,6 +81,7 @@ func TestPublicGroupRoomRealBrowser(t *testing.T) {
 		return harness.ModelResponse{Content: "已收到讨论室点名。"}, nil
 	})
 	runPublicBrowser(t, "browser-public-group.cjs", model, func(f *publicFixture) {
+		installReviewFixtures(t)
 		pairGroupFixture(t, f)
 		_, err := f.ui.tasks.NewSpace(t.Context(), "讨论室专用空间", harness.SpaceSourceLocal, "", "")
 		if err != nil {

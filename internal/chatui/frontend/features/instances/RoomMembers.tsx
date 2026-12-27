@@ -3,7 +3,8 @@ import { Check, Search, Settings2, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { RoomGroup } from "./DiscussionPage";
 
-import { AvatarPicker, type HostPortrait } from "./Avatar";
+import { AvatarPicker, MemberMark, type HostPortrait } from "./Avatar";
+import { providers } from "./RoomAssistants";
 
 export type MemberInfo = HostPortrait & { state?: string };
 
@@ -31,7 +32,10 @@ export function RoomMembers({
   compact: boolean;
 }) {
   const [query, setQuery] = useState("");
-  const members = group.members ?? [];
+  const members = [
+    ...(group.members ?? []),
+    ...(group.assistants ?? []).map((a) => a.id),
+  ];
   const visible = members.filter(
     (id) =>
       label(id).toLowerCase().includes(query.trim().toLowerCase()) ||
@@ -72,6 +76,7 @@ export function RoomMembers({
         {!visible.length && <p>没有匹配的成员</p>}
         {visible.map((id) => {
           const i = instances.find((i) => i.core_id === id);
+          const assistant = group.assistants?.find((a) => a.id === id);
           const name = label(id),
             selected = targets.includes(id);
           const duplicate = members.some((k) => k !== id && label(k) === name);
@@ -81,23 +86,43 @@ export function RoomMembers({
               title={id}
               className={"member-row" + (selected ? " picked" : "")}
             >
-              <AvatarPicker
-                id={id}
-                name={name}
-                room={group}
-                host={i}
-                saved={update}
-              />
+              {assistant ? (
+                <MemberMark
+                  id={id}
+                  name={name}
+                  host={{ core_id: id, avatar_id: assistant.avatar }}
+                />
+              ) : (
+                <AvatarPicker
+                  id={id}
+                  name={name}
+                  room={group}
+                  host={i}
+                  saved={update}
+                />
+              )}
               <label>
                 <input
                   type="checkbox"
                   className="sr-only"
                   checked={selected}
-                  disabled={disabled}
+                  disabled={
+                    disabled ||
+                    (!!assistant &&
+                      (assistant.paused || group.self !== group.owner))
+                  }
                   onChange={() => toggle(id)}
                 />
                 <span className="member-name">
                   <strong>{name}</strong>
+                  {assistant && (
+                    <small>
+                      {providers[assistant.kind]}
+                      {assistant.paused || group.self !== group.owner
+                        ? " · 不可点名"
+                        : ""}
+                    </small>
+                  )}
                   {i?.responsibility && (
                     <small title={i.responsibility}>{i.responsibility}</small>
                   )}

@@ -1,0 +1,168 @@
+.assistant-picker[data-slot="dialog-content"] {
+  width: min(32rem, calc(100vw - 24px));
+  min-width: 0;
+  max-width: calc(100vw - 24px);
+  grid-template-columns: minmax(0, 1fr);
+  transition-property: opacity, transform;
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+.assistant-rows section {
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.assistant-main,
+.assistant-options,
+.assistant-options > div,
+.assistant-review label,
+.assistant-progress {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.assistant-main > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.assistant-main strong,
+.assistant-review strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.assistant-main small,
+.assistant-review span,
+.assistant-ref,
+.assistant-progress {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.assistant-options {
+  flex-wrap: wrap;
+  margin: 10px 0 0 40px;
+}
+.agy-auth {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0 40px;
+  font-size: 13px;
+}
+.agy-line,
+.agy-method,
+.agy-line a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.agy-line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.agy-line a {
+  color: var(--primary);
+  font-weight: 600;
+}
+.agy-line a:hover {
+  text-decoration: underline;
+}
+.agy-method {
+  padding: 3px;
+  gap: 2px;
+  background: var(--muted);
+  border-radius: var(--radius);
+}
+.agy-method button {
+  padding: 6px 9px;
+  border-radius: 5px;
+  color: var(--muted-foreground);
+}
+.agy-method button[aria-pressed="true"] {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.agy-auth :is(button, a, input):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.agy-line > input,
+.assistant-options > input {
+  min-width: 0;
+  flex: 1 1 8rem;
+  padding: 6px 9px;
+  font-size: 14px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+}
+.assistant-options > div {
+  flex-wrap: wrap;
+}
+.assistant-options label,
+.assistant-review label {
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.assistant-icons button {
+  padding: 5px;
+  border-radius: 5px;
+  color: var(--muted-foreground);
+}
+.assistant-icons button[aria-pressed="true"] {
+  color: var(--accent-foreground);
+  background: var(--accent);
+  outline: 1px solid var(--ring);
+}
+.assistant-review {
+  overflow-wrap: anywhere;
+}
+.assistant-review blockquote,
+.assistant-ref {
+  padding: 6px 10px;
+  border-left: 2px solid var(--ring);
+  white-space: pre-wrap;
+  max-height: 18dvh;
+  overflow: auto;
+}
+.assistant-review > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.assistant-progress {
+  margin-top: 6px;
+}
+.assistant-progress button {
+  margin-left: 10px;
+  color: var(--foreground);
+  text-decoration: underline;
+}
+@media (max-width: 520px) {
+  .assistant-picker[data-slot="dialog-content"] {
+    padding: 16px;
+  }
+  .agy-auth {
+    margin-left: 0;
+  }
+  .agy-line > input {
+    font-size: 16px;
+    flex-basis: 100%;
+  }
+  .assistant-options {
+    margin-left: 0;
+  }
+  .assistant-main {
+    gap: 5px;
+  }
+  .assistant-main > button {
+    padding-inline: 7px;
+  }
+}

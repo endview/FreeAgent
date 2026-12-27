@@ -23,6 +23,8 @@ import (
 const Version = "freeagent-coordination-v1"
 
 type Command struct {
+	Assistants     []Assistant    `json:"assistants,omitempty"`
+	Recipients     []Recipient    `json:"recipients,omitempty"`
 	NamesRevision  int64          `json:"names_revision,omitempty"`
 	AvatarRevision int64          `json:"avatar_revision,omitempty"`
 	Upload         *MaterialInput `json:"upload,omitempty"`
@@ -79,6 +81,7 @@ type Job struct {
 	Result          json.RawMessage `json:"result,omitempty"`
 }
 type Room struct {
+	Assistants     []Assistant       `json:"assistants,omitempty"`
 	MemberAvatars  map[string]string `json:"member_avatars,omitempty"`
 	AvatarRevision int64             `json:"avatar_revision,omitempty"`
 	MemberNames    map[string]string `json:"member_names,omitempty"`
@@ -90,6 +93,10 @@ type Room struct {
 	Web            bool              `json:"web,omitempty"`
 }
 type Post struct {
+	ReviewHash   string       `json:"review_hash,omitempty"`
+	Recipients   []Recipient  `json:"recipients,omitempty"`
+	Author       *Assistant   `json:"assistant,omitempty"`
+	PublicOrigin bool         `json:"public_origin,omitempty"`
 	Material     *MaterialRef `json:"material,omitempty"`
 	UseTools     bool         `json:"use_tools,omitempty"`
 	RoomRevision int64        `json:"room_revision,omitempty"`
@@ -484,6 +491,8 @@ func (s *Server) Command(ctx context.Context, core string, c Command) (any, erro
 		}
 		p := Post{Room: room.ID, Root: c.ID, Text: c.Text, Targets: c.Targets, Kind: "human"}
 		if c.roomPost != nil {
+			p.ReviewHash = c.roomPost.ReviewHash
+			p.Recipients, p.PublicOrigin, p.Author = c.roomPost.Recipients, c.roomPost.PublicOrigin, c.roomPost.Author
 			p.Material, p.UseTools, p.RoomRevision = c.roomPost.Material, c.roomPost.UseTools, c.roomPost.RoomRevision
 		}
 		if c.Parent != "" {
@@ -496,7 +505,7 @@ func (s *Server) Command(ctx context.Context, core string, c Command) (any, erro
 			if prior.Room != room.ID {
 				return nil, fail("forbidden")
 			}
-			if prior.UseTools {
+			if prior.UseTools && p.Author == nil {
 				if !v.Group || prior.RoomRevision != room.Revision || c.Revision != room.Revision {
 					return nil, fail("stale_revision")
 				}
@@ -518,7 +527,7 @@ func (s *Server) Command(ctx context.Context, core string, c Command) (any, erro
 			if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM collaboration.records WHERE kind='post' AND body->>'root'=$1`, p.Root).Scan(&count); err != nil {
 				return nil, err
 			}
-			if count >= 16 {
+			if count >= 16 && !exists {
 				return nil, fail("queue_full")
 			}
 			if v.Paused {

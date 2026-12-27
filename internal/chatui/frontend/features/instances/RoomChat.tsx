@@ -36,6 +36,7 @@ import { api, APIError } from "@/lib/api/client";
 import type { RoomGroup } from "./DiscussionPage";
 import { RoomMembers, type MemberInfo } from "./RoomMembers";
 import { MemberMark } from "./Avatar";
+import { providers, reviewState, type Assistant } from "./RoomAssistants";
 import { roomMentions } from "@/lib/presentation/room-mentions.mjs";
 import {
   RoomMaterials,
@@ -44,6 +45,10 @@ import {
 } from "./RoomMaterials";
 
 type Post = {
+  assistant?: Assistant;
+  parent?: string;
+  recipients?: { id: string; share?: boolean }[];
+  progress?: Record<string, string>;
   id: string;
   owner: string;
   sequence: number;
@@ -122,16 +127,27 @@ export function RoomChat({
   const key = useRef<{ signature: string; id: string } | null>(null),
     anchor = useRef<{ height: number; top: number } | null>(null);
   const unknown: string[] = [];
+  const [share, setShare] = useState<string[]>([]);
+  const available = [
+    ...(group.members ?? []),
+    ...(group.assistants ?? [])
+      .filter((a) => !a.paused && group.self === group.owner)
+      .map((a) => a.id),
+  ];
   const typed: { id: string; start: number; end: number }[] = roomMentions(
     draft,
-    group.members ?? [],
+    available,
     label,
     unknown,
   );
   const targets = [...new Set([...picked, ...typed.map((m) => m.id)])];
+  const assistants = (group.assistants ?? []).filter((a) =>
+    targets.includes(a.id),
+  );
+  const native = targets.filter((id) => group.members?.includes(id));
   useEffect(() => {
-    if (!targets.length) setTools(false);
-  }, [targets.length]);
+    if (!native.length) setTools(false);
+  }, [native.length]);
   const revisionKey = group.revision + ":" + (group.names_revision ?? 0);
   const changed =
     Boolean(draft.trim() || targets.length || source) &&
@@ -180,7 +196,8 @@ export function RoomChat({
           }
           const merged = new Map(old.map((x) => [x.id, x]));
           for (const p of res.posts) merged.set(p.id, p);
-          return merged.size === old.length
+          return merged.size === old.length &&
+            !res.posts.some((p) => p.recipients?.length)
             ? old
             : [...merged.values()].sort((a, b) => a.sequence - b.sequence);
         });
@@ -232,24 +249,51 @@ export function RoomChat({
     } else if (follow.current) el.scrollTop = el.scrollHeight;
   }, [posts]);
   const [review, setReview] = useState(false);
+  const retryAssistant = (post: Post, id: string) => {
+    let text = post.text;
+    for (const m of roomMentions(text, available, label).reverse())
+      text = text.slice(0, m.start) + text.slice(m.end);
+    key.current = null;
+    setDraft(text.trim());
+    setTargets([id]);
+    setTools(false);
+    setShare([]);
+    setRevision(revisionKey);
+    input.current?.focus();
+  };
   const send = async (confirmed = false) => {
     if (blocked || changed || (!draft.trim() && !source)) return;
     if (
-      (unknown.length || (source && targets.length && !useTools)) &&
+      targets.some((id) => !available.includes(id)) ||
+      (assistants.length && targets.length > 15)
+    ) {
+      setError("请核对成员，包含外部助手时最多点名 15 位。");
+      return;
+    }
+    if (
+      (assistants.length ||
+        unknown.length ||
+        (source && native.length && !useTools)) &&
       !confirmed
     ) {
+      setShare([]);
       setReview(true);
       return;
     }
     setReview(false);
     const text = draft.trim(),
-      recipients = [...new Set(targets)],
-      tools = useTools && recipients.length > 0;
+      recipients = native,
+      external = assistants.map((a) => ({
+        id: a.id,
+        share: !!source && !!a.materials && share.includes(a.id),
+      })),
+      tools = useTools && native.length > 0;
     const signature = JSON.stringify([
       group.group_id,
       group.revision,
       text,
       recipients,
+      external,
       source,
       tools,
     ]);
@@ -264,6 +308,7 @@ export function RoomChat({
         request_id: key.current.id,
         text,
         targets: recipients,
+        ...(external.length ? { recipients: external, confirmed } : {}),
         use_tools: tools,
         ...(source?.id
           ? { material_id: source.id }
@@ -362,10 +407,17 @@ export function RoomChat({
                   <li key={p.id} className={me ? "room-me" : "room-them"}>
                     {!me && (
                       <MemberMark
-                        id={p.owner}
-                        name={label(p.owner)}
+                        id={p.assistant?.id ?? p.owner}
+                        name={p.assistant?.name ?? label(p.owner)}
                         room={group}
-                        host={instances.find((i) => i.core_id === p.owner)}
+                        host={
+                          p.assistant
+                            ? {
+                                core_id: p.assistant.id,
+                                avatar_id: p.assistant.avatar,
+                              }
+                            : instances.find((i) => i.core_id === p.owner)
+                        }
                       />
                     )}
                     <div className="room-turn">
@@ -374,15 +426,32 @@ export function RoomChat({
                           {me
                             ? "你"
                             : p.kind === "agent"
-                              ? label(p.owner)
+                              ? (p.assistant?.name ?? label(p.owner))
                               : "管理员 · " + label(p.owner)}
                         </strong>
+                        {p.assistant && (
+                          <span>{providers[p.assistant.kind]}</span>
+                        )}
+                        {p.recipients?.map((r) => (
+                          <span key={r.id}>
+                            @{label(r.id)}
+                            {r.share ? " · 含资料" : ""}
+                          </span>
+                        ))}
                         {p.targets?.map((id) => (
                           <span key={id} title={id}>
                             @{label(id)}
                           </span>
                         ))}
                       </div>
+                      {p.assistant && p.parent && (
+                        <div className="assistant-ref">
+                          回复：
+                          {posts
+                            .find((x) => x.id === p.parent)
+                            ?.text.slice(0, 75) || "原帖"}
+                        </div>
+                      )}
                       {p.text && (
                         <div className="room-message-body">
                           {p.kind === "agent" ? (
@@ -406,6 +475,47 @@ export function RoomChat({
                           </small>
                         </button>
                       )}
+                      {p.recipients?.map((r) => {
+                        const state = p.progress?.[r.id];
+                        if (!state || state === "sent") return null;
+                        return (
+                          <div className="assistant-progress" key={r.id}>
+                            <span>
+                              {label(r.id)} · {reviewState[state] ?? "状态未知"}
+                            </span>
+                            {["queued", "running"].includes(state) ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void api("group-room/assistant-stop", {
+                                    group_id: group.group_id,
+                                    revision: group.revision,
+                                    parent: p.id,
+                                    seat: r.id,
+                                  })
+                                    .then(() => read())
+                                    .catch((e) => setError(e.message))
+                                }
+                              >
+                                停止
+                              </button>
+                            ) : (
+                              state !== "posting" &&
+                              available.includes(r.id) &&
+                              !draft &&
+                              !source &&
+                              !targets.length && (
+                                <button
+                                  type="button"
+                                  onClick={() => retryAssistant(p, r.id)}
+                                >
+                                  重新询问
+                                </button>
+                              )
+                            )}
+                          </div>
+                        );
+                      })}
                       {!!p.used_tools?.length && (
                         <div className="room-trace" aria-label="已使用工具">
                           {p.used_tools.map((n) => (
@@ -447,9 +557,7 @@ export function RoomChat({
                 <Button
                   variant="outline"
                   onClick={() => {
-                    setTargets((v) =>
-                      v.filter((id) => group.members?.includes(id)),
-                    );
+                    setTargets((v) => v.filter((id) => available.includes(id)));
                     setRevision(revisionKey);
                   }}
                 >
@@ -495,7 +603,7 @@ export function RoomChat({
               )}
               {/(^|\s)[@＠]$/u.test(draft) && (
                 <div className="room-selected" aria-label="点名候选">
-                  {(group.members ?? [])
+                  {available
                     .filter((id) => !targets.includes(id))
                     .slice(0, 5)
                     .map((id) => (
@@ -575,7 +683,7 @@ export function RoomChat({
                   aria-label="本次允许查阅"
                   title="搜索房间记录、读取本条消息的资料"
                   aria-pressed={useTools && targets.length > 0}
-                  disabled={blocked || !targets.length}
+                  disabled={blocked || !native.length}
                   onClick={() => {
                     mark();
                     setTools((v) => !v);
@@ -664,7 +772,7 @@ export function RoomChat({
                   order: post.sequence,
                   title:
                     post.kind === "agent"
-                      ? label(post.owner)
+                      ? (post.assistant?.name ?? label(post.owner))
                       : post.owner === group.self
                         ? "你"
                         : "管理员 · " + label(post.owner),
@@ -675,11 +783,17 @@ export function RoomChat({
                     ) : (
                       <AtSign size={16} />
                     ),
-                  label: post.targets?.length
-                    ? "点名 " + post.targets.length + " 位成员"
-                    : post.kind === "agent"
-                      ? "Core 回复"
-                      : "发言",
+                  label:
+                    post.targets?.length || post.recipients?.length
+                      ? "点名 " +
+                        ((post.targets?.length ?? 0) +
+                          (post.recipients?.length ?? 0)) +
+                        " 位成员"
+                      : post.kind === "agent"
+                        ? post.assistant
+                          ? providers[post.assistant.kind]
+                          : "Core 回复"
+                        : "发言",
                   status: "done",
                   duration: post.used_tools?.length
                     ? "工具 " + post.used_tools.length
@@ -689,7 +803,9 @@ export function RoomChat({
                   const post = posts[i];
                   return (
                     <div className="delegation-detail">
-                      <strong>{label(post.owner)}</strong>
+                      <strong>
+                        {post.assistant?.name ?? label(post.owner)}
+                      </strong>
                       {post.targets?.length ? (
                         <p>
                           {post.targets.map((id) => "@" + label(id)).join(" ")}
@@ -723,7 +839,11 @@ export function RoomChat({
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>
-                  {unknown.length ? "有未识别的点名" : "本次允许查阅资料吗？"}
+                  {assistants.length
+                    ? "确认发送给外部助手"
+                    : unknown.length
+                      ? "有未识别的点名"
+                      : "本次允许查阅资料吗？"}
                 </DialogTitle>
                 <DialogDescription className="break-all">
                   {unknown.length > 0 &&
@@ -735,10 +855,42 @@ export function RoomChat({
                     : "未选中成员，不会调用模型。"}
                   {source &&
                     !useTools &&
-                    targets.length > 0 &&
-                    "全房间可见，未授权模型读取资料。"}
+                    native.length > 0 &&
+                    "全房间可见，原生 Core 未获准查阅资料。"}
+                  {!!assistants.length &&
+                    "外部助手只收到本条正文和勾选的资料，可能产生费用。原帖、资料和回复对全房间可见。"}
                 </DialogDescription>
               </DialogHeader>
+              {!!assistants.length && (
+                <div className="assistant-review">
+                  <blockquote>{draft.trim() || "仅发送选中资料"}</blockquote>
+                  {assistants.map((a) => (
+                    <div key={a.id}>
+                      <strong>
+                        {a.name} · {providers[a.kind]}
+                      </strong>
+                      {source && a.materials ? (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={share.includes(a.id)}
+                            onChange={(e) =>
+                              setShare(
+                                e.target.checked
+                                  ? [...share, a.id]
+                                  : share.filter((id) => id !== a.id),
+                              )
+                            }
+                          />
+                          同时发送 {source.name}
+                        </label>
+                      ) : (
+                        <span>仅正文</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="group-actions">
                 {unknown.length > 0 && (
                   <Button
@@ -750,7 +902,7 @@ export function RoomChat({
                     重新选人
                   </Button>
                 )}
-                {source && !useTools && targets.length > 0 && (
+                {source && !useTools && native.length > 0 && (
                   <Button
                     disabled={blocked || changed}
                     onClick={() => {
@@ -763,10 +915,19 @@ export function RoomChat({
                 )}
                 <Button
                   variant="outline"
-                  disabled={blocked || changed}
+                  disabled={
+                    blocked ||
+                    changed ||
+                    (!draft.trim() &&
+                      assistants.some((a) => !share.includes(a.id)))
+                  }
                   onClick={() => void send(true)}
                 >
-                  {unknown.length ? "保留文字并发送" : "仅共享并发送"}
+                  {assistants.length
+                    ? "确认发送"
+                    : unknown.length
+                      ? "保留文字并发送"
+                      : "仅共享并发送"}
                 </Button>
               </div>
             </DialogContent>

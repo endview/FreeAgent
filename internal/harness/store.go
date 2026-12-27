@@ -36,6 +36,7 @@ type Store struct {
 	coreID              string
 	mailboxWorkerMu     sync.Mutex
 	mailboxWorkerActive bool
+	assist              assistantRuntime
 	mailboxLifecycleMu  sync.Mutex
 	mailboxParent       context.Context
 	mailboxStop         func()

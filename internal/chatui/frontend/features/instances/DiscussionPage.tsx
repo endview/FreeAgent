@@ -14,6 +14,7 @@ import { Choice } from "@/components/Choice";
 import { useRuntime } from "@/lib/store/runtime";
 import { api, remote } from "@/lib/api/client";
 import { RoomChat } from "./RoomChat";
+import { RoomAssistants, type Assistant } from "./RoomAssistants";
 import { CreateCore, type CoreDefaults } from "./CreateCore";
 import {
   EnrollMember,
@@ -25,6 +26,8 @@ import { Loading, Result, useResource } from "@/features/settings/shared";
 import "./discussion.css";
 
 export type RoomGroup = {
+  agy_google?: boolean;
+  assistants?: Assistant[];
   member_avatars?: Record<string, string>;
   avatar_revision?: number;
   member_names?: Record<string, string>;
@@ -104,10 +107,16 @@ export function GroupSettings({
   return (
     <section className="group-pane" aria-label="讨论室成员设置">
       <h2>讨论室成员</h2>
+      <RoomAssistants
+        group={value}
+        refresh={async () => {
+          await reload();
+        }}
+      />
       {value.state !== "ready" && <p role="status">{status[value.state]}</p>}
       {value.state === "unpaired" && !remote && (
         <p className="form-hint">
-          在默认 Core 的本机入口启动协作邮箱，再为每位成员选择同一邮箱。
+          尚未建立协作连接。首次加入外部助手时将自动准备本机连接。
         </p>
       )}
       {(value.state === "unavailable" ||
@@ -496,7 +505,9 @@ export default function DiscussionPage({
               <h1>{value?.state === "ready" ? "Core 群聊" : "讨论室"}</h1>
               {value?.state === "ready" && (
                 <small>
-                  {value.members?.length ?? 0} 位成员
+                  {(value.members?.length ?? 0) +
+                    (value.assistants?.length ?? 0)}{" "}
+                  位成员
                   {value.paused ? " · 已暂停" : ""}
                 </small>
               )}
@@ -504,6 +515,7 @@ export default function DiscussionPage({
           </div>
           <div className="group-actions">
             {!remote && <LocalRoom />}
+            <RoomAssistants group={value} refresh={refresh} />
             {enrollment?.access.enabled && (
               <Button
                 variant="ghost"
@@ -559,6 +571,7 @@ export default function DiscussionPage({
             <MessagesSquare aria-hidden="true" />
           </div>
           {!remote && <LocalRoom />}
+          <RoomAssistants group={value} refresh={refresh} />
           {enrollment?.access.first_room ? (
             <>
               <h2>添加第一位讨论成员</h2>
@@ -639,7 +652,11 @@ export default function DiscussionPage({
         <RoomChat
           key={value.group_id}
           group={value}
-          label={(id) => value.member_names?.[id] || memberName(id, roster)}
+          label={(id) =>
+            value.assistants?.find((a) => a.id === id)?.name ||
+            value.member_names?.[id] ||
+            memberName(id, roster)
+          }
           refresh={refresh}
           update={setValue}
           libraryRequest={libraryRequest}
