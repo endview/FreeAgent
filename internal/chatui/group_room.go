@@ -15,6 +15,27 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 	var op string
 	var q harness.GroupRoomRequest
 	switch r.URL.Path {
+	case "/api/group-room/assistants/account":
+		w.Header().Set("Cache-Control", "no-store")
+		if _, remote := publicRequestFrom(r.Context()); remote || r.Method != "POST" {
+			http.NotFound(w, r)
+			return true
+		}
+		var cmd roomcli.AccountRequest
+		r.Body = http.MaxBytesReader(w, r.Body, 2048)
+		if !s.readBody(w, r, &cmd) {
+			return true
+		}
+		state, e := s.tasks.AssistantLogin(s.ctx, r.Context(), r.Header.Get("X-FreeAgent-Client"), cmd)
+		switch e {
+		case nil:
+			s.writeJSON(w, 200, state)
+		case roomcli.ErrAccountExpired, roomcli.ErrAccountBusy, roomcli.ErrMissing, roomcli.ErrProfile, roomcli.ErrChanged, roomcli.ErrUnsafe, roomcli.ErrPath, roomcli.ErrVersion:
+			s.writeError(w, 409, "assistant_login", e.Error())
+		default:
+			s.writeError(w, 409, "assistant_login", roomcli.ErrAccountLogin.Error())
+		}
+		return true
 	case "/api/group-room/assistants/google":
 		if _, remote := publicRequestFrom(r.Context()); remote || r.Method != "POST" {
 			http.NotFound(w, r)
@@ -45,13 +66,14 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 		}
 		if r.Method == "POST" {
 			var probe struct {
-				Kind   string `json:"kind"`
-				Google bool   `json:"google,omitempty"`
+				Account bool   `json:"account,omitempty"`
+				Kind    string `json:"kind"`
+				Google  bool   `json:"google,omitempty"`
 			}
 			if !s.readBody(w, r, &probe) {
 				return true
 			}
-			status, err := s.tasks.ProbeAssistant(r.Context(), probe.Kind, probe.Google)
+			status, err := s.tasks.ProbeAssistant(r.Context(), probe.Kind, probe.Google, probe.Account)
 			if err != nil {
 				s.writeError(w, 403, "local_only", "请从本机检测助手。")
 			} else {
@@ -61,6 +83,7 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 		}
 		if r.Method == "PUT" {
 			var change struct {
+				Accounts       map[string]bool    `json:"cli_accounts,omitempty"`
 				Google         bool               `json:"google,omitempty"`
 				GroupID        string             `json:"group_id"`
 				Revision       int64              `json:"revision"`
@@ -90,6 +113,7 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 			}
 			op = "assistants"
 			q.Google = change.Google
+			q.Accounts = change.Accounts
 			q.NamesRevision, q.AvatarRevision = change.NamesRevision, change.AvatarRevision
 			q.GroupID, q.Revision, q.Assistants, q.Confirmed = change.GroupID, change.Revision, *change.Assistants, true
 		}

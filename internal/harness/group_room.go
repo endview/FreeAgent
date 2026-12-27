@@ -11,6 +11,7 @@ import (
 
 // GroupRoomRequest is deliberately not a coordination or attach command.
 type GroupRoomRequest struct {
+	Accounts       map[string]bool      `json:"-"`
 	Google         bool                 `json:"-"`
 	Assistants     []coord.Assistant    `json:"assistants,omitempty"`
 	Recipients     []coord.Recipient    `json:"recipients,omitempty"`
@@ -97,10 +98,16 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 			}
 		} else if v.Owner == tasks.CoreID() {
 			for _, a := range v.Assistants {
-				if a.Kind == "agy" {
-					var pin assistantPin
-					if metaRead(ctx, tasks.core.Store.db, profileKey(v.GroupID, a.ID), &pin) == nil {
+				var pin assistantPin
+				if metaRead(ctx, tasks.core.Store.db, profileKey(v.GroupID, a.ID), &pin) == nil {
+					if a.Kind == "agy" {
 						v.Google = pin.Google
+					}
+					if pin.Login != "" {
+						if v.Accounts == nil {
+							v.Accounts = map[string]bool{}
+						}
+						v.Accounts[a.Kind] = true
 					}
 				}
 			}

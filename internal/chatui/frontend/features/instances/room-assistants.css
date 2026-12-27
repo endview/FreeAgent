@@ -67,6 +67,21 @@
 .agy-line a:hover {
   text-decoration: underline;
 }
+.assistant-auth-flow {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+}
+.assistant-auth-flow code {
+  font:
+    600 19px/1.5 ui-monospace,
+    monospace;
+  user-select: all;
+}
+.assistant-auth-flow small {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
 .agy-method {
   padding: 3px;
   gap: 2px;

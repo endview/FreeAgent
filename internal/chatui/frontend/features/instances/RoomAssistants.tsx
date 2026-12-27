@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { api, remote } from "@/lib/api/client";
 import type { RoomGroup } from "./DiscussionPage";
 import { MemberMark, professional } from "./Avatar";
+import { RoomAccount } from "./RoomAccount";
 import "./room-assistants.css";
 
 export const providers = {
@@ -64,6 +65,8 @@ export function RoomAssistants({
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState("");
   const [google, setGoogle] = useState(true);
+  const [accounts, setAccounts] = useState({ codex: true, claude: true });
+  const [authorizing, setAuthorizing] = useState("");
   const [connected, setConnected] = useState(false);
   const [login, setLogin] = useState<Login>();
   const submitted = useRef("");
@@ -86,6 +89,7 @@ export function RoomAssistants({
     };
   }, [login]);
   const close = () => {
+    setAuthorizing("");
     setBase(undefined);
     setProblem("");
     setCode("");
@@ -108,6 +112,11 @@ export function RoomAssistants({
       setGoogle(
         g.assistants?.some((a) => a.kind === "agy") ? !!g.agy_google : true,
       );
+      const useAccount = (kind: "codex" | "claude") =>
+        g.assistants?.some((a) => a.kind === kind)
+          ? !!g.cli_accounts?.[kind]
+          : true;
+      setAccounts({ codex: useAccount("codex"), claude: useAccount("claude") });
       const profile = await api<{ connected?: boolean }>(googlePath, {
         action: "status",
       }).catch(() => ({ connected: false }));
@@ -135,6 +144,7 @@ export function RoomAssistants({
           avatar_revision: base.avatar_revision ?? 0,
           assistants: draft,
           google,
+          cli_accounts: accounts,
           confirmed: true,
         },
         "PUT",
@@ -153,6 +163,7 @@ export function RoomAssistants({
     try {
       const result = await api<Probe>("group-room/assistants", {
         kind,
+        account: kind !== "agy" && accounts[kind],
         google: kind === "agy" && google,
       });
       setChecks((old) => ({ ...old, [kind]: result }));
@@ -236,6 +247,7 @@ export function RoomAssistants({
                     ),
                   );
                 const mark = a?.id || kind;
+                const personal = kind !== "agy" && accounts[kind];
                 return (
                   <section key={kind}>
                     <div className="assistant-main">
@@ -265,14 +277,16 @@ export function RoomAssistants({
                                   : a.id
                                     ? "已加入"
                                     : "待加入"
-                                : requirements[kind]}
+                                : personal
+                                  ? "仅本机本人使用"
+                                  : requirements[kind]}
                         </small>
                       </div>
                       {!(kind === "agy" && google && !connected) && (
                         <Button
                           type="button"
                           variant="ghost"
-                          disabled={!!busy}
+                          disabled={!!busy || !!authorizing}
                           aria-label={"检测 " + providers[kind]}
                           title="检测本机环境"
                           onClick={() => void probe(kind)}
@@ -317,6 +331,21 @@ export function RoomAssistants({
                       )}
                     </div>
 
+                    {kind !== "agy" && (
+                      <RoomAccount
+                        kind={kind}
+                        account={personal}
+                        joined={!!a}
+                        locked={!!busy || !!authorizing || !!login}
+                        onMode={(mode) => {
+                          setAccounts((prev) => ({ ...prev, [kind]: mode }));
+                          setChecks((prev) => ({ ...prev, [kind]: undefined }));
+                          setProblem("");
+                        }}
+                        onBusy={(v) => setAuthorizing(v ? kind : "")}
+                        onReady={() => void probe(kind)}
+                      />
+                    )}
                     {kind === "agy" && (
                       <div className="agy-auth">
                         <div className="agy-line">
@@ -498,18 +527,20 @@ export function RoomAssistants({
                               ["web", "允许公网点名"],
                               ["paused", "暂停"],
                             ] as const
-                          ).map(([id, title]) => (
-                            <label key={id}>
-                              <input
-                                type="checkbox"
-                                checked={!!a[id]}
-                                onChange={(e) =>
-                                  edit({ [id]: e.target.checked })
-                                }
-                              />
-                              {title}
-                            </label>
-                          ))}
+                          )
+                            .filter(([id]) => id !== "web" || !personal)
+                            .map(([id, title]) => (
+                              <label key={id}>
+                                <input
+                                  type="checkbox"
+                                  checked={!!a[id]}
+                                  onChange={(e) =>
+                                    edit({ [id]: e.target.checked })
+                                  }
+                                />
+                                {title}
+                              </label>
+                            ))}
                         </div>
                       </div>
                     )}
@@ -526,6 +557,7 @@ export function RoomAssistants({
                 disabled={
                   !!busy ||
                   !!login ||
+                  !!authorizing ||
                   JSON.stringify(draft) ===
                     JSON.stringify(base.assistants ?? []) ||
                   draft.some((a) => !a.name.trim())

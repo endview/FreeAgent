@@ -15,6 +15,7 @@ import (
 func (s *Server) groupRoomID() string { return "group-room-" + s.Mailbox.CoordID }
 
 type GroupView struct {
+	Accounts       map[string]bool   `json:"cli_accounts,omitempty"`
 	Google         bool              `json:"agy_google,omitempty"` // Set only by the local hosting Core.
 	Assistants     []Assistant       `json:"assistants,omitempty"`
 	MemberAvatars  map[string]string `json:"member_avatars,omitempty"`

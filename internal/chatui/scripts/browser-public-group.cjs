@@ -115,6 +115,23 @@ const { chromium } = require("playwright");
     await desk.unroute(authURL);
     await desk.unroute(checkURL);
     for (const name of ["Codex CLI","Claude Code"]) {
+      const isCodex=name==="Codex CLI";
+      const row=picker.locator("section").filter({hasText:name});
+      await button(row,isCodex?"登录 ChatGPT":"启动 Claude Code 登录").click();
+      await row.getByRole("link").waitFor();
+      const link=await row.getByRole("link").getAttribute("href");
+      assert.equal(new URL(link).hostname,isCodex?"auth.openai.com":"claude.ai");
+      if(isCodex)await row.getByText("DEMO-ONLY",{exact:true}).waitFor();
+      if(shot)await desk.screenshot({path:path.join(shot,isCodex?"codex-login.png":"claude-login.png"),animations:"disabled"});
+      await button(row,"加入").click();
+      assert.equal(await row.getByLabel("允许公网点名").count(),0);
+      await button(row,"移出").click();
+      await button(row,"断开登录").click();
+      await button(row,"确认断开").click();
+      await button(row,isCodex?"登录 ChatGPT":"启动 Claude Code 登录").waitFor();
+      await button(row,isCodex?"已有 CLI 登录":"API Key").click();
+    }
+    for (const name of ["Codex CLI","Claude Code"]) {
       await button(picker,"检测 "+name).click();
       await button(picker,"加入").click();
       const option=picker.locator("section").filter({hasText:name});

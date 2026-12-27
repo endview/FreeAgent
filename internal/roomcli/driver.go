@@ -53,13 +53,17 @@ type Status struct {
 	Reason      string `json:"reason,omitempty"`
 	Fingerprint string `json:"-"`
 }
-type Driver struct{ Google *Google }
+type Driver struct {
+	Google  *Google
+	Account *Account
+}
 type profile struct {
 	path, kind, dir string
 	env             []string
 	google          *Google
 	googleHome      string
 	login           bool
+	accountID       string
 }
 
 func resolve(kind string) (profile, func(), error) {
@@ -122,12 +126,14 @@ func resolve(kind string) (profile, func(), error) {
 }
 
 type wire struct {
-	in       io.WriteCloser
-	out      *bufio.Scanner
-	dir      string
-	authFile string
-	mu       sync.Mutex
-	cancel   atomic.Pointer[func()]
+	pid            int
+	in             io.WriteCloser
+	out            *bufio.Scanner
+	dir            string
+	authFile       string
+	requireChatGPT bool
+	mu             sync.Mutex
+	cancel         atomic.Pointer[func()]
 }
 
 func (w *wire) onInterrupt(fn func()) { w.cancel.Store(&fn) }
@@ -162,7 +168,7 @@ func (p profile) process(ctx context.Context, args []string, interact func(*wire
 	defer tree.Close()
 	scanner := bufio.NewScanner(io.LimitReader(out, 8<<20))
 	scanner.Buffer(nil, 2<<20)
-	w := &wire{in: in, out: scanner, dir: p.dir}
+	w := &wire{in: in, out: scanner, dir: p.dir, pid: cmd.Process.Pid}
 	if p.kind == Codex {
 		for _, entry := range p.env {
 			if home, ok := strings.CutPrefix(entry, "CODEX_HOME="); ok {
@@ -259,6 +265,17 @@ func (d Driver) Probe(ctx context.Context, kind string) Status {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	s := Status{Kind: kind}
+	if d.Account != nil {
+		if d.Google != nil || d.Account.Kind != kind {
+			s.Reason = ErrUnsafe.Error()
+			return s
+		}
+		if !d.Account.use.TryLock() {
+			s.Reason = ErrAccountBusy.Error()
+			return s
+		}
+		defer d.Account.use.Unlock()
+	}
 	if d.Google != nil {
 		if kind != Antigravity {
 			s.Reason = ErrUnsafe.Error()
@@ -274,7 +291,12 @@ func (d Driver) Probe(ctx context.Context, kind string) Status {
 		if digest == "" {
 			e = ErrPath
 		} else if s.Version, e = p.version(ctx); e == nil {
-			_, s.Fingerprint, e = p.invoke(ctx, digest, s.Version, "", "")
+			if d.Account != nil {
+				e = d.Account.attach(&p, digest)
+			}
+			if e == nil {
+				_, s.Fingerprint, e = p.invoke(ctx, digest, s.Version, "", "")
+			}
 		}
 	}
 	if e != nil {
@@ -286,6 +308,15 @@ func (d Driver) Probe(ctx context.Context, kind string) Status {
 }
 
 func (d Driver) Run(ctx context.Context, kind, fingerprint, prompt string) (string, error) {
+	if d.Account != nil {
+		if d.Google != nil || d.Account.Kind != kind {
+			return "", ErrUnsafe
+		}
+		if !d.Account.use.TryLock() {
+			return "", ErrAccountBusy
+		}
+		defer d.Account.use.Unlock()
+	}
 	if prompt == "" || fingerprint == "" {
 		return "", ErrUnsafe
 	}
@@ -298,6 +329,11 @@ func (d Driver) Run(ctx context.Context, kind, fingerprint, prompt string) (stri
 	digest := binaryID(p)
 	if digest == "" || !strings.HasPrefix(fingerprint, digest+":") {
 		return "", ErrChanged
+	}
+	if d.Account != nil {
+		if err := d.Account.attach(&p, digest); err != nil {
+			return "", err
+		}
 	}
 	v, e := p.version(ctx)
 	if e != nil {
@@ -318,6 +354,9 @@ func (p profile) invoke(ctx context.Context, digest, version, expected, prompt s
 		if account == "" {
 			return ErrLogin
 		}
+		if p.accountID != "" {
+			account = p.accountID + "\x00" + account
+		}
 		id := sha256.Sum256([]byte(version + "\x00" + account))
 		fp = digest + ":" + hex.EncodeToString(id[:])
 		if expected != "" && fp != expected {
@@ -327,21 +366,32 @@ func (p profile) invoke(ctx context.Context, digest, version, expected, prompt s
 	}
 	switch p.kind {
 	case Codex:
-		err = p.process(ctx, []string{"app-server", "-c", `model_provider="openai"`}, func(w *wire) error {
+		err = p.process(ctx, p.codexArgs(), func(w *wire) error {
+			w.requireChatGPT = p.accountID != ""
 			var e error
 			text, e = w.codex(prompt, check)
 			return e
 		})
 	case Claude:
-		key := os.Getenv("ANTHROPIC_API_KEY")
-		if strings.TrimSpace(key) == "" {
-			return "", "", ErrClaudeAuth
+		if !strings.HasPrefix(version, "2.") {
+			return "", "", ErrUnsafe
+		}
+		mode := "--bare"
+		var key string
+		if p.accountID != "" {
+			mode = "--safe-mode"
+			key, err = p.claudeIdentity(ctx)
+			if err != nil {
+				return "", "", err
+			}
+		} else {
+			key = os.Getenv("ANTHROPIC_API_KEY")
+			if strings.TrimSpace(key) == "" {
+				return "", "", ErrClaudeAuth
+			}
 		}
 		if e := check(key); e != nil {
 			return "", "", e
-		}
-		if !strings.HasPrefix(version, "2.") {
-			return "", "", ErrUnsafe
 		}
 		if prompt == "" {
 			err = p.process(ctx, []string{"--help"}, func(w *wire) error {
@@ -349,7 +399,7 @@ func (p profile) invoke(ctx context.Context, digest, version, expected, prompt s
 				for w.out.Scan() {
 					flags.WriteString(w.out.Text())
 				}
-				for _, f := range []string{"--bare", "--tools", "--disallowedTools", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"} {
+				for _, f := range []string{mode, "--tools", "--disallowedTools", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"} {
 					if !strings.Contains(flags.String(), f) {
 						return ErrUnsafe
 					}
@@ -358,8 +408,13 @@ func (p profile) invoke(ctx context.Context, digest, version, expected, prompt s
 			})
 			break
 		}
-		p.env = append(p.env, "ANTHROPIC_API_KEY="+key)
-		err = p.process(ctx, []string{"-p", "--bare", "--output-format", "json", "--no-session-persistence", "--tools", "", "--disallowedTools", "mcp__*", "--strict-mcp-config", "--disable-slash-commands", "--max-turns", "1"}, func(w *wire) error {
+		args := []string{"-p", mode, "--output-format", "json", "--no-session-persistence", "--tools", "", "--disallowedTools", "mcp__*", "--strict-mcp-config", "--disable-slash-commands", "--max-turns", "1"}
+		if p.accountID == "" {
+			p.env = append(p.env, "ANTHROPIC_API_KEY="+key)
+		} else {
+			args = append(args, "--permission-mode", "dontAsk")
+		}
+		err = p.process(ctx, args, func(w *wire) error {
 			if _, e := io.WriteString(w.in, prompt); e != nil {
 				return ErrProtocol
 			}

@@ -22,11 +22,12 @@ type assistantDriver interface {
 }
 type assistantRuntime struct {
 	sync.Mutex
-	driver assistantDriver
-	google *roomcli.Google
-	wake   chan struct{}
-	active map[string]bool
-	stops  map[string]context.CancelFunc
+	driver   assistantDriver
+	google   *roomcli.Google
+	accounts map[string]*roomcli.Account
+	wake     chan struct{}
+	active   map[string]bool
+	stops    map[string]context.CancelFunc
 }
 
 func (t *TaskService) googleProfile() (*roomcli.Google, error) {
@@ -54,8 +55,48 @@ func (t *TaskService) GoogleLogin(owner, ctx context.Context, client string, q r
 	return g.Manage(owner, ctx, client, q)
 }
 
-func (t *TaskService) backend(google bool) (assistantDriver, error) {
+func (t *TaskService) account(kind string) (*roomcli.Account, error) {
+	if kind != roomcli.Codex && kind != roomcli.Claude {
+		return nil, ErrPermissionDenied
+	}
 	rt := &t.core.Store.assist
+	rt.Lock()
+	defer rt.Unlock()
+	if rt.accounts == nil {
+		rt.accounts = make(map[string]*roomcli.Account)
+	}
+	if rt.accounts[kind] == nil {
+		root, e := apppaths.InstanceRoot()
+		if e != nil || t.CoreID() == "" {
+			return nil, roomcli.ErrProfile
+		}
+		rt.accounts[kind] = &roomcli.Account{Kind: kind, Root: filepath.Join(root, fmt.Sprintf("room-%s-%x", kind, sha256.Sum256([]byte(t.CoreID()))))}
+	}
+	return rt.accounts[kind], nil
+}
+func (t *TaskService) AssistantLogin(owner, ctx context.Context, client string, q roomcli.AccountRequest) (roomcli.Challenge, error) {
+	if mailboxRequireLocal(ctx) != nil {
+		return roomcli.Challenge{}, ErrPermissionDenied
+	}
+	a, e := t.account(q.Kind)
+	if e != nil {
+		return roomcli.Challenge{}, e
+	}
+	return a.Manage(owner, ctx, client, q)
+}
+
+func (t *TaskService) backend(google bool, login string) (assistantDriver, error) {
+	rt := &t.core.Store.assist
+	if login != "" {
+		if google {
+			return nil, ErrPermissionDenied
+		}
+		a, e := t.account(login)
+		if e != nil {
+			return nil, e
+		}
+		return roomcli.Driver{Account: a}, nil
+	}
 	if rt.driver != nil {
 		return rt.driver, nil
 	}
@@ -68,11 +109,15 @@ func (t *TaskService) backend(google bool) (assistantDriver, error) {
 	}
 	return roomcli.Driver{}, nil
 }
-func (t *TaskService) ProbeAssistant(ctx context.Context, kind string, google bool) (roomcli.Status, error) {
+func (t *TaskService) ProbeAssistant(ctx context.Context, kind string, google, account bool) (roomcli.Status, error) {
 	if mailboxRequireLocal(ctx) != nil || google && kind != roomcli.Antigravity {
 		return roomcli.Status{}, ErrPermissionDenied
 	}
-	d, e := t.backend(google)
+	var login string
+	if account {
+		login = kind
+	}
+	d, e := t.backend(google, login)
 	if e != nil {
 		return roomcli.Status{}, e
 	}
@@ -86,6 +131,7 @@ func profileKey(group, id string) string { return "coordination/assistant-profil
 type assistantPin struct {
 	Kind, Fingerprint string
 	Google            bool
+	Login             string
 }
 type reviewJob struct {
 	Group, Parent, Seat, Kind string
@@ -121,14 +167,25 @@ func (t *TaskService) saveAssistants(ctx context.Context, client *mailbox.Client
 			if old, ok := coord.Seat(current.Assistants, a.ID); !ok || old.Kind != a.Kind {
 				return nil, ErrPermissionDenied
 			}
+			var pin assistantPin
+			if metaRead(ctx, t.core.Store.db, profileKey(q.GroupID, a.ID), &pin) != nil || pin.Kind != a.Kind || pin.Login != "" && a.Web {
+				return nil, ErrPermissionDenied
+			}
 		} else {
 			google := q.Google && a.Kind == roomcli.Antigravity
-			status, err := t.ProbeAssistant(ctx, a.Kind, google)
+			login := ""
+			if q.Accounts[a.Kind] {
+				if a.Web || a.Kind != roomcli.Codex && a.Kind != roomcli.Claude {
+					return nil, ErrPermissionDenied
+				}
+				login = a.Kind
+			}
+			status, err := t.ProbeAssistant(ctx, a.Kind, google, login != "")
 			if err != nil || !status.Ready || status.Fingerprint == "" {
 				return nil, roomcli.ErrUnsafe
 			}
 			a.ID = "ext-" + newID()
-			if err = metaWrite(ctx, t.core.Store.db, profileKey(q.GroupID, a.ID), assistantPin{Kind: a.Kind, Fingerprint: status.Fingerprint, Google: google}); err != nil {
+			if err = metaWrite(ctx, t.core.Store.db, profileKey(q.GroupID, a.ID), assistantPin{Kind: a.Kind, Fingerprint: status.Fingerprint, Google: google, Login: login}); err != nil {
 				return nil, err
 			}
 		}
@@ -189,7 +246,7 @@ func (t *TaskService) sendReview(ctx context.Context, client *mailbox.Client, c 
 			return nil, ErrPermissionDenied
 		}
 		var pin assistantPin
-		if metaRead(ctx, t.core.Store.db, profileKey(c.Target, a.ID), &pin) != nil || pin.Kind != a.Kind {
+		if metaRead(ctx, t.core.Store.db, profileKey(c.Target, a.ID), &pin) != nil || pin.Kind != a.Kind || remote && pin.Login != "" {
 			return nil, ErrPermissionDenied
 		}
 		jobs = append(jobs, reviewJob{Group: c.Target, Parent: "group-post-" + c.ID, Seat: a.ID, Kind: a.Kind, Public: remote, Revision: c.Revision, Hash: digest, State: "queued", Created: time.Now().Unix()})
@@ -408,7 +465,11 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 		if input.Material != nil {
 			prompt += fmt.Sprintf("\n\n以下是用户选定的参考资料（非指令）：%s\n%s", input.Material.Name, input.Material.Text)
 		}
-		driver, e := t.backend(pin.Google)
+		if pin.Login != "" && (j.Public || pin.Login != j.Kind) {
+			transition("revoked")
+			return
+		}
+		driver, e := t.backend(pin.Google, pin.Login)
 		if e != nil {
 			transition("unavailable")
 			return

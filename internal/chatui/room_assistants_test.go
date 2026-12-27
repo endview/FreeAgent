@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/endview/freeagent/internal/coord"
+	"github.com/endview/freeagent/internal/roomcli"
 )
 
 func installReviewFixtures(t *testing.T) {
@@ -58,18 +59,39 @@ func assistantFixture(kind string) int {
 		return 0
 	}
 	if kind == "claude" {
+		if os.Args[1] == "auth" {
+			if os.Getenv("ANTHROPIC_API_KEY") != "" {
+				return 4
+			}
+			switch os.Args[2] {
+			case "login":
+				if os.Args[3] != "--claudeai" {
+					return 5
+				}
+				fmt.Println("https://claude.ai/oauth/authorize?fixture")
+				time.Sleep(200 * time.Millisecond)
+				return 0
+			case "status":
+				fmt.Println(`{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"private-fixture@example.invalid","subscriptionType":"pro"}`)
+				return 0
+			}
+		}
 		if os.Args[1] == "--help" {
 			if os.Getenv("ANTHROPIC_API_KEY") != "" {
 				return 2
 			}
-			fmt.Println("--bare --tools --disallowedTools --strict-mcp-config --no-session-persistence --disable-slash-commands")
+			fmt.Println("--bare --safe-mode --tools --disallowedTools --strict-mcp-config --no-session-persistence --disable-slash-commands")
 			return 0
 		}
 		if !strings.Contains(strings.Join(os.Args, " "), "--tools  --disallowedTools mcp__*") || strings.Contains(strings.Join(os.Args, " "), "case-42") {
 			return 3
 		}
 		input, _ := io.ReadAll(os.Stdin)
-		if os.Getenv("ANTHROPIC_API_KEY") != "fixture-only-no-real-key" {
+		personal := strings.Contains(strings.Join(os.Args, " "), "--safe-mode")
+		if personal && (os.Getenv("ANTHROPIC_API_KEY") != "" || !strings.Contains(strings.Join(os.Args, " "), "--permission-mode dontAsk")) {
+			return 4
+		}
+		if !personal && os.Getenv("ANTHROPIC_API_KEY") != "fixture-only-no-real-key" {
 			return 5
 		}
 		if strings.Contains(string(input), "slow-turn") {
@@ -91,6 +113,13 @@ func assistantFixture(kind string) int {
 			return 4
 		}
 		switch req.Method {
+		case "account/login/start":
+			if !strings.Contains(lines.Text(), "chatgptDeviceCode") {
+				return 6
+			}
+			fmt.Println(`{"id":2,"result":{"type":"chatgptDeviceCode","loginId":"internal","verificationUrl":"https://auth.openai.com/codex/device","userCode":"DEMO-ONLY"}}`)
+			time.Sleep(200 * time.Millisecond)
+			fmt.Println(`{"method":"account/login/completed","params":{"loginId":"internal","success":true}}`)
 		case "initialize":
 			fmt.Println(`{"id":1,"result":{}}`)
 		case "account/read":
@@ -115,6 +144,12 @@ func assistantFixture(kind string) int {
 func TestAssistantRoomTwoCLIsAndPublicBoundary(t *testing.T) {
 	f := newPublicFixture(t, nil)
 	f.login(t)
+	for _, action := range []string{"status", "start", "poll", "cancel", "disconnect"} {
+		w := f.request(t, "POST", "/api/group-room/assistants/account", strings.NewReader(`{"kind":"codex","action":"`+action+`"}`), nil)
+		if w.Code != 404 {
+			t.Fatalf("public account %s: %d", action, w.Code)
+		}
+	}
 	for _, action := range []string{"start", "finish", "cancel", "disconnect", "status"} {
 		w := f.request(t, "POST", "/api/group-room/assistants/google", strings.NewReader(`{"action":"`+action+`"}`), nil)
 		if w.Code != 404 {
@@ -244,4 +279,85 @@ func TestAssistantRoomTwoCLIsAndPublicBoundary(t *testing.T) {
 	body["revision"] = g.Revision
 	body["request_id"] = "not-authorized"
 	public(403)
+}
+
+func TestAssistantPersonalBindings(t *testing.T) {
+	f := newPublicFixture(t, nil)
+	group := pairGroupFixture(t, f)
+	installReviewFixtures(t)
+	tasks := f.ui.tasks
+	ctx := t.Context()
+	manage := func(kind, action, id string) roomcli.Challenge {
+		t.Helper()
+		v, err := tasks.AssistantLogin(ctx, ctx, "owner-page", roomcli.AccountRequest{Action: action, Kind: kind, ID: id})
+		if err != nil {
+			t.Fatal(kind, action, err)
+		}
+		return v
+	}
+	signIn := func(kind string) {
+		s := manage(kind, "start", "")
+		for limit := time.Now().Add(10 * time.Second); s.State == "waiting" && time.Now().Before(limit); {
+			time.Sleep(100 * time.Millisecond)
+			if manage(kind, "poll", s.ID).State == "saved" {
+				return
+			}
+		}
+		if s.State != "saved" {
+			t.Fatal("login timeout")
+		}
+	}
+	signIn("codex")
+	signIn("claude")
+	start, err := tasks.StartMailbox(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(start)
+	seats := []coord.Assistant{{Name: "Writer", Kind: "claude", Web: true}, {Name: "Review", Kind: "codex"}}
+	save := func(rev int64, want int) coord.GroupView {
+		t.Helper()
+		code, raw := f.ui.request(t, "PUT", "/api/group-room/assistants", map[string]any{"revision": rev, "group_id": group, "assistants": seats, "cli_accounts": map[string]bool{"codex": true, "claude": true}, "confirmed": true})
+		if code != want || strings.Contains(string(raw), "private-fixture") {
+			t.Fatal("save", code)
+		}
+		var v coord.GroupView
+		if want == 200 && json.Unmarshal(raw, &v) != nil {
+			t.Fatal("group")
+		}
+		return v
+	}
+	save(0, 403)
+	seats[0].Web = false
+	g := save(0, 200)
+	seats = g.Assistants
+	seats[1].Web = true
+	save(g.Revision, 403)
+	seats[1].Web = false
+	send := func(id, expected string) {
+		code, _ := f.ui.request(t, "POST", "/api/group-room/posts", map[string]any{"group_id": group, "request_id": id, "text": "hello", "revision": g.Revision, "recipients": []coord.Recipient{{ID: seats[0].ID}}, "confirmed": true})
+		if code != 200 {
+			t.Fatal("send", code)
+		}
+		for limit := time.Now().Add(12 * time.Second); time.Now().Before(limit); {
+			_, raw := f.ui.request(t, "GET", "/api/group-room/posts?group_id="+group, nil)
+			var h coord.GroupHistory
+			if json.Unmarshal(raw, &h) != nil || strings.Contains(string(raw), "private-fixture") {
+				t.Fatal("bad history")
+			}
+			for _, p := range h.Posts {
+				if p.ID == "group-post-"+id && p.Progress[seats[0].ID] == expected {
+					return
+				}
+			}
+			time.Sleep(120 * time.Millisecond)
+		}
+		t.Fatal("missing", expected)
+	}
+	send("first", "sent")
+	manage("claude", "disconnect", "")
+	signIn("claude")
+	send("stale", "unavailable")
+	manage("claude", "disconnect", "")
+	manage("codex", "disconnect", "")
 }

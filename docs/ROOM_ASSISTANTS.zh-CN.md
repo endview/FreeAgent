@@ -14,9 +14,20 @@
 
 | 成员 | 本机条件 | 连接方式 |
 | --- | --- | --- |
-| Codex CLI | `codex login`，并支持隔离动态工具的版本 | `app-server`；要求 OpenAI provider、临时线程、无执行环境、无动态工具。旧版本未明确确认隔离时不发正文。 |
-| Claude Code | 原生 `claude` 2.x，运行账号设置 `ANTHROPIC_API_KEY` | `--bare` 单轮 JSON；不使用个人订阅登录，不持久化会话，不开放工具、斜杠命令或用户 MCP。 |
+| Codex CLI | 支持设备登录和隔离动态工具的版本，或已有的 `codex login` | `app-server`；要求 OpenAI provider、临时线程、无执行环境、无动态工具。旧版本未明确确认隔离时不发正文。 |
+| Claude Code | 原生 `claude`，订阅方式需支持 `--safe-mode`，API Key 方式需支持 `--bare` | 仅在官方 CLI 内完成订阅登录。API Key 方式由 Core 运行账号配置 `ANTHROPIC_API_KEY`。两种方式均限制单轮、无工具、不持久化会话。 |
 | Antigravity（实验） | Linux，`agy`、`/usr/bin/bwrap`、允许用户命名空间。Google 个人账号或 `GEMINI_API_KEY` 二选一 | ACP v1，独立进程与临时工作目录。Windows 原生 Core 暂不可用。 |
+
+## 从本机 Web 启动官方登录
+
+在「讨论室 → 外部助手」找到对应程序。远程服务器先用 SSH 隧道访问回环 Web。新登录按 Core 和程序分别保存，关闭弹窗可取消正在等待的授权，最长等待 10 分钟。登录后自动检测，点击「加入」并保存才会添加成员。登录成功不代表拥有可用额度。
+
+- **Codex**：选择「ChatGPT 设备码 → 登录 ChatGPT」，复制本次设备码，在 OpenAI 验证页登录并确认。设备码只填到官方页面，不要转发。设备码不可用时检查 ChatGPT 安全设置或工作区策略。已有主机登录可选「已有 CLI 登录」。
+- **Claude Code**：选择「Claude 订阅 → 启动 Claude Code 登录」，由原版 `claude auth login --claudeai` 发起。登录和回调均由官方客户端处理。若浏览器与 Core 不在同一台机器，应先复制本次 SSH 参数，在本机另开 `ssh -N -L 127.0.0.1:端口:127.0.0.1:端口 用户@主机`（两个端口均使用弹窗显示的值），保持连接再打开官方授权页。每次启动的端口可能不同。若官方页面只给出手动授权码，本入口不接收该码，请检查端口后重试。
+- 这两种新建的个人登录只供本人从本机点名，不允许开放公网或给他人共用订阅。外部助手的回帖仍对全房间可见。需遵守各供应商的授权条款；面向其他用户的服务应使用获准的 API 或企业服务。
+- **换号**：移出助手并保存，再打开同一登录方式点「断开登录」。它清除此 Core 的独立 CLI 登录目录，不代替供应商侧的撤销，也不影响用户原有 CLI 登录。重新授权后需重新加入。不要复制或共享这些私有目录。
+
+[OpenAI 设备码登录](https://developers.openai.com/codex/auth/) · [Claude Code 官方认证](https://code.claude.com/docs/en/authentication) · [Anthropic 使用条件](https://code.claude.com/docs/en/legal-and-compliance)
 
 ## Antigravity：用 Google 个人账号
 

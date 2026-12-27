@@ -26,6 +26,7 @@ import { Loading, Result, useResource } from "@/features/settings/shared";
 import "./discussion.css";
 
 export type RoomGroup = {
+  cli_accounts?: Partial<Record<"codex" | "claude", boolean>>;
   agy_google?: boolean;
   assistants?: Assistant[];
   member_avatars?: Record<string, string>;
