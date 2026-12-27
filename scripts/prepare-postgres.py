@@ -8,11 +8,14 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import struct
 import subprocess
 import sys
 import tempfile
 import tarfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -29,6 +32,33 @@ CONFIGURE = ['--prefix=/opt/freeagent-postgresql', '--without-readline', '--with
              '--without-ldap', '--without-gssapi', '--without-pam', '--without-systemd',
              '--without-openssl', '--without-zstd', '--without-lz4', '--disable-rpath']
 PROGRAMS = ['postgres', 'pg_ctl', 'initdb', 'pg_dump', 'pg_restore', 'pg_isready', 'psql']
+DOWNLOAD_ATTEMPTS = 5
+RETRYABLE_HTTP_STATUS = {408, 429, 500, 502, 503, 504}
+
+
+def fetch(url, target, timeout):
+    """Fetch one pinned input with bounded retry for transient network errors."""
+    temporary = target.with_suffix(target.suffix + '.part')
+    last_error = None
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as response, temporary.open('wb') as out:
+                shutil.copyfileobj(response, out)
+            temporary.replace(target)
+            return
+        except urllib.error.HTTPError as error:
+            if error.code not in RETRYABLE_HTTP_STATUS:
+                raise RuntimeError(f'Failed to download {url}: HTTP {error.code}') from error
+            last_error = error
+        except (urllib.error.URLError, socket.timeout, TimeoutError) as error:
+            last_error = error
+        if attempt == DOWNLOAD_ATTEMPTS:
+            break
+        delay = 2 ** (attempt - 1)
+        print(f'Retrying download {url} after {type(last_error).__name__} '
+              f'({attempt}/{DOWNLOAD_ATTEMPTS}) in {delay}s', file=sys.stderr)
+        time.sleep(delay)
+    raise RuntimeError(f'Failed to download {url} after {DOWNLOAD_ATTEMPTS} attempts: {last_error}') from last_error
 
 def native_licenses(cache, out):
     references = json.loads(Path(__file__).with_name('postgres-native-licenses.json').read_text(encoding='utf-8'))
@@ -38,8 +68,7 @@ def native_licenses(cache, out):
     for name, url in references.items():
         path = cached / name
         if not path.exists():
-            with urllib.request.urlopen(url, timeout=45) as response:
-                path.write_bytes(response.read())
+            fetch(url, path, 45)
         shutil.copyfile(path, out / 'licenses' / name)
     (out / 'licenses' / 'SOURCES.json').write_text(json.dumps(references, indent=2) + '\n', encoding='utf-8')
     (out / 'licenses' / 'Native-dependencies.txt').write_text('''Unmodified native dependencies in the pinned EDB Windows distribution:
@@ -67,10 +96,7 @@ def download(kind, cache):
     url, expected = SOURCES[kind]
     path = cache / ('vc_redist.x64.exe' if kind == 'vc' else url.rsplit('/', 1)[1])
     if not path.exists():
-        temporary = path.with_suffix(path.suffix + '.part')
-        with urllib.request.urlopen(url, timeout=90) as response, temporary.open('wb') as out:
-            shutil.copyfileobj(response, out)
-        temporary.replace(path)
+        fetch(url, path, 90)
     if digest(path) != expected:
         raise SystemExit('Pinned runtime download differs: ' + path.name)
     return path
