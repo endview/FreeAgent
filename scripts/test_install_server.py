@@ -70,6 +70,50 @@ class InstallerTests(unittest.TestCase):
         for path in (Path(self.args.prefix), Path(self.args.manager), installer.STATE_ROOT / self.args.unit):
             self.assertFalse(path.exists(), str(path))
 
+    def test_first_install_prompts_once_and_preserves_upgrades(self):
+        self.args.webui = self.args.admin_password_file = None
+        for answer, enabled in [('\n', True), ('Y\n', True), ('n\n', False)]:
+            terminal = io.StringIO(answer)
+            terminal.isatty = lambda: True
+            notice = io.StringIO()
+            with patch.object(installer.sys, 'stdin', terminal), contextlib.redirect_stderr(notice):
+                self.assertIs(installer.choose_webui(self.args, None), enabled)
+                self.assertIs(installer.choose_webui(self.args, {'webui': False}), False)
+                self.assertIsNone(installer.choose_webui(self.args, {'unit': 'old'}))
+            self.assertEqual(notice.getvalue().count('[Y/n]'), 1)
+        self.assert_unmodified()
+
+    def test_admin_generated_once_without_command_line_password(self):
+        console = io.StringIO()
+        console.isatty = lambda: True
+        with patch.object(installer, 'run') as launch, contextlib.redirect_stderr(console):
+            launch.return_value.stdout = '{"state":"uninitialized"}'
+            self.assertTrue(installer.setup_admin('app', 'worker', {}, None))
+            args, kw = launch.call_args
+            password = kw['input'].strip()
+            self.assertGreaterEqual(len(password), 32)
+            self.assertEqual(args[-4:], ('init', '--username', 'admin', '--password-stdin'))
+            self.assertNotIn(password, str(args))
+            self.assertNotIn(password, str(kw['env']))
+            launch.return_value.stdout = '{"state":"ready"}'
+            self.assertFalse(installer.setup_admin('app', 'worker', {}, None))
+            self.assertEqual(launch.call_count, 3)
+        self.assertEqual(console.getvalue().count(password), 1)
+
+    def test_noninteractive_password_file_must_be_new(self):
+        dest = self.root / 'initial-password'
+        with patch.object(installer, 'run') as launch, contextlib.redirect_stderr(io.StringIO()) as output:
+            launch.return_value.stdout = '{"state":"uninitialized"}'
+            installer.setup_admin('app', 'worker', {}, dest)
+            secret = launch.call_args.kwargs['input']
+            self.assertEqual(dest.read_text(), secret)
+            self.assertNotIn(secret.strip(), output.getvalue())
+            if os.name == 'posix':
+                self.assertEqual(dest.stat().st_mode & 0o777, 0o600)
+            with self.assertRaises(FileExistsError):
+                installer.setup_admin('app', 'worker', {}, dest)
+            self.assertEqual(dest.read_text(), secret)
+
     def test_check_cli_is_read_only(self):
         argv = ['install-server.py', '--package', str(self.package), '--prefix', self.args.prefix,
                 '--manager', self.args.manager, '--port', str(self.args.port), '--check']

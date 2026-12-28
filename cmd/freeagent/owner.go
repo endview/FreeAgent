@@ -37,10 +37,10 @@ type localOwner struct {
 }
 
 func startLocalOwner(ctx context.Context, tasks *harness.TaskService, data string, port int, oneShot bool) (*localOwner, error) {
-	return startLocalOwnerMode(ctx, tasks, data, port, oneShot, "interactive")
+	return startLocalOwnerMode(ctx, tasks, data, port, oneShot, "interactive", "")
 }
 
-func startLocalOwnerMode(ctx context.Context, tasks *harness.TaskService, data string, port int, oneShot bool, mode string) (*localOwner, error) {
+func startLocalOwnerMode(ctx context.Context, tasks *harness.TaskService, data string, port int, oneShot bool, mode, webUI string) (*localOwner, error) {
 	item, registered, err := apppaths.InstanceForData(data)
 	if err != nil {
 		return nil, err
@@ -85,13 +85,18 @@ func startLocalOwnerMode(ctx context.Context, tasks *harness.TaskService, data s
 	}
 	handler.SetGeneration(published.Info.Generation)
 	handler.SetOwnerInfo(published.Info)
+	if err = handler.ConfigureWebUI(webUI); err != nil {
+		handler.Close()
+		published.Close()
+		return nil, err
+	}
 	if registered && !item.Named {
 		handler.SetHostManagement(&instancehost.Manager{CoreID: tasks.CoreID(), Backend: hostRuntime(),
 			Authority: func() (string, string, error) { return hostAdministrator(data) }})
 	}
 	var publicHandler *chatui.PublicServer
 	var publicSocket *publicweb.SocketServer
-	if tasks.Config().PublicWeb.Effective().Enabled {
+	if webUI != "off" && tasks.Config().PublicWeb.Effective().Enabled {
 		publicHandler, err = chatui.NewPublicServer(handler)
 		if err == nil {
 			publicSocket, err = publicweb.StartSocket(tasks.Config().PublicWeb.Effective(), publicHandler, publicHandler.Done())

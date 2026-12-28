@@ -11,6 +11,7 @@ try:
 except ImportError:  # --help and package-verification tests also work on Windows.
     pwd = grp = None
 import re
+import secrets
 import shlex
 import shutil
 import socket
@@ -213,6 +214,48 @@ def systemd(value):
     return '"'+str(value).replace('\\','\\\\').replace('"','\\"').replace('%','%%')+'"'
 
 
+def choose_webui(args, owned):
+    # An existing installation without the flag keeps its legacy launch URL.
+    if args.webui is not None:
+        return args.webui
+    if owned:
+        return owned.get('webui')
+    if args.admin_password_file:
+        return True
+    if not sys.stdin.isatty():
+        refuse('Non-interactive install needs an explicit WebUI choice.',
+               'Use --webui --admin-password-file NEW_FILE or --no-webui.')
+    print('是否开启 WebUI？[Y/n] ', end='', file=sys.stderr, flush=True)
+    answer = sys.stdin.readline()
+    if not answer or answer.strip().lower() not in ('', 'y', 'yes', 'n', 'no'):
+        refuse('未确认 WebUI 设置。', '请重新安装并输入 Y 或 N。')
+    return answer.strip().lower() in ('', 'y', 'yes')
+
+
+def setup_admin(executable, user, env, password_file):
+    command = ('runuser', '-u', user, '--', str(executable), 'admin')
+    status = json.loads(run(*command, 'status', env=env, capture_output=True, text=True).stdout)
+    if status.get('state') == 'ready':
+        return False
+    if status.get('state') != 'uninitialized':
+        refuse('无法确认管理账号状态。', '检查 admin status，未重置密码。')
+    if not password_file and not sys.stderr.isatty():
+        refuse('没有可安全显示初始密码的终端。', '请使用 --admin-password-file 指定一个新文件。')
+    password = secrets.token_urlsafe(24)
+    if password_file:
+        fd = os.open(password_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'w', encoding='ascii') as target:
+            target.write(password + '\n')
+            target.flush()
+            os.fsync(target.fileno())
+    run(*command, 'init', '--username', 'admin', '--password-stdin', env=env,
+        input=password + '\n', text=True, capture_output=True)
+    if not password_file:
+        print('管理员账号：admin\n初始密码：' + password + '\n密码仅显示一次，请妥善保管。',
+              file=sys.stderr, flush=True)
+    return True
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--package', required=True)
@@ -222,10 +265,16 @@ def main():
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--manager', default='/usr/local/bin/freeagent')
     parser.add_argument('--start', action='store_true')
+    parser.add_argument('--webui', action=argparse.BooleanOptionalAction, default=None,
+                        help='enable or disable browser access; interactive first install defaults to yes')
+    parser.add_argument('--admin-password-file', type=Path,
+                        help='write the generated password to a NEW private file instead of the terminal')
     parser.add_argument('--check', action='store_true', help='validate package, dependencies, paths, accounts and port without installing or changing the service')
     parser.add_argument('--public-proxy-user', help='explicitly prepare a restricted runtime directory for this existing TLS proxy user; does not enable public Web')
     parser.add_argument('--public-group', default='freeagent-public')
     args=parser.parse_args()
+    if args.admin_password_file and args.webui is False:
+        parser.error('--admin-password-file cannot be combined with --no-webui')
     checked = preflight(args)
     package, prefix, manager = (checked[k] for k in ('package', 'prefix', 'manager'))
     manifest, unit, receipt, owned = (checked[k] for k in ('manifest', 'unit', 'receipt', 'owned'))
@@ -236,6 +285,9 @@ def main():
                           'prefix':str(prefix),'manager':str(manager),'data_dir':str(state/'data'/data_format),
                           'warnings':checked['warnings'],'next':'Rerun the same command without --check to install. Add --start to start the service.'}))
         return
+    webui = choose_webui(args, owned)
+    if webui and not owned and not args.admin_password_file and not sys.stderr.isatty():
+        refuse('没有可安全显示初始密码的终端。', 'Use --admin-password-file NEW_FILE.')
     if account is None:
         run('useradd','--system','--user-group','--home-dir',str(state),'--shell','/usr/sbin/nologin','--comment','FreeAgent service',args.user)
         account=pwd.getpwnam(args.user)
@@ -271,9 +323,15 @@ def main():
     if not (data/'config.json').exists():
         run('runuser','-u',args.user,'--',str(target/'bin/freeagent'),'init','--workspace',str(state/'workspace'),env=env,stdout=subprocess.DEVNULL)
     run('runuser','-u',args.user,'--',str(target/'bin/freeagent'),'control','plan','--kind','server.set_policy','--arguments',json.dumps({'port':args.port}),env=env,input='y\n',text=True,stdout=subprocess.DEVNULL)
-    if public_runtime:
+    generated = False
+    if webui and (not owned or args.webui is True):
+        generated = setup_admin(target/'bin/freeagent', args.user, env, args.admin_password_file)
+    if public_runtime or (not owned and webui):
         public=json.loads((data/'config.json').read_text())['public_web']
-        public['socket']=str(public_runtime/'web.sock');public['socket_group']=args.public_group
+        if public_runtime:
+            public['socket']=str(public_runtime/'web.sock');public['socket_group']=args.public_group
+        if not owned and webui:
+            public['max_permission']='ask'
         run('runuser','-u',args.user,'--',str(target/'bin/freeagent'),'control','plan','--kind','public_web.set_policy','--arguments',json.dumps(public),env=env,input='y\n',text=True,stdout=subprocess.DEVNULL)
     # Existing deployments must be stopped explicitly before changing binaries.
     if owned and subprocess.run(['systemctl','is-active','--quiet',args.unit]).returncode==0:
@@ -289,6 +347,7 @@ def main():
     finally:
         if staged and staging.is_symlink():staging.unlink()
     executable=current/'bin/freeagent'
+    browser_flag = '' if webui is None else (' --webui=on' if webui else ' --webui=off')
     text=f'''[Unit]
 Description=FreeAgent single-user Harness ({args.unit})
 After=network-online.target
@@ -309,7 +368,7 @@ Environment={systemd('FREEAGENT_DATA_DIR='+str(data))}
 Environment={systemd('FREEAGENT_KEYS_FILE='+str(keys))}
 Environment={systemd('XDG_CACHE_HOME='+str(state/'cache'))}
 WorkingDirectory={state}
-ExecStart={systemd(executable)} web --service
+ExecStart={systemd(executable)} web --service{browser_flag}
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=20
@@ -336,7 +395,7 @@ exec runuser -u {shlex.quote(args.user)} -- {command}
 '''
     if manager.exists() and (not owned or manager.read_text()!=owned.get('manager_text')):raise SystemExit('Management command has local edits; not overwritten')
     atomic_text(manager,wrapper,0o755)
-    atomic_text(receipt,json.dumps({**identity,'unit_text':text,'manager_text':wrapper,'data_dir':str(data),'keys_file':str(keys)},indent=2)+'\n',0o600)
+    atomic_text(receipt,json.dumps({**identity,'unit_text':text,'manager_text':wrapper,'data_dir':str(data),'keys_file':str(keys),'webui':webui},indent=2)+'\n',0o600)
     run('systemctl','daemon-reload')
     run('systemd-analyze','verify',str(unit))
     if args.start:
@@ -354,7 +413,12 @@ exec runuser -u {shlex.quote(args.user)} -- {command}
             time.sleep(min(.25,max(0,deadline-time.monotonic())))
         if not owner_ready:
             refuse('Unit started but Owner readiness was not confirmed within 15 seconds.', 'Run '+str(manager)+' owner status and journalctl -u '+args.unit+'; stop the unit before retrying installation. Existing data was retained.')
+    if webui and sys.stderr.isatty():
+        if not args.start:
+            print('启动服务：sudo systemctl enable --now ' + args.unit, file=sys.stderr)
+        print(f'WebUI：http://127.0.0.1:{args.port}/\n在自己的电脑上运行：ssh -N -L 127.0.0.1:{args.port}:127.0.0.1:{args.port} 用户@服务器IP', file=sys.stderr)
     print(json.dumps({'installed':True,'unit':args.unit,'manager':str(manager),'data_dir':str(data),'started':args.start,
+                      'webui':webui,'admin_created':generated,'webui_url':f'http://127.0.0.1:{args.port}/' if webui else None,
                       'warnings':checked['warnings'],'next_steps':[str(manager)+' doctor --text',str(manager)+' owner status','journalctl -u '+args.unit]}))
 
 

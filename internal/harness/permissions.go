@@ -266,7 +266,8 @@ func (service *Service) resolvePermission(ctx context.Context, conversationID st
 	}
 	if _, remote := PublicEntryFrom(ctx); remote {
 		policy := service.currentPublicPolicy()
-		if !policy.Enabled {
+		admin, _ := publicAdministratorFrom(ctx)
+		if !policy.Enabled && !admin.loopback {
 			return ErrPermissionDenied
 		}
 		selected.RemoteLimit = policy.MaxPermission

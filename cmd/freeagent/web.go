@@ -33,6 +33,7 @@ func runWebWithBrowser(ctx context.Context, args []string, stdin io.Reader, stdo
 	port := flags.Int("port", 0, "loopback port; 0 chooses an available port")
 	open := flags.Bool("open-browser", false, "open the local Chat in the default Windows browser")
 	serviceMode := flags.Bool("service", false, "Linux non-root service; suppress private launch URL")
+	webUI := flags.String("webui", "", "server installation browser access: on or off")
 	privateDaemon := flags.Bool("private-daemon", false, "suppress local launch capability in instance logs")
 	if err := parseFlags(flags, filtered); err != nil {
 		return err
@@ -42,6 +43,9 @@ func runWebWithBrowser(ctx context.Context, args []string, stdin io.Reader, stdo
 	}
 	if err := resolveDataDir(data); err != nil {
 		return err
+	}
+	if *webUI != "" && (!*serviceMode || (*webUI != "on" && *webUI != "off")) {
+		return usageErr("web: --webui=on|off requires --service")
 	}
 	if *serviceMode {
 		if err := validateServiceMode(); err != nil {
@@ -73,7 +77,7 @@ func runWebWithBrowser(ctx context.Context, args []string, stdin io.Reader, stdo
 	if *serviceMode {
 		mode = "service"
 	}
-	owner, err := startLocalOwnerMode(ctx, tasks, *data, *port, false, mode)
+	owner, err := startLocalOwnerMode(ctx, tasks, *data, *port, false, mode, *webUI)
 	if err != nil {
 		return err
 	}

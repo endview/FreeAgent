@@ -5,7 +5,7 @@
 仅在自己电脑上使用时，选择便携版即可。需要开机自启或关闭 SSH 后继续运行时，再安装 systemd 服务。
 
 1. 使用干净解压的 Linux 包，先以 root 运行下方 `--check` 命令。通过后再执行 `--start` 安装并启动，服务本身使用独立的普通账号。
-2. 用 `freeagent owner status` 确认服务就绪。只供自己访问时用下方 SSH 隧道；`owner url` 含登录凭据，不要贴到群或日志里。
+2. 首次安装只问一次「是否开启 WebUI？[Y/n]」。回车或输入 Y，安装器会创建 `admin` 并在终端显示一次 32 字符随机密码。保存好密码，在自己的电脑上运行安装器给出的 SSH 转发命令，然后用浏览器打开 `http://127.0.0.1:8765/` 登录。选 N 则关闭网页，不创建账号，后台和 CLI 仍可用。
 3. 需要从公网登录时，另按[公网 Web](PUBLIC_WEB.md)设置 HTTPS 和权限。已有服务升级先[备份并验证](POSTGRESQL.md#在线备份与恢复)，不要直接覆盖原数据。
 
 ## 安装与检查
@@ -21,8 +21,11 @@ python3 deploy/install-server.py --package "$PWD" --check
 python3 deploy/install-server.py --package "$PWD" --start
 /usr/local/bin/freeagent doctor --text
 /usr/local/bin/freeagent owner status
-/usr/local/bin/freeagent owner url
 ```
+
+只在服务器回环地址监听，不会自动开放公网端口。密码登录使用受限工作台，首次安装默认权限上限为 Ask。页面刷新后需要重新登录。本机专用管理操作仍使用 `freeagent owner url` 的私有链接，不要分享该链接。遗忘密码用 `sudo freeagent admin reset-password`。
+
+升级默认保留原来的 WebUI 设置及管理员密码，不重复询问或打印。旧版服务不会自动改变入口。要更改开关，停止服务后按相同安装参数重跑安装器，增加 `--webui` 或 `--no-webui`。关闭不删除已有账号。无人值守新装使用 `--no-webui`，或 `--webui --admin-password-file /root/freeagent.initial`；后者只写入新建的 0600 文件，不在终端或 JSON 中显示密码，妥善保存后请移除该文件。
 
 `--check` requires root to inspect the same protected installation state, but
 does not create users/directories, change configuration or start/stop services.
@@ -57,7 +60,8 @@ For remote use before the optional public entrance is enabled:
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18765:127.0.0.1:8765 USER@SERVER
 ```
 
-Open the private `owner url` value using local port 18765. Numeric loopback Host
+Open `http://127.0.0.1:18765/` and sign in with the generated credentials. For
+legacy installs, use the private `owner url` value with local port 18765. Numeric loopback Host
 and exact Origin are required; local and server ports may differ. Keep the
 fragment capability private. Closing SSH does not stop a system service.
 

@@ -44,6 +44,8 @@ type Server struct {
 	clientRequests  int
 	idleOnce        sync.Once
 	public          *PublicServer
+	webLogin        *PublicServer
+	webDisabled     bool
 	attachmentSlots chan struct{}
 	tasks           *harness.TaskService
 	origin          string
@@ -266,6 +268,9 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 	path := request.URL.Path
+	if !public && server.browserRequest(writer, request) {
+		return
+	}
 	if !strings.HasPrefix(path, "/api/") {
 		if request.Method != http.MethodGet && request.Method != http.MethodHead {
 			writer.WriteHeader(http.StatusMethodNotAllowed)

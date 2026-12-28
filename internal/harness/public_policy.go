@@ -140,15 +140,27 @@ type publicEntryKey struct{}
 type PublicEntry struct{ Principal, IP string }
 type publicAdministratorKey struct{}
 type publicAdministrator struct {
-	id    string
-	begin func(bool) (func(), error)
+	id       string
+	begin    func(bool) (func(), error)
+	loopback bool
 }
 
 // WithPublicAdministrator binds the authenticated browser session to its
 // stable account identity and a fresh decision check, without persisting the
 // browser's authorization in a Run snapshot or control journal.
 func WithPublicAdministrator(ctx context.Context, principal, ip, accountID string, begin func(bool) (func(), error)) context.Context {
-	return context.WithValue(WithPublicEntry(ctx, principal, ip), publicAdministratorKey{}, publicAdministrator{accountID, begin})
+	return context.WithValue(WithPublicEntry(ctx, principal, ip), publicAdministratorKey{}, publicAdministrator{id: accountID, begin: begin})
+}
+
+// WithLoopbackWebUI is for an authenticated, restricted password session
+// over the service's private listener. It never enables the public socket.
+func WithLoopbackWebUI(ctx context.Context) context.Context {
+	admin, ok := publicAdministratorFrom(ctx)
+	if !ok {
+		return ctx
+	}
+	admin.loopback = true
+	return context.WithValue(ctx, publicAdministratorKey{}, admin)
 }
 
 func publicAdministratorFrom(ctx context.Context) (publicAdministrator, bool) {
