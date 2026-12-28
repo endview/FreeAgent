@@ -171,7 +171,7 @@ def build(target, go, output, allow_dirty=False, postgres_runtime=None):
         'RELEASE_NOTES_V9_2_0_DEV_1.md',
         'ROOM_ASSISTANTS.zh-CN.md',
         'RELEASE_NOTES_V9_2_0_DEV_2.md','RELEASE_NOTES_V9_2_0_DEV_3.md','RELEASE_NOTES_V9_2_0_DEV_4.md',
-        'RELEASE_NOTES_V9_2_0_DEV_5.md','RELEASE_NOTES_V9_2_0_DEV_6.md')})
+        'RELEASE_NOTES_V9_2_0_DEV_5.md','RELEASE_NOTES_V9_2_0_DEV_6.md','RELEASE_NOTES_V9_2_0_DEV_7.md')})
     if goos=='linux':
         files.update({'deploy/freeagent.service':'deploy/freeagent.service',
                       'deploy/freeagent-channel.service':'deploy/freeagent-channel.service',

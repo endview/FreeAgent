@@ -3,6 +3,10 @@
 import argparse
 import hashlib
 import http.client
+import http.cookies
+import ssl
+import importlib.util
+from types import SimpleNamespace
 import json
 import os
 import pty
@@ -84,8 +88,8 @@ def login(port, password):
     assert api('settings')
 
 
-def exercise(archive, script, tmp, webui, resume=False):
-    name = 'fa-install-qa-' + secrets.token_hex(6)
+def exercise(archive, script, tmp, webui, resume=False, gateway=None):
+    name = 'fa-qa-' + secrets.token_hex(6)
     prefix, state = Path('/opt')/name, Path('/var/lib')/name
     manager = Path('/usr/local/bin')/name
     unit = Path('/etc/systemd/system')/(name+'.service')
@@ -143,6 +147,8 @@ def exercise(archive, script, tmp, webui, resume=False):
             if resume:
                 password = password_file.read_text().strip()
             login(port, password)
+        if gateway:
+            check_gateway(tmp,name,manager,password,gateway)
         install()
         subprocess.run(['systemctl','restart',name], check=True)
         for attempt in range(60):
@@ -159,6 +165,19 @@ def exercise(archive, script, tmp, webui, resume=False):
         assert not json.loads(install('--check'))['active']
         print('PASS: native install, re-run, restart and intentional stop; WebUI:', webui)
     finally:
+        if gateway:
+            service=name+'-https'
+            definition=unit.parent/(service+'.service')
+            if definition.exists():
+                subprocess.run(['systemctl','disable','--now',service],capture_output=True)
+                definition.unlink()
+            drop=unit.parent/(name+'.service.d/freeagent-direct.conf')
+            if drop.exists():
+                drop.unlink()
+                drop.parent.rmdir()
+            for suffix in ('.caddy','.json'):
+                (env.parent/(service+suffix)).unlink(missing_ok=True)
+            subprocess.run(['groupdel',name+'-public'],capture_output=True)
         if unit.exists():
             subprocess.run(['systemctl','disable','--now',name],check=True)
         for path in files:
@@ -173,11 +192,49 @@ def exercise(archive, script, tmp, webui, resume=False):
                 shutil.rmtree(path)
 
 
+def check_gateway(tmp,name,manager,password,gateway):
+    path=Path('/opt')/name/'current/deploy/web_gateway.py'
+    spec=importlib.util.spec_from_file_location('gateway',path)
+    adapter=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(adapter)
+    adapter.CADDY=str(gateway.resolve(strict=True))
+    cert=str(tmp/'chain.pem')
+    key=str(tmp/'key.pem')
+    subprocess.run(['openssl','req','-new','-x509','-nodes','-newkey','rsa:2048','-keyout',key,'-out',cert,'-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1','-days','1'],check=True,capture_output=True)
+    os.environ['SSL_CERT_FILE']=cert
+    with socket.socket() as s:
+        s.bind(('127.0.0.1',0))
+        port=s.getsockname()[1]
+    args=SimpleNamespace(first_start=True,check=False,disable_direct=False,direct_https=True,https_bind='127.0.0.1',https_port=port,public_origin=f'https://127.0.0.1:{port}',tls_cert=cert,tls_key_file=key)
+    print('TEMP SERVICE',name)
+    adapter.provision(args,name,name,str(manager))
+    cookies={}
+    def request(endpoint,body=None):
+        c=http.client.HTTPSConnection('127.0.0.1',port,timeout=4,context=ssl.create_default_context(cafile=cert))
+        c.request('POST' if body else 'GET','/api/'+endpoint, json.dumps(body) if body else None,{'Content-Type':'application/json','Origin':args.public_origin,'Cookie':'; '.join(k+'='+v for k,v in cookies.items())})
+        response=c.getresponse()
+        assert response.status==200,(endpoint,response.status)
+        for k,v in response.getheaders():
+            if k.lower()=='set-cookie':
+                for key,cookie in http.cookies.SimpleCookie(v).items():cookies[key]=cookie.value
+        result=json.load(response)
+        c.close()
+        return result
+    assert not request('public/session')['authenticated']
+    assert request('public/login',dict(username='admin',password=password))['authenticated']
+    assert request('settings')
+    args.disable_direct=True
+    args.direct_https=False
+    adapter.provision(args,name,name,str(manager))
+    print('PASS: isolated gateway TLS, public login, settings and disable direct')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--archive',type=Path,required=True)
     parser.add_argument('--sha256',required=True)
     parser.add_argument('--resume-dev5',action='store_true')
+    parser.add_argument('--caddy',type=Path,help='also test HTTPS with this trusted system Caddy binary')
     args = parser.parse_args()
     archive = args.archive.resolve(strict=True)
     script = render_installer(archive.name.removeprefix('FreeAgent-').removesuffix('-linux-amd64-portable.tar.gz'), args.sha256)
@@ -185,7 +242,7 @@ if __name__ == '__main__':
         raise SystemExit('Requires root on an isolated test runner with assertions enabled')
     for enabled in (False, True):
         with tempfile.TemporaryDirectory(prefix='fa-systemd-test-') as folder:
-            exercise(archive, script, Path(folder), enabled)
+            exercise(archive, script, Path(folder), enabled, gateway=args.caddy if enabled else None)
     if args.resume_dev5:
         with tempfile.TemporaryDirectory(prefix='fa-systemd-test-') as folder:
             exercise(archive, script, Path(folder), True, True)

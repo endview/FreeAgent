@@ -17,6 +17,8 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
+CADDY = '/usr/bin/caddy'
+
 
 def require(ok, message):
     if not ok:
@@ -112,7 +114,7 @@ def provision(args, unit, user, manager):
 
     origin, bind, port = endpoint(args.public_origin or '',args.https_bind,args.https_port)
     require(not saved or saved['origin']==origin,'更改已登记域名须先核对原代理配置')
-    require(Path('/usr/bin/caddy').is_file(), '需要 /usr/bin/caddy，本机入口保留')
+    require(Path(CADDY).is_file(), '需要 /usr/bin/caddy，本机入口保留')
     for path in (args.tls_cert, args.tls_key_file):
         require(path and re.fullmatch(r'/[A-Za-z0-9_./-]+',path) and Path(path).is_file() and
                 Path(path).stat().st_uid==0 and not Path(path).stat().st_mode & 0o022,'证书或密钥路径、属主或权限不安全')
@@ -154,12 +156,16 @@ Requires={unit}.service
 PartOf={unit}.service
 [Service]
 DynamicUser=yes
+RuntimeDirectory={service}
+RuntimeDirectoryMode=0700
+Environment=HOME=/run/{service}
 SupplementaryGroups={group}
 LoadCredential=chain.pem:{args.tls_cert}
 LoadCredential=key.pem:{args.tls_key_file}
 LoadCredential=Caddyfile:{config}
-ExecStartPre=/usr/bin/caddy validate --config %d/Caddyfile --adapter caddyfile
-ExecStart=/usr/bin/caddy run --config %d/Caddyfile --adapter caddyfile
+ExecStartPre=/usr/bin/openssl x509 -in %d/chain.pem -noout -checkend 0
+ExecStartPre={CADDY} validate --config %d/Caddyfile --adapter caddyfile
+ExecStart={CADDY} run --config %d/Caddyfile --adapter caddyfile
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

@@ -690,11 +690,13 @@ def install(args):
         generated = setup_admin(target/'bin/freeagent', args.user, env, args.admin_password_file)
     if public_runtime or (not owned and webui):
         public=json.loads((data/'config.json').read_text())['public_web']
+        previous = dict(public)
         if public_runtime:
             public['socket']=str(public_runtime/'web.sock');public['socket_group']=args.public_group
         if not owned and webui:
             public['max_permission']='ask'
-        apply_policy('public_web.set_policy', public)
+        if public != previous:
+            apply_policy('public_web.set_policy', public)
     # Existing deployments must be stopped explicitly before changing binaries.
     if owned and subprocess.run(['systemctl','is-active','--quiet',args.unit]).returncode==0:
         raise SystemExit('Installed service is active; back up and stop it before switching programs')
