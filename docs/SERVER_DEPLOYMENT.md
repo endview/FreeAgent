@@ -4,11 +4,45 @@
 
 仅在自己电脑上使用时，选择便携版即可。需要开机自启或关闭 SSH 后继续运行时，再安装 systemd 服务。
 
-1. 使用干净解压的 Linux 包，先以 root 运行下方 `--check` 命令。通过后再执行 `--start` 安装并启动，服务本身使用独立的普通账号。
-2. 首次安装只问一次「是否开启 WebUI？[Y/n]」。回车或输入 Y，安装器会创建 `admin` 并在终端显示一次 32 字符随机密码。保存好密码，在自己的电脑上运行安装器给出的 SSH 转发命令，然后用浏览器打开 `http://127.0.0.1:8765/` 登录。选 N 则关闭网页，不创建账号，后台和 CLI 仍可用。
-3. 需要从公网登录时，另按[公网 Web](PUBLIC_WEB.md)设置 HTTPS 和权限。已有服务升级先[备份并验证](POSTGRESQL.md#在线备份与恢复)，不要直接覆盖原数据。
+1. 对提供 `install.sh` 附件的版本，可直接使用下方一键安装。也可使用干净解压的 Linux 包，先以 root 运行下方 `--check` 命令，再执行 `--start` 安装并启动。服务本身使用独立的普通账号。
+2. 交互新装先问「是否开启 WebUI？[Y/n]」，开启后再问是否额外允许 HTTPS 直连，默认 N。连按两次回车仅开启本机登录。回车或输入 Y，安装器会创建 `admin` 并在终端显示一次 32 字符随机密码。选 N 则关闭网页，不创建账号，后台和 CLI 仍可用。
+3. 已有 NPM 或 Nginx 时不要开启额外直连，按[公网 Web](PUBLIC_WEB.md)使用受限 socket。已有服务升级先[备份并验证](POSTGRESQL.md#在线备份与恢复)，不要直接覆盖原数据。
 
-## 安装与检查
+## 一键安装
+
+适用于使用 systemd 的 Debian 12 x86_64 服务器。从[官方发行页](https://github.com/endview/FreeAgent/releases)选择带有 `install.sh` 的版本，复制该附件的下载地址，替换下面的地址。只使用可信的官方脚本。已经登录 root 可省略 sudo。
+
+```sh
+curl -fsSL --proto '=https' --proto-redir '=https' '安装脚本下载地址' | sudo sh
+```
+
+也可以先下载并检查脚本，再用 `sudo sh install.sh --check` 预检、`sudo sh install.sh` 正式安装。无需切换到包目录。脚本按固定版本下载 Linux 包，核对内置的 SHA-256，解压到临时目录，执行安装并启动服务。校验包不能代替对安装脚本来源的检查。
+
+若服务器缺少下载工具，先运行 `sudo apt-get install curl ca-certificates`。首次无参数启动脚本可在 Debian 12 上补装 Python 3.11；使用参数时请先备好 Python。安装阶段会按需补齐 tar、gzip 等基础包，不安装系统 PostgreSQL。需要自己管理系统软件包时使用 `--deps=check`。已有同版本 Linux 压缩包时，执行 `sudo sh install.sh --archive /路径/发行包.tar.gz`，仍核验内置摘要。
+
+### 登录工作台
+
+直接在服务器上访问 `http://127.0.0.1:8765/`。远程使用时，**在自己的电脑上**运行下方命令，替换 SSH 用户和主机，保持连接，再打开 **http://127.0.0.1:18765/**。服务端口改过时，以安装器打印的命令为准。
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18765:127.0.0.1:8765 USER@SERVER
+```
+
+用生成的账号登录，添加模型并测试连接。尚未配置模型不影响服务启动。关闭 SSH 隧道只会断开远程访问。无需给 8765 添加公网入站规则。
+
+### 重试与配置
+
+同一版本首次安装若在初始化数据库后、发布服务前中断，重新运行相同脚本会先核对程序、目录归属和数据库是否停止，再复用原数据。对于新脚本创建的同版本安装，重跑会检查现有服务，不重置密码、不重装或静默升级。上次卡在首次启动时可重试；安装成功后人为停止的服务不会自动拉起。不同版本或无法验证的目录需要人工检查。程序目录归 root 所有；服务账号的实例索引通过各版本的 `data` 链接指向 `/var/lib/freeagent/instance-state`，请勿把整个程序目录改为可写。
+
+默认环境文件是 `/etc/freeagent/freeagent.env`（root 所有，0600），同目录有示例。安装器管理数据、工作区、缓存和程序路径。可按需配置无凭据的 `HTTPS_PROXY` 和 `HTTP_PROXY`，`NO_PROXY` 保留回环地址；不要写密码、模型 Key 或第三方数据库连接。修改后运行 `sudo systemctl restart freeagent`。管理命令及 systemd 启动器通过 Python 校验环境，随后执行编译好的 Go 程序，Python 不常驻。
+
+## 网络与访问
+
+本机密码与网络入口共用管理员身份，登录防护和权限上限分别计算。本机查看 `sudo freeagent web configure --local`，修改需先停服，使用 `--local --expected-revision 修订 --policy-json 完整策略`，确认后启动。网络 IP 白名单不会用在新的本机登录上；旧版已阻止回环时会保留 blocked 状态。
+
+独立直连为预览功能。先提供 `/usr/bin/caddy`、OpenSSL、root 所有且安全存放的证书链和私钥。没有既有反代的服务可在维护窗口停服后执行 `sudo freeagent web configure --direct-https --public-origin https://agent.example.com:8443 --tls-cert /path/fullchain.pem --tls-key-file /path/key.pem`。安装时也可配合 `--webui` 使用相同参数。默认监听所有 IPv4 接口，可用 `--https-bind` 指定内网地址。换证后使用相同参数重新加载；证书续期及外部连通性由管理员核实。关闭托管直连用 `sudo freeagent web configure --disable-direct`。不改云安全组和防火墙，绝不把 Owner 端口转给公网。
+
+## 手动安装与检查
 
 Portable mode remains available. The optional systemd installer uses a dedicated
 non-root user, an explicit data directory and a separate mode-0600 key file.
@@ -37,7 +71,7 @@ sandbox probe is performed by `doctor` after installation.
 
 Repeat the same options without `--check` to install. With `--start`, successful
 completion requires a responding Owner; `systemctl active` alone is insufficient.
-If readiness is not confirmed within 15 seconds, the installer reports the
+If readiness is not confirmed within 30 seconds, the installer reports the
 management and journal commands to investigate. It retains user data on failure.
 
 The management command runs as the service user. It sets `FREEAGENT_DATA_DIR`

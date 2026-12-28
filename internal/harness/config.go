@@ -25,6 +25,7 @@ type Config struct {
 	WebSearch            *webaccess.Config          `json:"web_search,omitempty"`
 	Delivery             DeliveryConfig             `json:"delivery,omitempty,omitzero"`
 	PublicWeb            PublicWebConfig            `json:"public_web"`
+	LocalWeb             *LocalWebPolicy            `json:"local_web,omitempty"`
 	Attachments          AttachmentPolicy           `json:"attachments"`
 	Server               ServerConfig               `json:"server,omitempty"`
 	Providers            map[string]bool            `json:"providers,omitempty"`
@@ -248,6 +249,7 @@ func InitialWorkspaceConfig(workspace string) Config {
 	config.WebSearch = &search
 	config.Tools.Network = true
 	config.PublicWeb.MaxPermission = PermissionAsk
+	config.LocalWeb = localWebFrom(config.PublicWeb)
 	return config
 }
 
@@ -293,6 +295,10 @@ func LoadConfig(dataDir string) (Config, error) {
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return Config{}, errors.New("harness: config must contain one JSON object")
+	}
+	// Freeze legacy limits before the first change to the network policy.
+	if config.LocalWeb == nil {
+		config.LocalWeb = localWebFrom(config.PublicWeb.Effective())
 	}
 	if err := config.Validate(); err != nil {
 		return Config{}, err
@@ -573,6 +579,11 @@ func Configure(ctx context.Context, dataDir string, edit func(*Config) error) (C
 }
 
 func (config Config) Validate() error {
+	if config.LocalWeb != nil {
+		if err := config.LocalWebPolicy().Validate(); err != nil {
+			return err
+		}
+	}
 	if err := config.PublicWeb.Validate(); err != nil {
 		return err
 	}
@@ -1028,6 +1039,7 @@ func safetyConfig(config Config) Config {
 	config.Server = ServerConfig{}
 	config.Attachments = AttachmentPolicy{}
 	config.PublicWeb = PublicWebConfig{}
+	config.LocalWeb = nil
 	config.Models, config.DefaultModel, config.DefaultSelection = nil, "", ""
 	config.Auto = AutoConfig{}
 	config.Collaboration = CollaborationSettings{}

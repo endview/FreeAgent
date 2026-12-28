@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -29,6 +30,7 @@ func runPublic(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 	group := flags.String("socket-group", "", "proxy group for public enable (keeps existing value when omitted)")
 	ceiling := flags.String("max-permission", "", "public permission ceiling (new entrances default to ask)")
 	passwordStdin := flags.Bool("password-stdin", false, "read one password line from stdin; never pass passwords as arguments")
+	revision := flags.String("expected-revision", "", "local login policy revision")
 	if err := parseFlags(flags, args[1:]); err != nil {
 		return err
 	}
@@ -36,6 +38,42 @@ func runPublic(ctx context.Context, args []string, stdin io.Reader, stdout, stde
 		return usageErr("public: unexpected argument")
 	}
 	if err := resolveDataDir(data); err != nil {
+		return err
+	}
+	if action == "local" {
+		cfg, err := harness.LoadConfig(*data)
+		if err != nil {
+			return err
+		}
+		digest := func(c *harness.LocalWebPolicy) string {
+			raw, _ := json.Marshal(c)
+			return fmt.Sprintf("%x", sha256.Sum256(raw))
+		}
+		if *policy == "" {
+			return writeJSON(stdout, map[string]any{"policy": cfg.LocalWeb, "revision": digest(cfg.LocalWeb)})
+		}
+		var next harness.LocalWebPolicy
+		if err := json.Unmarshal([]byte(*policy), &next); err != nil {
+			return err
+		}
+		if next.Security.AllowlistEnabled || next.Security.DenylistEnabled || len(next.Security.Allowlist)+len(next.Security.Denylist) > 0 {
+			return errors.New("local password login does not use network IP lists")
+		}
+		if digest(cfg.LocalWeb) != *revision {
+			return harness.ErrControlStaleRevision
+		}
+		fmt.Fprintf(stderr, "Local Web password policy: %s -> %s, blocked=%t. Apply? [y/N] ", cfg.LocalWeb.MaxPermission, next.MaxPermission, next.Blocked)
+		var answer string
+		if _, err := fmt.Fscanln(stdin, &answer); err != nil || answer != "y" {
+			return errors.New("not confirmed")
+		}
+		_, err = harness.Configure(ctx, *data, func(config *harness.Config) error {
+			if digest(config.LocalWeb) != *revision {
+				return harness.ErrControlStaleRevision
+			}
+			config.LocalWeb = &next
+			return nil
+		})
 		return err
 	}
 	if action == "configure" || action == "disable" || action == "enable" {

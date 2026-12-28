@@ -188,6 +188,7 @@ func (tasks *TaskService) acceptInput(ctx context.Context, chat string, command 
 		input.Reasoning = &selection
 	}
 	if remote, ok := PublicEntryFrom(ctx); ok {
+		remote.Limit = core.permission.RemoteLimit
 		input.Remote = &remote
 	}
 	profile, err := buildExecutionProfile(core.Config, *core.permission)
@@ -580,7 +581,7 @@ func (tasks *TaskService) RunQueuedKey(ctx context.Context, chat, expected strin
 		return RunResult{}, tasks.ExpireWaiting(ctx, time.Now())
 	}
 	if input.Remote != nil {
-		ctx = WithPublicEntry(ctx, input.Remote.Principal, input.Remote.IP)
+		ctx = context.WithValue(ctx, publicEntryKey{}, *input.Remote)
 	}
 	ctx = WithAttachmentIdentity(ctx, input.Principal)
 	core, err := tasks.validateQueuedInput(ctx, chat, input)
@@ -611,8 +612,14 @@ func (tasks *TaskService) validateQueuedInput(ctx context.Context, chat string, 
 	core.Config = config
 	binding, err := core.newBinding(config, input.Binding.ID)
 	hash := queuedConfigHash(config)
-	if !strings.HasPrefix(input.ConfigHash, "queue/v2:") {
-		hash = contentHash(mustJSON(config)) // Retain old saved bindings for explicit review.
+	if !strings.HasPrefix(input.ConfigHash, "queue/v3:") {
+		legacy := config
+		legacy.LocalWeb = nil
+		hash = contentHash(mustJSON(legacy))
+		if strings.HasPrefix(input.ConfigHash, "queue/v2:") {
+			legacy.Server = ServerConfig{}
+			hash = "queue/v2:" + contentHash(mustJSON(legacy))
+		}
 	}
 	if err != nil || hash != input.ConfigHash || string(mustJSON(binding)) != string(mustJSON(input.Binding)) {
 		return nil, errors.Join(ErrConfigChanged, err)
@@ -626,7 +633,7 @@ func (tasks *TaskService) validateQueuedInput(ctx context.Context, chat string, 
 		}
 	}
 	if input.Remote != nil {
-		core.permission.Mode = lowerPermission(core.permission.Mode, config.PublicWeb.Effective().MaxPermission)
+		core.permission.Mode = lowerPermission(core.permission.Mode, core.entryCeiling(input.Remote.Entrance))
 	}
 	profile, err := buildExecutionProfile(config, *core.permission)
 	if err != nil || contentHash(mustJSON(profile)) != input.ProfileHash {
@@ -638,7 +645,9 @@ func (tasks *TaskService) validateQueuedInput(ctx context.Context, chat string, 
 func queuedConfigHash(config Config) string {
 	// Listening on another port after restart does not change accepted work.
 	config.Server = ServerConfig{}
-	return "queue/v2:" + contentHash(mustJSON(config))
+	config.PublicWeb = PublicWebConfig{}
+	config.LocalWeb = nil
+	return "queue/v3:" + contentHash(mustJSON(config))
 }
 
 func pendingSteer(ctx context.Context, tx *sql.Tx, run string) (bool, error) {

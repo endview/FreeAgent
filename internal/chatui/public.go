@@ -543,7 +543,13 @@ func (server *Server) publicSettingsAPI(w http.ResponseWriter, r *http.Request) 
 		active := p != nil && p.socket != nil && p.socket.Active()
 		server.mu.Unlock()
 		restart := config.Enabled && (!active || p == nil || config.Origin != p.started.Origin || config.Socket != p.started.Socket || config.SocketGroup != p.started.SocketGroup)
-		server.writeJSON(w, 200, map[string]any{"config": config, "expected_revisions": settingsRevision(revisions, "config.public_web"), "credential_ready": publicweb.CredentialReady(server.tasks.DataDir()), "listener_active": active, "restart_required": restart})
+		entry, remote := harness.PublicEntryFrom(r.Context())
+		source := entry.Entrance
+		if !remote {
+			source = "owner"
+		}
+		server.writeJSON(w, 200, map[string]any{"config": config, "expected_revisions": settingsRevision(revisions, "config.public_web"), "credential_ready": publicweb.CredentialReady(server.tasks.DataDir()), "listener_active": active, "restart_required": restart,
+			"entrance": source, "local_limit": snapshot.LocalWebPolicy().MaxPermission, "local_origin": server.origin})
 		return true
 	}
 	if (r.URL.Path == "/api/public-password" || r.URL.Path == "/api/admin-account") && r.Method == "POST" {

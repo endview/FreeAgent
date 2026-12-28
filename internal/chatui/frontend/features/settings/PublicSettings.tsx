@@ -46,6 +46,9 @@ interface Config extends Record<string, unknown> {
   security: Security;
 }
 interface PublicInfo {
+  entrance: "local_password" | "network" | "owner";
+  local_limit: string;
+  local_origin: string;
   expected_revisions: Record<string, number>;
   config: Config;
   credential_ready: boolean;
@@ -132,10 +135,28 @@ function Editor({
   return (
     <>
       <p className="settings-intro">
-        启用前需要 HTTPS 反向代理和管理员密码。
+        当前入口：
+        {info.entrance === "local_password"
+          ? "本机密码"
+          : info.entrance === "network"
+            ? "网络 HTTPS"
+            : "本机管理"}
+        {" · "}本机权限上限：{info.local_limit}
       </p>
+      <div className="form-grid">
+        <Field label="服务器本机">
+          <input readOnly value={info.local_origin} />
+        </Field>
+        <Field label="网络地址">
+          <input
+            readOnly
+            value={info.config.enabled ? info.config.origin : "未启用"}
+          />
+        </Field>
+      </div>
       <p className="form-hint">
-        监听：{info.listener_active ? "已启用" : "未启用"} · 密码：
+        网络接口：{info.listener_active ? "已监听，外部可达性待核对" : "未启用"}{" "}
+        · 密码：
         {info.credential_ready ? "已设置" : "尚未设置"}
         {info.restart_required ? " · 需要重启 Owner" : ""}
       </p>
@@ -181,6 +202,7 @@ function Editor({
             <input
               type="checkbox"
               checked={form.enabled}
+              disabled={remote && !info.config.enabled}
               onChange={(event) =>
                 change({ ...form, enabled: event.target.checked })
               }
@@ -190,6 +212,7 @@ function Editor({
           <Field label="HTTPS 地址">
             <input
               type="url"
+              disabled={remote}
               required={form.enabled}
               value={form.origin}
               onChange={(event) =>

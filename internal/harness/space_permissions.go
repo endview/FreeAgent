@@ -207,12 +207,12 @@ func (service *Service) checkCurrentPermission(ctx context.Context, run Run) err
 	}
 	current := space.Mode
 	if selected.RemoteLimit != "" {
-		policy := service.currentPublicPolicy()
-		current = lowerPermission(current, lowerPermission(selected.RemoteLimit, policy.MaxPermission))
+		current = lowerPermission(current, lowerPermission(selected.RemoteLimit, service.entryCeiling(selected.Entrance)))
 	}
-	if _, remote := PublicEntryFrom(ctx); remote || service.remoteEntry != nil {
-		policy := service.currentPublicPolicy()
-		current = lowerPermission(current, policy.MaxPermission)
+	if entry, remote := PublicEntryFrom(ctx); remote {
+		current = lowerPermission(current, service.entryCeiling(entry.Entrance))
+	} else if service.remoteEntry != nil {
+		current = lowerPermission(current, service.entryCeiling(service.remoteEntry.Entrance))
 	}
 	if selected.PersonID != "" {
 		person, err := NewTaskService(service).PersonPermission(ctx, selected.PersonID)

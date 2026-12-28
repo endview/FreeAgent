@@ -529,6 +529,42 @@
       "fields": ["instructions", "system_prompt"]
     },
     {
+      "id": "local-web",
+      "owner": "Core",
+      "scope": "instance",
+      "entry": "dedicated local administrator",
+      "why": "The password workspace cannot widen its own permissions.",
+      "sensitive": "No credentials or TLS material.",
+      "save": "sudo freeagent web configure",
+      "read": "GET /api/public-settings",
+      "revision": "config.local_web",
+      "effect": "restart",
+      "fields": [
+        "local_web.absolute_hours",
+        "local_web.blocked",
+        "local_web.idle_minutes",
+        "local_web.max_permission",
+        "local_web.max_sessions",
+        "local_web.security.allowlist",
+        "local_web.security.allowlist_enabled",
+        "local_web.security.auto_blacklist",
+        "local_web.security.blacklist_after_locks",
+        "local_web.security.blacklist_minutes",
+        "local_web.security.cookie_check",
+        "local_web.security.denylist",
+        "local_web.security.denylist_enabled",
+        "local_web.security.failure_limit",
+        "local_web.security.failure_lock",
+        "local_web.security.failure_window_minutes",
+        "local_web.security.global_failure_limit",
+        "local_web.security.global_guard",
+        "local_web.security.global_lock_minutes",
+        "local_web.security.global_window_minutes",
+        "local_web.security.lock_minutes",
+        "local_web.security.session_binding"
+      ]
+    },
+    {
       "id": "public-web",
       "owner": "Core",
       "scope": "instance",
@@ -577,7 +613,13 @@
       "effect": "new admissions and future queue tickets",
       "sensitive": "no credentials; trusted local user only",
       "why": "Live queue limits belong to the Owner, not a frozen model configuration.",
-      "extras": ["foreground.concurrent", "foreground.waiting", "foreground.minutes", "foreground.model_concurrent", "foreground.provider_limits"]
+      "extras": [
+        "foreground.concurrent",
+        "foreground.waiting",
+        "foreground.minutes",
+        "foreground.model_concurrent",
+        "foreground.provider_limits"
+      ]
     },
     {
       "id": "runtime-limits",

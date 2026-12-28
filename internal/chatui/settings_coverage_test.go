@@ -198,7 +198,7 @@ func TestFrontendSettingsCoverage(t *testing.T) {
 				page = "advanced"
 			case "workspace":
 				page = "general"
-			case "public_web":
+			case "public_web", "local_web":
 				page = "public"
 			case "attachments":
 				page = "attachments"

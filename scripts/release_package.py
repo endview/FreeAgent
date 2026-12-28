@@ -27,6 +27,43 @@ def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT).decode().strip()
 
 
+def render_installer(version, checksum):
+    if not re.fullmatch(r'v\d+\.\d+\.\d+[A-Za-z0-9.+-]*', version) or not re.fullmatch(r'[0-9a-f]{64}', checksum):
+        raise ValueError('Invalid Linux release pin')
+    source = (ROOT / 'scripts/install-server.py').read_text(encoding='utf-8')
+    marker = 'PINNED_RELEASE = None'
+    if source.count(marker) != 1 or '\nFREEAGENT_PY\n' in source:
+        raise ValueError('Unexpected installer template')
+    source = source.replace(marker, f'PINNED_RELEASE = {(version, checksum)!r}')
+    manager = (ROOT / 'scripts/server_environment.py').read_text(encoding='utf-8')
+    source = source.replace('from server_environment import read_environment', manager)
+    source = source.replace('MANAGER_SOURCE = None', f'MANAGER_SOURCE = {manager!r}')
+    # A truncated pipe must not start a partial installer. Keep all Python
+    # inside the function, and do not pipe the package through a shell.
+    return ("""#!/bin/sh
+set -eu
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+install_freeagent() {
+    if ! /usr/bin/python3 -I -B -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+        echo "FreeAgent 安装需要 Python 3.11+。Debian 12: apt-get install python3" >&2
+        # Do not change packages for checks, help or unparsed arguments.
+        if [ "$#" -ne 0 ] || [ ! -d /run/systemd/system ] || [ "$(id -u)" != 0 ] ||
+           [ "$(uname -m)" != x86_64 ] || ! grep -qx 'ID=debian' /etc/os-release ||
+           ! grep -qx 'VERSION_ID="12"' /etc/os-release || [ -e /opt/freeagent ]; then
+            exit 1
+        fi
+        echo "正在补齐安装依赖：python3" >&2
+        DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=15 -o Acquire::Retries=1 install -y --no-remove --no-install-recommends python3 >&2
+    fi
+    /usr/bin/python3 -I -B - "$@" <<'FREEAGENT_PY'
+""" + source.rstrip() + """
+FREEAGENT_PY
+}
+install_freeagent "$@"
+""").encode('utf-8')
+
+
 def build(target, go, output, allow_dirty=False, postgres_runtime=None):
     version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
     if not re.fullmatch(r'v\d+\.\d+\.\d+[A-Za-z0-9.+-]*', version):
@@ -134,11 +171,13 @@ def build(target, go, output, allow_dirty=False, postgres_runtime=None):
         'RELEASE_NOTES_V9_2_0_DEV_1.md',
         'ROOM_ASSISTANTS.zh-CN.md',
         'RELEASE_NOTES_V9_2_0_DEV_2.md','RELEASE_NOTES_V9_2_0_DEV_3.md','RELEASE_NOTES_V9_2_0_DEV_4.md',
-        'RELEASE_NOTES_V9_2_0_DEV_5.md')})
+        'RELEASE_NOTES_V9_2_0_DEV_5.md','RELEASE_NOTES_V9_2_0_DEV_6.md')})
     if goos=='linux':
         files.update({'deploy/freeagent.service':'deploy/freeagent.service',
                       'deploy/freeagent-channel.service':'deploy/freeagent-channel.service',
                       'scripts/install-server.py':'deploy/install-server.py',
+                      'scripts/server_environment.py':'deploy/server_environment.py',
+                      'scripts/web_gateway.py':'deploy/web_gateway.py',
                       'deploy/freeagent.Caddyfile':'deploy/freeagent.Caddyfile',
                       'docs/SERVER_DEPLOYMENT.md':'docs/SERVER_DEPLOYMENT.md'})
     for source, destination in files.items():
@@ -193,7 +232,13 @@ def build(target, go, output, allow_dirty=False, postgres_runtime=None):
                     if path.is_dir():item.type=tarfile.DIRTYPE;tar.addfile(item)
                     else:item.size=path.stat().st_size;tar.addfile(item,io.BytesIO(path.read_bytes()))
     checksum=digest(archive)
-    (output / 'SHA256SUMS.txt').write_bytes(f'{checksum}  {archive.name}\n'.encode())
+    sums = f'{checksum}  {archive.name}\n'
+    if goos == 'linux' and not dirty:
+        script = output / 'install.sh'
+        script.write_bytes(render_installer(version, checksum))
+        script.chmod(0o755)
+        sums += f'{digest(script)}  install.sh\n'
+    (output / 'SHA256SUMS.txt').write_bytes(sums.encode())
     print(json.dumps({'archive':str(archive),'sha256':checksum,'source_dirty':dirty,'signed':False,'target':target,
         'built_at_utc':datetime.now(timezone.utc).isoformat()},indent=2))
 

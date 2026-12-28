@@ -137,7 +137,11 @@ func (s PublicSecurityPolicy) AllowsIP(ip string) bool {
 }
 
 type publicEntryKey struct{}
-type PublicEntry struct{ Principal, IP string }
+type PublicEntry struct {
+	Principal, IP string
+	Entrance      string         `json:"entrance,omitempty"`
+	Limit         PermissionMode `json:"limit,omitempty"`
+}
 type publicAdministratorKey struct{}
 type publicAdministrator struct {
 	id       string
@@ -160,6 +164,9 @@ func WithLoopbackWebUI(ctx context.Context) context.Context {
 		return ctx
 	}
 	admin.loopback = true
+	entry, _ := PublicEntryFrom(ctx)
+	entry.Entrance = LocalPassword
+	ctx = context.WithValue(ctx, publicEntryKey{}, entry)
 	return context.WithValue(ctx, publicAdministratorKey{}, admin)
 }
 
@@ -181,7 +188,7 @@ func BeginPublicSettingsDecision(ctx context.Context, recent bool) (func(), erro
 // WithPublicEntry is used only by the authenticated Unix-socket adapter. The
 // value cannot be supplied through RunOptions or a model argument.
 func WithPublicEntry(ctx context.Context, principal, ip string) context.Context {
-	return context.WithValue(ctx, publicEntryKey{}, PublicEntry{principal, ip})
+	return context.WithValue(ctx, publicEntryKey{}, PublicEntry{Principal: principal, IP: ip, Entrance: NetworkPassword})
 }
 func PublicEntryFrom(ctx context.Context) (PublicEntry, bool) {
 	entry, ok := ctx.Value(publicEntryKey{}).(PublicEntry)
@@ -235,10 +242,13 @@ func validatePublicControl(ctx context.Context, before, after PublicWebConfig) e
 		return nil
 	}
 	before, after = before.Effective(), after.Effective()
+	if after.Enabled && !before.Enabled || before.Origin != after.Origin || before.Socket != after.Socket || before.SocketGroup != after.SocketGroup {
+		return ErrPublicLocalConfirmation
+	}
 	if permissionRank(after.MaxPermission) > permissionRank(before.MaxPermission) {
 		return ErrPublicLocalConfirmation
 	}
-	if after.Enabled && !after.Security.AllowsIP(entry.IP) {
+	if entry.Entrance != LocalPassword && after.Enabled && !after.Security.AllowsIP(entry.IP) {
 		return ErrPublicSourceBlocked
 	}
 	return nil
@@ -289,7 +299,6 @@ func (tasks *TaskService) stopPublicCommands(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	policy := tasks.core.currentPublicPolicy()
 	for _, command := range commands {
 		if command.State != "running" && command.State != "stopping" {
 			continue
@@ -302,7 +311,7 @@ func (tasks *TaskService) stopPublicCommands(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if p := snapshot.Permission; p != nil && p.RemoteLimit != "" && permissionRank(policy.MaxPermission) < permissionRank(p.Mode) {
+		if p := snapshot.Permission; p != nil && p.RemoteLimit != "" && permissionRank(tasks.core.entryCeiling(p.Entrance)) < permissionRank(p.Mode) {
 			if _, err := tasks.StopCommand(ctx, command.ID); err != nil {
 				return err
 			}

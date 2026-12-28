@@ -33,6 +33,8 @@ The portable packages include the web interface and PostgreSQL. You don't need G
 
 On first launch, the built-in local space can read workspace files and asks before writing (`Ask`). Spaces you add start with tools disabled (`None`). If you connect a remote model, it may receive content needed for the task.
 
+For an always-on Debian server, use the [native one-command installer](docs/SERVER_DEPLOYMENT.md). It enables WebUI by default, creates the administrator and starts the service on boot.
+
 <details>
 <summary>Linux commands and upgrade notes</summary>
 

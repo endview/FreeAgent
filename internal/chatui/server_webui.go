@@ -25,7 +25,7 @@ func (s *Server) ConfigureWebUI(mode string) error {
 		return errors.New("invalid WebUI mode")
 	}
 	policy := func() harness.PublicWebConfig {
-		c := s.tasks.Config().PublicWeb.Effective()
+		c := s.tasks.Config().LocalWebPolicy()
 		c.Enabled = true
 		c.Origin = s.origin
 		return c
@@ -68,7 +68,7 @@ func (s *Server) browserRequest(w http.ResponseWriter, r *http.Request) bool {
 		http.NotFound(w, r)
 		return true
 	}
-	c := s.tasks.Config().PublicWeb.Effective()
+	c := s.tasks.Config().LocalWebPolicy()
 	s.webLogin.serveSession(w, r, c, "127.0.0.1", "http://"+r.Host, true)
 	return true
 }

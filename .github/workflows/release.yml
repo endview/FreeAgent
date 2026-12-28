@@ -70,11 +70,13 @@ jobs:
           archive=$(find bin/repeat-a -maxdepth 1 -name '*.tar.gz')
           digest=$(sha256sum "$archive" | cut -d' ' -f1)
           python scripts/test-linux-portable.py --archive "$archive" --sha256 "$digest" --root /tmp/freeagent-release-check
+          sudo /usr/bin/python3 -B scripts/test-linux-installer.py --archive "$archive" --sha256 "$digest"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: portable-${{ matrix.target }}
           path: |
             bin/repeat-a/*.zip
             bin/repeat-a/*.tar.gz
+            bin/repeat-a/install.sh
             bin/repeat-a/*SUMS.txt
           if-no-files-found: error

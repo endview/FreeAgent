@@ -32,6 +32,7 @@ func (mode PermissionMode) Validate() error {
 type PermissionSelection struct {
 	OwnerPrivate      bool           `json:"owner_private,omitempty"`
 	RemoteLimit       PermissionMode `json:"remote_limit,omitempty"`
+	Entrance          string         `json:"entrance,omitempty"`
 	SpaceID           string         `json:"space_id,omitempty"`
 	PersonID          string         `json:"person_id,omitempty"`
 	Entry             string         `json:"entry,omitempty"`
@@ -264,14 +265,17 @@ func (service *Service) resolvePermission(ctx context.Context, conversationID st
 	if selected.FileScope != "" && selected.FileScope != FileScopeWorkspace {
 		selected.ComputerFiles = true
 	}
-	if _, remote := PublicEntryFrom(ctx); remote {
+	if entry, remote := PublicEntryFrom(ctx); remote {
 		policy := service.currentPublicPolicy()
-		admin, _ := publicAdministratorFrom(ctx)
-		if !policy.Enabled && !admin.loopback {
+		if !policy.Enabled && entry.Entrance != LocalPassword {
 			return ErrPermissionDenied
 		}
-		selected.RemoteLimit = policy.MaxPermission
-		selected.Mode = lowerPermission(selected.Mode, policy.MaxPermission)
+		selected.Entrance = entry.Entrance
+		selected.RemoteLimit = service.entryCeiling(entry.Entrance)
+		if entry.Limit != "" {
+			selected.RemoteLimit = lowerPermission(selected.RemoteLimit, entry.Limit)
+		}
+		selected.Mode = lowerPermission(selected.Mode, selected.RemoteLimit)
 	}
 	if _, err := buildExecutionProfile(service.Config, selected); err != nil {
 		return err

@@ -69,6 +69,8 @@ python3 deploy/install-server.py --package "$PWD" --start
 
 首次交互安装只询问一次是否开启 WebUI，回车默认开启。终端将显示管理员账号 `admin` 和一次性展示的随机密码。按安装器提示建立 SSH 转发后访问 `http://127.0.0.1:8765/`。选 N 仅启用后台服务和 CLI。详见 [服务器部署](SERVER_DEPLOYMENT.md)。
 
+提供 `install.sh` 的发行版可以从任意目录运行 `sudo sh install.sh`，自动下载、校验、解压并启动同版本服务。支持同版本安装状态检查和已验证的中断续装，不自动升级。详见[服务器部署](SERVER_DEPLOYMENT.md)。
+
 See `docs/SERVER_DEPLOYMENT.md` for startup, logs, backup and safe updates.
 Optional public Web stays off until locally configured with an administrator
 password, exact HTTPS Origin and restricted Unix socket. Caddy supplies TLS;
