@@ -3,6 +3,7 @@ package harness
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"image"
 	"image/color"
@@ -181,6 +182,78 @@ func TestAttachmentsRejectImplicitCollaborationAndUseLiveQuota(t *testing.T) {
 	tasks.core.setConfig(next)
 	if _, err := NewTaskService(&copy).createAttachment(t.Context(), chat, "result.md", strings.NewReader("result"), "file_export", "run", true); err == nil {
 		t.Fatal("frozen default quota bypassed a lowered live quota")
+	}
+}
+
+func TestProjectImageInputs(t *testing.T) {
+	ctx := t.Context()
+	var got []ModelRequest
+	tasks, _, _, _ := attachmentFixture(t, func(c *Config) {
+		c.Models["text"] = c.Models["echo"]
+		m := c.Models["echo"]
+		m.Capabilities.Vision = VisionCapabilities{true, true, true, 1 << 20, 100, 1, 4 << 20}
+		c.Models["echo"] = m
+	}, modelFunc(func(_ context.Context, r ModelRequest, _ func(string)) (ModelResponse, error) {
+		got = append(got, r)
+		return ModelResponse{Content: "done"}, nil
+	}))
+	project, err := tasks.core.Store.CreateSpace(ctx, "Images", SpaceSourceLocal, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := testPNG(t)
+	for _, tc := range []string{"image", "mixed", "removed", "unsupported"} {
+		t.Run(tc, func(t *testing.T) {
+			chat, err := tasks.NewConversationInSpace(ctx, project.ID, tc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref, err := tasks.UploadAttachment(ctx, chat.ID, "photo.png", bytes.NewReader(image))
+			if err != nil || ref.Public {
+				t.Fatal("private image upload", err)
+			}
+			opt := RunOptions{Attachments: []string{ref.ID}}
+			switch tc {
+			case "mixed":
+				text, err := tasks.UploadAttachment(ctx, chat.ID, "caption.txt", strings.NewReader("caption-marker"))
+				if err != nil || text.Public {
+					t.Fatal("private text upload", err)
+				}
+				opt.Attachments = append(opt.Attachments, text.ID)
+			case "removed":
+				opt.Attachments = nil
+			case "unsupported":
+				opt.ModelID = "text"
+			}
+			got = nil
+			_, err = tasks.SubmitWithOptions(ctx, chat.ID, "turn", "inspect", opt)
+			if tc == "unsupported" {
+				if !errors.Is(err, ErrModelCapability) || len(got) != 0 {
+					t.Fatalf("unsupported model: %v, calls=%d", err, len(got))
+				}
+				return
+			}
+			if err != nil || len(got) != 1 {
+				t.Fatalf("submit: %v, calls=%d", err, len(got))
+			}
+			var images []ModelImage
+			var text string
+			for _, msg := range got[0].Messages {
+				if msg.Role == "user" {
+					text += msg.Content
+				}
+				images = append(images, msg.Images...)
+			}
+			if tc == "removed" {
+				if len(images) != 0 || strings.Contains(text, ref.Name) {
+					t.Fatal("removed upload reached model")
+				}
+				return
+			}
+			if len(images) != 1 || images[0].AttachmentID != ref.ID || images[0].Base64 != base64.StdEncoding.EncodeToString(image) || strings.Contains(text, "caption-marker") != (tc == "mixed") {
+				t.Fatal("project input did not match uploaded payload")
+			}
+		})
 	}
 }
 

@@ -149,7 +149,7 @@ func (store *Store) checkLiveConversation(ctx context.Context, id string) error 
 	return nil
 }
 func (tasks *TaskService) managementOwner() error {
-	if tasks == nil || tasks.core == nil || tasks.core.permission != nil && tasks.core.scopedHistory() {
+	if tasks == nil || tasks.core == nil || tasks.core.restrictedManagement() {
 		return ErrPermissionDenied
 	}
 	return nil

@@ -447,6 +447,16 @@ func (service *Service) forRun(run Run) (*Service, error) {
 	copy.inputAttachments = snapshot.InputAttachments
 	copy.permission = snapshot.Permission
 	copy.channel = snapshot.Channel
+	if p := copy.permission; p != nil {
+		if active := service.permission; active != nil && p.SpaceID != "" && active.SpaceID == p.SpaceID && active.spaceSource != "" {
+			p.spaceSource = active.spaceSource
+		} else if err := copy.restoreSpaceSource(context.Background(), run.ConversationID); err != nil {
+			return nil, err
+		}
+		if copy.channel != nil && copy.channel.Source != copy.permission.spaceSource {
+			return nil, ErrConversationSpace
+		}
+	}
 	copy.capabilities = snapshot.Capabilities
 	copy.reasoning = snapshot.Reasoning
 	copy.extensionTrigger = snapshot.ExtensionTrigger

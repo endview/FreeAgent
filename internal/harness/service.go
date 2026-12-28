@@ -1683,7 +1683,7 @@ func (service *Service) buildContextWithSummary(ctx context.Context, run Run, su
 		}
 		return request, nil
 	}
-	if service.scopedHistory() && summary != nil && summary.Scope != service.publicSummaryScope() {
+	if summary != nil && summaryScope([]string{summary.Scope}) != service.contextScope() {
 		summary = nil
 	}
 	if err := service.loadSkills(ctx, run.Prompt); err != nil {

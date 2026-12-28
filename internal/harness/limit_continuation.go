@@ -181,6 +181,7 @@ func (tasks *TaskService) startLimitSuccessor(ctx context.Context, core *Service
 	}
 	current := *core.permission
 	selection := *previous
+	selection.spaceSource = current.spaceSource
 	selection.Mode = lowerPermission(previous.Mode, current.Mode)
 	if options.Permission != "" {
 		if err := options.Permission.Validate(); err != nil {

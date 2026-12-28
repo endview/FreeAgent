@@ -113,7 +113,7 @@ func (tools *controlTools) Prepare(ctx context.Context, call ToolCall) (Prepared
 		if existing, ok := tools.control.operationForAttempt(tools.attemptID); ok {
 			return tools.preparedProposal(existing.Operation), nil
 		}
-		if args.Kind == ControlManageAgent && (tools.service.scopedHistory() || tools.service.channel != nil || tools.service.remoteEntry != nil || tools.service.guard != nil || tools.service.member != nil || tools.service.analysisOnly) {
+		if args.Kind == ControlManageAgent && (tools.service.restrictedManagement() || tools.service.channel != nil || tools.service.remoteEntry != nil || tools.service.guard != nil || tools.service.member != nil || tools.service.analysisOnly) {
 			return PreparedTool{}, ErrPermissionDenied
 		}
 		run, err := tools.service.Store.GetRun(ctx, tools.runID)

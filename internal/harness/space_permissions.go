@@ -265,12 +265,64 @@ func (service *Service) operationsDenied() bool {
 	return service != nil && (service.analysisOnly || service.permission != nil && service.permission.Mode == PermissionNone)
 }
 
+func (store *Store) resolveSpaceSource(ctx context.Context, p *PermissionSelection) error {
+	space, err := store.GetSpace(ctx, p.SpaceID)
+	if err != nil {
+		return err
+	}
+	if err := validateSpaceSource(space.Source, space.ChatKind, space.ExternalChat); err != nil {
+		return err
+	}
+	p.spaceSource = space.Source
+	return nil
+}
+
+// Restored snapshots carry permission limits, not a trusted current audience.
+// Resolve a missing source without replacing the actor's frozen grants.
+func (service *Service) restoreSpaceSource(ctx context.Context, chat string) error {
+	p := service.permission
+	if p == nil || p.spaceSource != "" {
+		return nil
+	}
+	conversation, err := service.Store.GetConversation(ctx, chat)
+	if err != nil {
+		return err
+	}
+	if p.SpaceID != "" && p.SpaceID != conversation.SpaceID {
+		return ErrPermissionRevoked
+	}
+	resolved := *p
+	resolved.SpaceID = conversation.SpaceID
+	if err := service.Store.resolveSpaceSource(ctx, &resolved); err != nil {
+		return err
+	}
+	// Keep serialized snapshot fields unchanged for exact continuation checks.
+	resolved.SpaceID = p.SpaceID
+	service.permission = &resolved
+	return nil
+}
+
 func (service *Service) spaceContext() bool {
-	return service != nil && service.permission != nil && service.permission.SpaceID != "" && service.permission.SpaceID != LocalSpaceID
+	if service == nil || service.permission == nil {
+		return false
+	}
+	p := service.permission
+	// Unresolved space selections must not acquire a wider audience.
+	return service.channel != nil || p.spaceSource != SpaceSourceLocal && (p.spaceSource != "" || p.SpaceID != "")
 }
 
 func (service *Service) scopedHistory() bool {
 	return service.operationsDenied() || service.spaceContext() && !service.permission.OwnerPrivate
+}
+
+// Reading the current project's history does not confer Core-wide management.
+func (service *Service) restrictedManagement() bool {
+	if service == nil {
+		return true
+	}
+	p := service.permission
+	return service.operationsDenied() || p != nil && !p.OwnerPrivate &&
+		(service.channel != nil || p.SpaceID != "" && p.SpaceID != LocalSpaceID)
 }
 
 func publicMessages(messages []Message) []Message {

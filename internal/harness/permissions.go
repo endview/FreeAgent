@@ -30,6 +30,9 @@ func (mode PermissionMode) Validate() error {
 
 // This is part of the existing run snapshot, not another execution object.
 type PermissionSelection struct {
+	// Derived from the server's space record, never from a turn or a saved
+	// permission edit. Entry is also used for request attribution.
+	spaceSource       string
 	OwnerPrivate      bool           `json:"owner_private,omitempty"`
 	RemoteLimit       PermissionMode `json:"remote_limit,omitempty"`
 	Entrance          string         `json:"entrance,omitempty"`
@@ -237,11 +240,10 @@ func (service *Service) resolvePermission(ctx context.Context, conversationID st
 		return err
 	}
 	selected.SpaceLimit = selected.Mode
-	space, err := service.Store.GetSpace(ctx, selected.SpaceID)
-	if err != nil {
+	if err := service.Store.resolveSpaceSource(ctx, &selected); err != nil {
 		return err
 	}
-	selected.Entry = space.Source
+	selected.Entry = selected.spaceSource
 	if mode != "" {
 		if err := mode.Validate(); err != nil {
 			return err

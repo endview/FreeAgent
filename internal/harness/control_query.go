@@ -24,7 +24,7 @@ type controlStateQuery struct {
 func (tools *controlTools) readState(ctx context.Context, query controlStateQuery) (ToolResult, error) {
 	if query.Domain == "agents" || query.Operation == ControlManageAgent {
 		s := tools.service
-		if s.scopedHistory() || s.remoteEntry != nil || s.channel != nil || s.guard != nil || s.member != nil || s.analysisOnly || mailboxRequireLocal(ctx) != nil {
+		if s.restrictedManagement() || s.remoteEntry != nil || s.channel != nil || s.guard != nil || s.member != nil || s.analysisOnly || mailboxRequireLocal(ctx) != nil {
 			return ToolResult{}, ErrPermissionDenied
 		}
 		r, err := roster(ctx, s.Store.db)
@@ -52,7 +52,7 @@ func (tools *controlTools) readState(ctx context.Context, query controlStateQuer
 	}
 	output := map[string]any{}
 	if query.Domain == "conversations" || query.Operation == ControlManageConversations {
-		if tools.service.scopedHistory() {
+		if tools.service.restrictedManagement() {
 			return ToolResult{}, ErrPermissionDenied
 		}
 		if query.View != "" && query.View != "active" && query.View != "trash" {
@@ -73,7 +73,7 @@ func (tools *controlTools) readState(ctx context.Context, query controlStateQuer
 	} else {
 		kinds := []string{}
 		for _, operation := range ControlOperationCatalog() {
-			if operation.Kind == ControlManageAgent && (tools.service.scopedHistory() || tools.service.channel != nil || tools.service.remoteEntry != nil) {
+			if operation.Kind == ControlManageAgent && (tools.service.restrictedManagement() || tools.service.channel != nil || tools.service.remoteEntry != nil) {
 				continue
 			}
 			if operation.ModelProposable {
@@ -158,7 +158,7 @@ func (tools *controlTools) readState(ctx context.Context, query controlStateQuer
 		values = map[string]any{"limits": config.Limits, "models": config.Models, "default_model": config.DefaultModel}
 	case "models":
 		values = map[string]any{"models": config.Models, "default_model": config.DefaultModel, "auto": config.Auto}
-		if run.ID != "" && state.CurrentRun != nil && state.CurrentRun.PersonID == "" && !tools.service.scopedHistory() {
+		if run.ID != "" && state.CurrentRun != nil && state.CurrentRun.PersonID == "" && !tools.service.restrictedManagement() {
 			chat, err := tools.service.Store.GetConversation(ctx, run.ConversationID)
 			if err != nil {
 				return ToolResult{}, err

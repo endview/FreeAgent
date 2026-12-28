@@ -2610,7 +2610,7 @@ func (service *ControlService) buildRecordLocked(ctx context.Context, request Co
 			}
 			actor := service.core.runCopy()
 			actor.permission = snap.Permission
-			if actor.permission == nil || actor.scopedHistory() {
+			if actor.permission == nil || actor.restrictedManagement() {
 				return controlRecord{}, ErrPermissionDenied
 			}
 		}
