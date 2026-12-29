@@ -39,12 +39,14 @@ import type {
   Confirmation,
   Conversation,
   Permission,
+  SpacePermission,
   Stream,
   Turn,
   ReasoningCapabilities,
 } from "@/lib/api/types";
 import {
   current,
+  loadEnvironment,
   loadNavigation,
   loadSnapshot,
   notify,
@@ -99,7 +101,8 @@ import { Message } from "@/features/messages/Message";
 import { ArtifactView, type Artifact, type OpenArtifact } from "./ArtifactView";
 import { downloadAttachment } from "@/lib/api/download";
 import { ExecutionChain } from "./ExecutionChain";
-import { TurnOverview } from "./TurnOverview";
+import { TurnOverview, permissionLabels } from "./TurnOverview";
+import { FullAccessDialog, reviewAccess, type AccessReview } from "./FullAccessDialog";
 import {
   activityState,
   activityLabels,
@@ -569,26 +572,25 @@ export default function ConversationPage({
   const [turnSettings, setTurnSettings] =
     useState<CapabilitySelection["extension_settings"]>();
   useEffect(() => setReasoning("inherit"), [model, state.selected]);
-  const [draftPermission, setDraftPermission] = useState<{
-    space: string;
-    mode: Permission;
-  } | null>(null);
   const draftSpace = state.navSpace || "local";
-  const pendingPermission =
-    draftPermission?.space === draftSpace ? draftPermission.mode : undefined;
   const spacePermission =
     state.spaces.find(({ id }) => id === draftSpace)?.permission || "none";
   const selectedPermission =
     state.snapshot?.view.permission.mode ??
-    (state.selected ? "none" : (pendingPermission ?? spacePermission));
+    (state.selected ? "none" : spacePermission);
   const permissionOrder: Permission[] = ["none", "ask", "workspace", "full"];
   const remoteLimit = state.environment?.remote_max_permission;
-  const permission =
-    remoteLimit &&
-    permissionOrder.indexOf(remoteLimit) <
-      permissionOrder.indexOf(selectedPermission)
-      ? remoteLimit
-      : selectedPermission;
+  const limitName =
+    state.environment?.web_entrance === "local_password" ? "本机上限" : "公网上限";
+  const coreLimit = state.environment?.core_max_permission || "ask";
+  const effectiveMode = (mode: SpacePermission) =>
+    permissionOrder[Math.min(
+      permissionOrder.indexOf(mode === "inherit" ? coreLimit : mode),
+      permissionOrder.indexOf(coreLimit),
+      permissionOrder.indexOf(remoteLimit || "full"),
+    )] ?? "none";
+  const permission = effectiveMode(selectedPermission);
+  const [review, setReview] = useState<{ data: AccessReview; title: string } | null>(null);
   const [mutating, setMutating] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>(() =>
     attachmentDraft(state.selected),
@@ -666,7 +668,6 @@ export default function ConversationPage({
     setContextOpen(false);
     setCapabilities({});
     setTurnSettings(undefined);
-    setDraftPermission(null);
     setModel(state.snapshot?.view.model_id || "");
     setModelDirty(false);
   }, [state.selected]);
@@ -748,39 +749,53 @@ export default function ConversationPage({
       space_id: draftSpace,
     });
     saveMessageDraft(chat.id, messageDraft(""));
-    if (pendingPermission)
-      await api(
-        `conversations/${chat.id}/permission`,
-        { mode: pendingPermission, confirmed: pendingPermission === "full" },
-        "PATCH",
-      );
     await loadNavigation();
     await onOpenChat(chat.id);
     return chat.id;
   }
-  async function choosePermission(value: string) {
-    const mode = value as Permission;
+  async function choosePermission(value: string, approved?: AccessReview) {
+    const mode = value as SpacePermission;
     const scope = state.snapshot?.view.conversation.space_id || draftSpace;
     const title =
       state.spaces.find((item) => item.id === scope)?.title || scope;
-    if (mode === selectedPermission) return;
-    const confirmed = window.confirm(
-      `修改「${title}」整个空间的权限？影响该空间内所有对话。${mode === "full" ? "完全访问允许已启用工具以当前系统用户权限执行。" : ""}`,
-    );
-    if (!confirmed) return;
-    if (state.selected) {
-      try {
+    if (mutating || !state.environment || (mode === selectedPermission && mode !== "full")) return;
+    if (mode === "full") {
+      if (!approved) {
+        setReview({ data: reviewAccess(scope, selectedPermission, state.environment), title });
+        return;
+      }
+      setReview(null);
+      if (approved.space_id !== scope) return;
+    } else {
+      const label = mode === "inherit" ? "继承 Core" : permissionLabels[mode];
+      if (!window.confirm(
+        `将「${title}」空间的所有对话设为“${label}”？下一轮：${permissionLabels[effectiveMode(mode)]}。` +
+          (mode === "inherit" ? "\n今后提高 Core 上限也会提高此空间权限，包括完全访问。" : ""),
+      )) return;
+    }
+    setMutating(true);
+    try {
+      if (state.selected && !approved) {
         await api(
           `conversations/${state.selected}/permission`,
-          { mode, confirmed: mode === "full" },
+          { mode, confirmed: true },
           "PATCH",
         );
-        await Promise.all([loadSnapshot(), loadNavigation()]);
-      } catch (error) {
-        report(error);
+      } else {
+        await api("spaces", {
+          kind: "space.set_permission",
+          arguments: { space_id: scope, mode },
+          confirmed: true,
+          full_access: approved,
+        });
       }
-    } else {
-      setDraftPermission({ space: draftSpace, mode });
+      await Promise.all([loadSnapshot(), loadNavigation(), loadEnvironment()]);
+      notify(`空间权限已保存：${mode === "inherit" ? "继承 Core" : permissionLabels[mode]}`);
+    } catch (error) {
+      if (approved) await Promise.allSettled([loadSnapshot(), loadNavigation(), loadEnvironment()]);
+      report(error);
+    } finally {
+      setMutating(false);
     }
   }
   const refresh = useCallback(async () => {
@@ -1241,7 +1256,7 @@ export default function ConversationPage({
             attachments: (result.attachments || []).map((ref) => ref.id),
             kind: "submit",
             model: "",
-            permission: selected?.permission.mode || "none",
+            permission: effectiveMode(selected?.permission.mode || "none"),
             confirm_full_access: false,
             capabilities: selected?.capabilities || {},
           };
@@ -1817,14 +1832,16 @@ export default function ConversationPage({
                   </div>
                 </div>
                 <div className="composer-meta">
-                  <span className="scope-choice" data-mode={permission}>
+                  <span className="scope-choice" data-mode={selectedPermission}>
                     <ShieldCheck size={14} aria-hidden="true" />
                     <span>空间权限</span>
                     <Choice
                       label="当前权限"
-                      value={permission}
+                      value={selectedPermission}
+                      disabled={mutating || !state.ready || (!!state.selected && !state.snapshot)}
                       onChange={(value) => void choosePermission(value)}
                       options={[
+                        ["inherit", "继承 Core"],
                         ["none", "仅聊天"],
                         ["ask", "修改前确认"],
                         ["workspace", "工作区可写"],
@@ -1832,6 +1849,22 @@ export default function ConversationPage({
                       ]}
                     />
                   </span>
+                  {review && (
+                    <FullAccessDialog
+                      review={review.data}
+                      title={review.title}
+                      onCancel={() => setReview(null)}
+                      onConfirm={() => void choosePermission("full", review.data)}
+                    />
+                  )}
+                  {permission !== selectedPermission && (
+                    <span>下一轮：{permissionLabels[permission]}</span>
+                  )}
+                  {selectedPermission === "full" && permission !== "full" && (
+                    <button type="button" disabled={mutating} onClick={() => void choosePermission("full")}>
+                      <ShieldCheck size={14} />启用完全访问
+                    </button>
+                  )}
                   <span className="composer-path" title={workspace}>
                     <FolderOpen size={14} aria-hidden="true" />
                     <span>
@@ -1839,7 +1872,16 @@ export default function ConversationPage({
                       {workspaceName}
                     </span>
                   </span>
-                  {remoteLimit && <span>公网上限：{remoteLimit}</span>}
+                  {remoteLimit && (
+                    <button
+                      type="button"
+                      title="网络与访问"
+                      onClick={() => onOpenSettings("public")}
+                    >
+                      {limitName}：{permissionLabels[remoteLimit]}
+                      <ArrowUpRight size={12} />
+                    </button>
+                  )}
                   {attachments.length > 0 && !draft.trim() && (
                     <span>请补充你希望如何处理附件。</span>
                   )}

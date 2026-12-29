@@ -67,7 +67,7 @@ export const memberName = (id: string, instances: InstanceName[] = []) => {
   return i?.name || (id.length > 16 ? id.slice(0, 12) + "…" : id);
 };
 const status = {
-  unpaired: "当前 Core 尚未配对协作邮箱。",
+  unpaired: "Codex CLI · Claude Code · Antigravity",
   unconfigured: "已连接协作邮箱，默认讨论室尚未启用。",
   unavailable: "当前 Core 没有可访问的默认讨论室。",
   ready: "Core 群聊",
@@ -115,18 +115,13 @@ export function GroupSettings({
         }}
       />
       {value.state !== "ready" && <p role="status">{status[value.state]}</p>}
-      {value.state === "unpaired" && !remote && (
-        <p className="form-hint">
-          尚未建立协作连接。首次加入外部助手时将自动准备本机连接。
-        </p>
-      )}
       {(value.state === "unavailable" ||
         (remote && value.state === "ready")) && (
         <p className="form-hint">
           成员和公网可见性由建房 Core 的本机管理员设置。
         </p>
       )}
-      {value.group_id && (
+      {!remote && value.group_id && (
         <p className="form-hint">
           协作邮箱 <span title={value.group_id}>{value.group_id}</span>
         </p>
@@ -572,10 +567,15 @@ export default function DiscussionPage({
             <MessagesSquare aria-hidden="true" />
           </div>
           {!remote && <LocalRoom />}
-          <RoomAssistants group={value} refresh={refresh} />
-          {enrollment?.access.first_room ? (
+          {value.state !== "unavailable" && (
             <>
               <h2>添加第一位讨论成员</h2>
+              <p>Codex CLI · Claude Code · Antigravity</p>
+              <RoomAssistants group={value} refresh={refresh} />
+            </>
+          )}
+          {enrollment?.access.first_room ? (
+            <>
               <Button
                 onClick={() => setJoining(paused ?? "new")}
                 aria-label="添加讨论成员"
@@ -584,12 +584,10 @@ export default function DiscussionPage({
                 {paused ? "继续接入" : "新建或接入成员"}
               </Button>
             </>
-          ) : value.state === "unavailable" || remote ? (
+          ) : value.state === "unavailable" ? (
             <>
               <h2>
-                {value.state === "unavailable"
-                  ? "当前入口无法访问讨论室"
-                  : "当前入口尚未接入讨论室"}
+                当前入口无法访问讨论室
               </h2>
               <p>
                 需要建房 Core 的本机管理员确认成员{remote && "和公网访问权限"}。
@@ -605,6 +603,8 @@ export default function DiscussionPage({
                 </Button>
               </div>
             </>
+          ) : remote ? (
+            <Button variant="outline" onClick={onGroup}><Users />讨论室成员</Button>
           ) : value.state === "unconfigured" && hasCandidates ? (
             <>
               <h2>选择一起讨论的成员</h2>
@@ -616,7 +616,6 @@ export default function DiscussionPage({
             </>
           ) : (
             <>
-              <h2>添加第一位讨论成员</h2>
               <p>
                 {host
                   ? "新建一个 Core，或将已有成员接入同一个协作邮箱。"

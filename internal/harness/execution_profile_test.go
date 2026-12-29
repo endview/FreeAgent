@@ -11,6 +11,7 @@ import (
 func TestExecutionProfileModeMapping(t *testing.T) {
 	workspace := t.TempDir()
 	config := DefaultConfig(workspace)
+	config.Execution.PermissionMode = PermissionFull
 	config.Commands.Enabled = true
 	config.ComputerFiles = true
 	config.ComputerRoots = []string{t.TempDir()}
@@ -80,6 +81,7 @@ func TestHostCommandBackendCanBeConfiguredBeforeFullAccessIsSelected(t *testing.
 		t.Fatalf("Ask profile did not retain the configured backend: %+v", askProfile.CommandPolicy)
 	}
 
+	config.Execution.PermissionMode = PermissionFull
 	fullProfile, err := buildExecutionProfile(config, PermissionSelection{Mode: PermissionFull, Source: "space"})
 	if err != nil {
 		t.Fatal(err)
@@ -107,6 +109,7 @@ func TestDefaultCommandRulesCoverCommonWindowsCommands(t *testing.T) {
 
 func TestExecutionProfileSnapshotRetainsFrozenContract(t *testing.T) {
 	service, _, workspace := testHarness(t, permissionCreateModel())
+	service.Config.Execution.PermissionMode = PermissionWorkspace
 	tasks := NewTaskService(service)
 	chat := conversation(t, service)
 	if err := tasks.SelectPermission(t.Context(), chat, PermissionWorkspace, false); err != nil {

@@ -15,7 +15,37 @@ const (
 	PermissionAsk       PermissionMode = "ask"
 	PermissionWorkspace PermissionMode = "workspace"
 	PermissionFull      PermissionMode = "full"
+	// Only a space may store this choice. Runs always freeze a concrete mode.
+	PermissionInherit PermissionMode = "inherit"
 )
+
+func (c Config) CorePermissionLimit() PermissionMode {
+	return effectiveExecutionSettings(c).PermissionMode
+}
+
+func (c Config) spaceGrant(mode PermissionMode) PermissionMode {
+	if mode == PermissionInherit {
+		return c.CorePermissionLimit()
+	}
+	return mode
+}
+
+func (c Config) effectiveSpaceMode(mode PermissionMode) PermissionMode {
+	return lowerPermission(c.CorePermissionLimit(), c.spaceGrant(mode))
+}
+
+// Inheritance allows a future increase up to Full, so require the same
+// explicit decision even if the Core is currently limited to Ask.
+func (mode PermissionMode) grantsFull() bool {
+	return mode == PermissionFull || mode == PermissionInherit
+}
+
+func (s PermissionSelection) validateSpaceSelection() error {
+	if s.Mode == PermissionInherit && s.Source == "space" {
+		s.Mode = PermissionNone
+	}
+	return s.validate()
+}
 
 var ErrFullAccessConfirmation = errors.New("harness: Full access requires explicit confirmation for this conversation or turn")
 
@@ -130,8 +160,10 @@ func (tasks *TaskService) EffectiveExecutionProfile(ctx context.Context, convers
 		}
 		selection = stored
 	}
-	selection.ProfileGeneration = effectiveToolGeneration(tasks.core.currentConfig())
-	profile, err := buildExecutionProfile(tasks.core.currentConfig(), selection)
+	config := tasks.core.currentConfig()
+	selection.ProfileGeneration = effectiveToolGeneration(config)
+	selection.Mode = config.effectiveSpaceMode(selection.Mode)
+	profile, err := buildExecutionProfile(config, selection)
 	if err != nil {
 		return ExecutionProfile{}, selection, err
 	}
@@ -141,14 +173,14 @@ func (tasks *TaskService) EffectiveExecutionProfile(ctx context.Context, convers
 // SelectPermission changes only subsequent turns. Selecting a lower mode
 // removes the saved Full access grant; entering Full access again confirms it.
 func (tasks *TaskService) SelectPermission(ctx context.Context, conversationID string, mode PermissionMode, confirmed bool) error {
-	if err := mode.Validate(); err != nil {
+	if err := mode.Validate(); err != nil && mode != PermissionInherit {
 		return err
 	}
 	selected, err := tasks.SelectedPermission(ctx, conversationID)
 	if err != nil {
 		return err
 	}
-	if mode == PermissionFull && selected.Mode != PermissionFull && !confirmed {
+	if mode.grantsFull() && selected.Mode != mode && !confirmed {
 		return ErrFullAccessConfirmation
 	}
 	next := selected
@@ -219,7 +251,7 @@ func (tasks *TaskService) SelectExecutionProfile(ctx context.Context, conversati
 	if err != nil {
 		return err
 	}
-	if selection.Mode == PermissionFull && previous.Mode != PermissionFull && !confirmed {
+	if selection.Mode.grantsFull() && previous.Mode != selection.Mode && !confirmed {
 		return ErrFullAccessConfirmation
 	}
 	selection, err = prepareExecutionProfileSelection(ctx, tasks.DataDir(), tasks.Config(), selection)
@@ -239,7 +271,8 @@ func (service *Service) resolvePermission(ctx context.Context, conversationID st
 	if err != nil {
 		return err
 	}
-	selected.SpaceLimit = selected.Mode
+	selected.SpaceLimit = service.Config.spaceGrant(selected.Mode)
+	selected.Mode = selected.SpaceLimit
 	if err := service.Store.resolveSpaceSource(ctx, &selected); err != nil {
 		return err
 	}
@@ -255,6 +288,7 @@ func (service *Service) resolvePermission(ctx context.Context, conversationID st
 		// requires changing the space explicitly through the control surface.
 		selected.Mode, selected.Source = lowerPermission(selected.Mode, mode), "turn"
 	}
+	selected.Mode = lowerPermission(selected.Mode, service.Config.CorePermissionLimit())
 	if selected.ComputerFiles {
 		if err := validateComputerRoots(ctx, service.Store.DataDir(), selected.ComputerRoots); err != nil {
 			return err
@@ -296,7 +330,7 @@ func prepareExecutionProfileSelection(ctx context.Context, dataDir string, confi
 		selection.Source = "space"
 	}
 	selection.Source = "space"
-	if err := selection.validate(); err != nil {
+	if err := selection.validateSpaceSelection(); err != nil {
 		return PermissionSelection{}, err
 	}
 	allowedRoots := append([]string(nil), config.ComputerRoots...)

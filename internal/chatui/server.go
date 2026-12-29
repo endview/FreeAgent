@@ -388,8 +388,10 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 			}
 			models[id] = entry
 		}
+		entry, _ := harness.PublicEntryFrom(request.Context())
 		server.writeJSON(writer, http.StatusOK, map[string]any{
-			"control_revisions": revisions,
+			"control_revisions":   revisions,
+			"core_max_permission": config.CorePermissionLimit(),
 			"delivery_available": func() bool {
 				for _, connection := range config.Channels.Connections {
 					if connection.Enabled {
@@ -398,7 +400,10 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 				}
 				return false
 			}(),
-			"public_entry": public, "remote_max_permission": func() harness.PermissionMode {
+			"public_entry": public, "web_entrance": entry.Entrance, "remote_max_permission": func() harness.PermissionMode {
+				if public && entry.Entrance == harness.LocalPassword {
+					return config.LocalWebPolicy().MaxPermission
+				}
 				if public {
 					return config.PublicWeb.Effective().MaxPermission
 				}
@@ -648,7 +653,7 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 			server.fail(writer, err)
 			return
 		}
-		if body.Mode == harness.PermissionFull && selected.Mode != harness.PermissionFull && !body.Confirmed {
+		if (body.Mode == harness.PermissionFull || body.Mode == harness.PermissionInherit) && selected.Mode != body.Mode && !body.Confirmed {
 			server.fail(writer, harness.ErrFullAccessConfirmation)
 			return
 		}
@@ -871,7 +876,7 @@ func (server *Server) conversationsAPI(writer http.ResponseWriter, request *http
 			server.permissionFailure(writer, err)
 			return true
 		}
-		if body.Mode == harness.PermissionFull && selected.Mode != harness.PermissionFull && !body.Confirmed {
+		if (body.Mode == harness.PermissionFull || body.Mode == harness.PermissionInherit) && selected.Mode != body.Mode && !body.Confirmed {
 			server.permissionFailure(writer, harness.ErrFullAccessConfirmation)
 			return true
 		}

@@ -50,7 +50,8 @@ const requirements = {
 };
 
 type Login = { id: string; url: string };
-const googlePath = "group-room/assistants/google";
+export const assistantPath = remote ? "group-room/admin/assistants" : "group-room/assistants";
+const googlePath = assistantPath + "/google";
 
 export function RoomAssistants({
   group,
@@ -97,7 +98,6 @@ export function RoomAssistants({
     setDisconnect(false);
   };
   if (
-    remote ||
     group?.state === "unavailable" ||
     (group?.owner && group.owner !== group.self)
   )
@@ -136,7 +136,7 @@ export function RoomAssistants({
     setProblem("");
     try {
       await api(
-        "group-room/assistants",
+        assistantPath,
         {
           group_id: base.group_id ?? "",
           revision: base.revision ?? 0,
@@ -146,6 +146,7 @@ export function RoomAssistants({
           google,
           cli_accounts: accounts,
           confirmed: true,
+          web: remote,
         },
         "PUT",
       );
@@ -161,7 +162,7 @@ export function RoomAssistants({
     setBusy(kind);
     setProblem("");
     try {
-      const result = await api<Probe>("group-room/assistants", {
+      const result = await api<Probe>(assistantPath, {
         kind,
         account: kind !== "agy" && accounts[kind],
         google: kind === "agy" && google,
@@ -212,12 +213,12 @@ export function RoomAssistants({
         type="button"
         title="管理外部助手"
         aria-label="外部助手"
-        variant="outline"
+        variant={group?.state === "ready" ? "outline" : "default"}
         disabled={!!busy}
         onClick={() => void open()}
       >
         <Plug />
-        <span>外部助手</span>
+        <span>{group?.state === "ready" ? "外部助手" : "接入外部助手"}</span>
       </Button>
       {!base && problem && <small role="alert">{problem}</small>}
       {base && (
@@ -233,7 +234,9 @@ export function RoomAssistants({
             <DialogHeader>
               <DialogTitle>外部助手</DialogTitle>
               <DialogDescription>
-                运行位置：当前 Core 所在主机。检测不发送消息。
+                {remote && base.state !== "ready"
+                  ? "确认加入时将建立讨论室连接，并允许已登录的 Web 管理员访问。"
+                  : "运行位置：当前 Core 所在主机。检测不发送消息。"}
               </DialogDescription>
             </DialogHeader>
             <div className="assistant-rows">
@@ -278,7 +281,7 @@ export function RoomAssistants({
                                     ? "已加入"
                                     : "待加入"
                                 : personal
-                                  ? "仅本机本人使用"
+                                  ? "个人账号"
                                   : requirements[kind]}
                         </small>
                       </div>
@@ -288,7 +291,7 @@ export function RoomAssistants({
                           variant="ghost"
                           disabled={!!busy || !!authorizing}
                           aria-label={"检测 " + providers[kind]}
-                          title="检测本机环境"
+                          title="检测 Core 所在主机"
                           onClick={() => void probe(kind)}
                         >
                           <RefreshCw />
@@ -321,6 +324,7 @@ export function RoomAssistants({
                                   name: names[kind],
                                   id: "",
                                   avatar: icons[kind],
+                                  web: remote,
                                 },
                               ])
                             }
@@ -528,7 +532,7 @@ export function RoomAssistants({
                               ["paused", "暂停"],
                             ] as const
                           )
-                            .filter(([id]) => id !== "web" || !personal)
+                            .filter(([id]) => id !== "web" || !personal || remote && (!a.id || a.web))
                             .map(([id, title]) => (
                               <label key={id}>
                                 <input

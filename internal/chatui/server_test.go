@@ -731,6 +731,12 @@ func TestChatServerPermissionModesAndFrozenSnapshot(t *testing.T) {
 	}
 
 	workspace := ui.create(t)
+	if _, err := ui.tasks.ConfigureRuntimePolicy(t.Context(), "", func(c *harness.Config) error {
+		c.Execution.PermissionMode = harness.PermissionFull
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := ui.tasks.SetSpacePermission(t.Context(), harness.LocalSpaceID, harness.PermissionWorkspace, false); err != nil {
 		t.Fatal(err)
 	}

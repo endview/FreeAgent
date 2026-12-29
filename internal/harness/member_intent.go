@@ -73,6 +73,7 @@ func (t *TaskService) SubmitInteractive(ctx context.Context, chat, key, prompt s
 		return RunResult{}, ErrCollaborationDisabled
 	}
 	perm, e := t.SelectedPermission(ctx, chat)
+	perm.Mode = t.Config().effectiveSpaceMode(perm.Mode)
 	if e != nil || perm.Mode == PermissionNone || options.Permission != "" && options.Permission != perm.Mode {
 		return RunResult{}, ErrPermissionDenied
 	}

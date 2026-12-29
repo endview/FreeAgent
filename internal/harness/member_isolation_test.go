@@ -10,6 +10,7 @@ import (
 func TestMemberPeerEntryAndAuthority(t *testing.T) {
 	ctx := t.Context()
 	a, b := mailboxCore(t, EchoModel{}), mailboxCore(t, EchoModel{})
+	a.core.Config.Execution.PermissionMode = PermissionFull
 	chat, err := a.NewConversation(ctx, "admin matrix")
 	if err != nil {
 		t.Fatal(err)

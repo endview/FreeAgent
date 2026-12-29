@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Copy, ExternalLink, LogIn, LogOut, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api/client";
+import { api, remote } from "@/lib/api/client";
 
 type Kind = "codex" | "claude";
 type Challenge = {
@@ -12,7 +12,7 @@ type Challenge = {
   user_code?: string;
 };
 const request = (kind: Kind, action: string, id?: string) =>
-  api<Challenge>("group-room/assistants/account", { kind, action, id });
+  api<Challenge>(remote ? "group-room/admin/assistants/account" : "group-room/assistants/account", { kind, action, id });
 
 export function RoomAccount({
   kind,
@@ -117,7 +117,7 @@ export function RoomAccount({
     <div className="agy-auth">
       <div className="agy-line">
         {joined ? (
-          <span>{account ? label + " · 仅本机" : other}</span>
+          <span>{account ? label : other}</span>
         ) : (
           <div
             role="group"

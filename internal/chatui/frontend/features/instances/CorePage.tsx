@@ -106,7 +106,7 @@ const verbs: Record<string, string> = {
   "mailbox.start": "启动邮箱",
 };
 const states: Record<string, string> = {
-  pending: "等待本机确认",
+  pending: "待管理员确认",
   executing: "执行中，尚未核实",
   done: "已完成",
   expired: "已过期",
@@ -182,7 +182,7 @@ export default function CorePage({
         r.status === "pending" &&
         (data.local ||
           (data.enabled &&
-            r.operation === "create" &&
+            ["create", "start", "stop"].includes(r.operation) &&
             r.revision === data.revision)),
     ).length ?? 0;
   const local = data?.local === true;
@@ -199,7 +199,7 @@ export default function CorePage({
     (local && section === "mailboxes")
       ? section
       : "instances";
-  const confirmingPublicCreate = !local && modal === "approve";
+  const confirmingPublicCreate = !local && modal === "approve" && request?.operation === "create";
   async function perform(fn: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -959,7 +959,7 @@ export default function CorePage({
                   {r.status === "pending" &&
                     (local ||
                       (data?.enabled &&
-                        r.operation === "create" &&
+                        ["create", "start", "stop"].includes(r.operation) &&
                         r.revision === data.revision)) && (
                       <div className="cw-actions">
                         <Button
@@ -969,7 +969,7 @@ export default function CorePage({
                           onClick={() => open("approve", undefined, r)}
                         >
                           <Check />
-                          {local ? "核对" : "确认创建"}
+                          {local ? "核对" : r.operation === "create" ? "确认创建" : "批准请求"}
                         </Button>
                         {local && (
                           <Button
@@ -1062,7 +1062,7 @@ export default function CorePage({
                       target.current +
                       "。只修改显示名，不改变实例身份。"
                     : modal === "configure"
-                      ? "仅本机可更改。启停申请仍须本机确认。"
+                      ? "仅本机可更改。管理员可确认自己的创建和启停请求。"
                       : modal === "disable"
                         ? "关闭此 Core 接单，排空本地任务，撤销它的邮箱凭据并停止。保留目录和资源共享授权；重新接入需重新配对。"
                         : modal === "mailbox.init"
@@ -1077,7 +1077,7 @@ export default function CorePage({
                                   ? "先预览目标，再确认执行。"
                                   : modal === "create"
                                     ? "预览后提交创建申请。确认前不会创建实例。"
-                                    : "先预览，再提交给本机管理员确认。"}
+                                    : "先预览并提交，再到请求页确认。"}
                 </DialogDescription>
               </DialogHeader>
               {modal === "rename" ? (
@@ -1105,7 +1105,7 @@ export default function CorePage({
                       checked={pub}
                       onChange={(e) => setPub(e.target.checked)}
                     />
-                    允许公网管理员申请并确认创建 Core、提交启停申请
+                    允许公网管理员申请并确认创建及启停 Core
                   </label>
                   {pub &&
                     data?.instances

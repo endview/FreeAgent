@@ -103,6 +103,9 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 	}
 	web := strings.HasPrefix(c.Action, "group.web.")
 	op := strings.TrimPrefix(strings.TrimPrefix(c.Action, "group."), "web.")
+	if web && op == "get" && !exists {
+		return GroupView{State: "unconfigured"}, nil, nil
+	}
 	if (exists && !member(core, r.Owner, room.Members)) || (web && (!exists || !room.Web)) {
 		if op == "get" {
 			return GroupView{State: "unavailable"}, nil, nil
@@ -138,6 +141,7 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 		if !exists {
 			r = Record{Kind: "room", Owner: core, ID: roomID}
 			room.Group, room.Title = true, "Core 群聊"
+			room.Web = c.Enabled
 		}
 		if exists && slices.EqualFunc(room.Assistants, c.Assistants, func(a, b Assistant) bool {
 			a.Name, a.Avatar = b.Name, b.Avatar

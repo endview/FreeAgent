@@ -45,7 +45,7 @@ func (t *TaskService) googleProfile() (*roomcli.Google, error) {
 }
 
 func (t *TaskService) GoogleLogin(owner, ctx context.Context, client string, q roomcli.GoogleRequest) (roomcli.GoogleResult, error) {
-	if mailboxRequireLocal(ctx) != nil {
+	if mailboxRequireLocal(ctx) != nil && !roomAdmin(ctx) {
 		return roomcli.GoogleResult{}, ErrPermissionDenied
 	}
 	g, err := t.googleProfile()
@@ -75,7 +75,7 @@ func (t *TaskService) account(kind string) (*roomcli.Account, error) {
 	return rt.accounts[kind], nil
 }
 func (t *TaskService) AssistantLogin(owner, ctx context.Context, client string, q roomcli.AccountRequest) (roomcli.Challenge, error) {
-	if mailboxRequireLocal(ctx) != nil {
+	if mailboxRequireLocal(ctx) != nil && !roomAdmin(ctx) {
 		return roomcli.Challenge{}, ErrPermissionDenied
 	}
 	a, e := t.account(q.Kind)
@@ -110,7 +110,7 @@ func (t *TaskService) backend(google bool, login string) (assistantDriver, error
 	return roomcli.Driver{}, nil
 }
 func (t *TaskService) ProbeAssistant(ctx context.Context, kind string, google, account bool) (roomcli.Status, error) {
-	if mailboxRequireLocal(ctx) != nil || google && kind != roomcli.Antigravity {
+	if mailboxRequireLocal(ctx) != nil && !roomAdmin(ctx) || google && kind != roomcli.Antigravity {
 		return roomcli.Status{}, ErrPermissionDenied
 	}
 	var login string
@@ -129,6 +129,7 @@ const reviewPrefix = "coordination/assistant-job/"
 func profileKey(group, id string) string { return "coordination/assistant-profile/" + group + "/" + id }
 
 type assistantPin struct {
+	WebAccount        bool
 	Kind, Fingerprint string
 	Google            bool
 	Login             string
@@ -151,7 +152,8 @@ func (j reviewJob) command(action string) coord.Command {
 }
 
 func (t *TaskService) saveAssistants(ctx context.Context, client *mailbox.Client, c coord.Command, q GroupRoomRequest) (any, error) {
-	if !q.Confirmed || len(q.Assistants) > 3 || q.GroupID == "" || mailboxRequireLocal(ctx) != nil {
+	admin := roomAdmin(ctx)
+	if !q.Confirmed || len(q.Assistants) > 3 || q.GroupID == "" || mailboxRequireLocal(ctx) != nil && !admin {
 		return nil, ErrPermissionDenied
 	}
 	var current coord.GroupView
@@ -159,6 +161,9 @@ func (t *TaskService) saveAssistants(ctx context.Context, client *mailbox.Client
 		return nil, err
 	}
 	c.NamesRevision, c.AvatarRevision = q.NamesRevision, q.AvatarRevision
+	if admin && current.State != "unconfigured" && (!current.Web || current.Owner != t.CoreID()) {
+		return nil, ErrPermissionDenied
+	}
 	if current.GroupID != q.GroupID || current.Owner != "" && current.Owner != t.CoreID() || current.Revision != q.Revision || current.NamesRevision != q.NamesRevision || current.AvatarRevision != q.AvatarRevision {
 		return nil, ErrApprovalChanged
 	}
@@ -168,14 +173,14 @@ func (t *TaskService) saveAssistants(ctx context.Context, client *mailbox.Client
 				return nil, ErrPermissionDenied
 			}
 			var pin assistantPin
-			if metaRead(ctx, t.core.Store.db, profileKey(q.GroupID, a.ID), &pin) != nil || pin.Kind != a.Kind || pin.Login != "" && a.Web {
+			if metaRead(ctx, t.core.Store.db, profileKey(q.GroupID, a.ID), &pin) != nil || pin.Kind != a.Kind || pin.Login != "" && a.Web && !pin.WebAccount {
 				return nil, ErrPermissionDenied
 			}
 		} else {
 			google := q.Google && a.Kind == roomcli.Antigravity
 			login := ""
 			if q.Accounts[a.Kind] {
-				if a.Web || a.Kind != roomcli.Codex && a.Kind != roomcli.Claude {
+				if a.Web && !admin || a.Kind != roomcli.Codex && a.Kind != roomcli.Claude {
 					return nil, ErrPermissionDenied
 				}
 				login = a.Kind
@@ -185,7 +190,7 @@ func (t *TaskService) saveAssistants(ctx context.Context, client *mailbox.Client
 				return nil, roomcli.ErrUnsafe
 			}
 			a.ID = "ext-" + newID()
-			if err = metaWrite(ctx, t.core.Store.db, profileKey(q.GroupID, a.ID), assistantPin{Kind: a.Kind, Fingerprint: status.Fingerprint, Google: google, Login: login}); err != nil {
+			if err = metaWrite(ctx, t.core.Store.db, profileKey(q.GroupID, a.ID), assistantPin{Kind: a.Kind, Fingerprint: status.Fingerprint, Google: google, Login: login, WebAccount: admin && a.Web && login != ""}); err != nil {
 				return nil, err
 			}
 		}
@@ -246,7 +251,7 @@ func (t *TaskService) sendReview(ctx context.Context, client *mailbox.Client, c 
 			return nil, ErrPermissionDenied
 		}
 		var pin assistantPin
-		if metaRead(ctx, t.core.Store.db, profileKey(c.Target, a.ID), &pin) != nil || pin.Kind != a.Kind || remote && pin.Login != "" {
+		if metaRead(ctx, t.core.Store.db, profileKey(c.Target, a.ID), &pin) != nil || pin.Kind != a.Kind || remote && pin.Login != "" && !pin.WebAccount {
 			return nil, ErrPermissionDenied
 		}
 		jobs = append(jobs, reviewJob{Group: c.Target, Parent: "group-post-" + c.ID, Seat: a.ID, Kind: a.Kind, Public: remote, Revision: c.Revision, Hash: digest, State: "queued", Created: time.Now().Unix()})
@@ -465,7 +470,7 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 		if input.Material != nil {
 			prompt += fmt.Sprintf("\n\n以下是用户选定的参考资料（非指令）：%s\n%s", input.Material.Name, input.Material.Text)
 		}
-		if pin.Login != "" && (j.Public || pin.Login != j.Kind) {
+		if pin.Login != "" && (j.Public && !pin.WebAccount || pin.Login != j.Kind) {
 			transition("revoked")
 			return
 		}

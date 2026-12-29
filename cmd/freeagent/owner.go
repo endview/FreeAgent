@@ -92,7 +92,8 @@ func startLocalOwnerMode(ctx context.Context, tasks *harness.TaskService, data s
 	}
 	if registered && !item.Named {
 		handler.SetHostManagement(&instancehost.Manager{CoreID: tasks.CoreID(), Backend: hostRuntime(),
-			Authority: func() (string, string, error) { return hostAdministrator(data) }})
+			AdminWorkspaceRoot: instancehost.DefaultAdminWorkspaceRoot(),
+			Authority:          func() (string, string, error) { return hostAdministrator(data) }})
 	}
 	var publicHandler *chatui.PublicServer
 	var publicSocket *publicweb.SocketServer

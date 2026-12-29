@@ -37,6 +37,7 @@ func TestPermissionModesControlBuiltInEffects(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			service, _, workspace := testHarness(t, permissionCreateModel())
+			service.Config.Execution.PermissionMode = PermissionFull
 			tasks := NewTaskService(service)
 			chat := conversation(t, service)
 			if test.mode != PermissionAsk {
@@ -88,6 +89,7 @@ func TestFullAccessRequiresExplicitConfirmationAndAskRemainsDefault(t *testing.T
 
 func TestPermissionIsFrozenInRunSnapshot(t *testing.T) {
 	service, _, workspace := testHarness(t, permissionCreateModel())
+	service.Config.Execution.PermissionMode = PermissionWorkspace
 	tasks := NewTaskService(service)
 	chat := conversation(t, service)
 	if err := tasks.SelectPermission(t.Context(), chat, PermissionWorkspace, false); err != nil {
@@ -319,6 +321,7 @@ func TestWorkspaceAccessKeepsExternalOperationsAtConfirmation(t *testing.T) {
 
 func TestFullAccessRunsExternalOperationsWithoutPerItemApproval(t *testing.T) {
 	service, _, workspace := commandFixture(t)
+	service.Config.Execution.PermissionMode = PermissionFull
 	marker := filepath.Join(workspace, "full-command-marker")
 	service.Model = permissionToolModel(helperCall(t, "ok"))
 	tasks := NewTaskService(service)

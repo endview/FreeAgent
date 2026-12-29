@@ -116,7 +116,7 @@ func TestPublicGroupRoomBoundary(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	if v := get(); !strings.Contains(v, "unavailable") || strings.Contains(v, group) {
+	if v := get(); !strings.Contains(v, "unconfigured") || strings.Contains(v, group) {
 		t.Fatal(v)
 	}
 	c := map[string]any{"group_id": group, "members": []string{"review"}, "web": true, "revision": 0}

@@ -1,9 +1,12 @@
 package chatui
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/endview/freeagent/internal/coord"
 	"github.com/endview/freeagent/internal/harness"
@@ -14,10 +17,32 @@ import (
 func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 	var op string
 	var q harness.GroupRoomRequest
-	switch r.URL.Path {
+	path := r.URL.Path
+	clientID := r.Header.Get("X-FreeAgent-Client")
+	_, remote := publicRequestFrom(r.Context())
+	if remote && strings.HasPrefix(path, "/api/group-room/admin/assistants") {
+		adminCtx, release, err := harness.BeginRoomAdministration(r.Context())
+		if err != nil {
+			s.adminDecisionFailure(w, err)
+			return true
+		}
+		defer release()
+		r = r.WithContext(adminCtx)
+		entry, _ := harness.PublicEntryFrom(adminCtx)
+		if clientID == "" || len(clientID) > 128 {
+			s.writeError(w, 400, "client", "请刷新网页后重试。")
+			return true
+		}
+		clientID = fmt.Sprintf("%x", sha256.Sum256([]byte(entry.Principal+"\x00"+clientID)))
+		path = strings.Replace(path, "/admin/assistants", "/assistants", 1)
+	} else if remote && strings.HasPrefix(path, "/api/group-room/assistants") {
+		http.NotFound(w, r)
+		return true
+	}
+	switch path {
 	case "/api/group-room/assistants/account":
 		w.Header().Set("Cache-Control", "no-store")
-		if _, remote := publicRequestFrom(r.Context()); remote || r.Method != "POST" {
+		if r.Method != "POST" {
 			http.NotFound(w, r)
 			return true
 		}
@@ -26,7 +51,7 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 		if !s.readBody(w, r, &cmd) {
 			return true
 		}
-		state, e := s.tasks.AssistantLogin(s.ctx, r.Context(), r.Header.Get("X-FreeAgent-Client"), cmd)
+		state, e := s.tasks.AssistantLogin(s.ctx, r.Context(), clientID, cmd)
 		switch e {
 		case nil:
 			s.writeJSON(w, 200, state)
@@ -37,7 +62,7 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 		}
 		return true
 	case "/api/group-room/assistants/google":
-		if _, remote := publicRequestFrom(r.Context()); remote || r.Method != "POST" {
+		if r.Method != "POST" {
 			http.NotFound(w, r)
 			return true
 		}
@@ -47,7 +72,7 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		state, e := s.tasks.GoogleLogin(s.ctx, r.Context(), r.Header.Get("X-FreeAgent-Client"), cmd)
+		state, e := s.tasks.GoogleLogin(s.ctx, r.Context(), clientID, cmd)
 		if e != nil {
 			switch e {
 			case roomcli.ErrGoogleBusy, roomcli.ErrGoogleCode, roomcli.ErrGoogleExpired, roomcli.ErrGoogleProfile, roomcli.ErrSandbox, roomcli.ErrMissing, roomcli.ErrPath, roomcli.ErrStart:
@@ -60,10 +85,6 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 		}
 		return true
 	case "/api/group-room/assistants":
-		if _, remote := publicRequestFrom(r.Context()); remote {
-			s.writeError(w, 403, "local_only", "只能从建房 Core 的本机入口管理助手。")
-			return true
-		}
 		if r.Method == "POST" {
 			var probe struct {
 				Account bool   `json:"account,omitempty"`
@@ -83,6 +104,7 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 		}
 		if r.Method == "PUT" {
 			var change struct {
+				Web            bool               `json:"web,omitempty"`
 				Accounts       map[string]bool    `json:"cli_accounts,omitempty"`
 				Google         bool               `json:"google,omitempty"`
 				GroupID        string             `json:"group_id"`
@@ -95,13 +117,13 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 			if !s.readBody(w, r, &change) {
 				return true
 			}
-			if !change.Confirmed || change.Assistants == nil {
+			if !change.Confirmed || change.Assistants == nil || remote && !change.Web {
 				s.writeError(w, 400, "input", "请确认助手名单。")
 				return true
 			}
-			if change.GroupID == "" && len(*change.Assistants) > 0 && !s.tasks.MailboxPaired() {
-				if s.hostManagement == nil || s.hostManagement.PrepareRoom(r.Context()) != nil || s.tasks.ActivateMailbox(r.Context()) != nil {
-					s.writeError(w, 409, "setup", "请在本机多 Core 页确认协作连接，再重试。")
+			if change.GroupID == "" && len(*change.Assistants) > 0 {
+				if !s.tasks.MailboxPaired() && (s.hostManagement == nil || s.hostManagement.PrepareRoom(r.Context()) != nil || s.tasks.ActivateMailbox(s.ctx) != nil) {
+					s.writeError(w, 409, "setup", "讨论室连接未就绪，请检查默认 Core 的连接和服务状态。")
 					return true
 				}
 				group, e := s.tasks.GroupRoom(r.Context(), "get", q)
@@ -112,6 +134,7 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 				change.GroupID = group.(coord.GroupView).GroupID
 			}
 			op = "assistants"
+			q.Web = remote && change.Web
 			q.Google = change.Google
 			q.Accounts = change.Accounts
 			q.NamesRevision, q.AvatarRevision = change.NamesRevision, change.AvatarRevision

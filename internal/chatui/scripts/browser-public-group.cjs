@@ -40,10 +40,21 @@ const { chromium } = require("playwright");
     await button(page, "讨论室").waitFor();
     assert.equal(unopenedRequests, 0);
     await button(page, "讨论室").click();
-    await page
-      .getByText("当前入口无法访问讨论室", { exact: true })
-      .waitFor();
-    await button(page, "查看成员设置").click();
+    await page.getByText("添加第一位讨论成员", { exact: true }).waitFor();
+    await button(page, "外部助手").click();
+    const webPicker = page.getByRole("dialog", { name: "外部助手" });
+    for (const name of ["Codex CLI", "Claude Code", "Antigravity"])
+      await webPicker.getByText(name, { exact: true }).first().waitFor({timeout:5000});
+    if (shot) {
+      for (const width of [1440,375]) {
+        await page.setViewportSize({width,height:900});
+        await webPicker.screenshot({path:path.join(shot,"admin-assistants-"+width+".png")});
+        assert(await webPicker.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      }
+      await page.setViewportSize({width:1440,height:960});
+    }
+    await button(webPicker, "取消").click();
+    await button(page, "讨论室成员").click();
     await page.getByRole("region", { name: "讨论室成员设置" }).waitFor();
     assert.equal(
       await page.getByRole("button", { name: "启用默认讨论室" }).count(),
@@ -197,7 +208,7 @@ const { chromium } = require("playwright");
       .waitFor();
     await button(material, "用于这条消息").click();
     await button(page, "移除资料 验收报告.md").click();
-    assert.equal(await button(page,"外部助手").count(),0);
+    assert.equal(await button(page,"外部助手").count(),1);
     await button(page,"共享资料").click();
     await material.getByRole("button",{name:/验收报告.md/}).click();
     await button(material,"用于这条消息").click();

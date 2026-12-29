@@ -54,7 +54,7 @@ func (t *TaskService) MayManagePeer(ctx context.Context, chat string) error {
 		return ErrPermissionDenied
 	}
 	selected, err := t.SelectedPermission(ctx, chat)
-	if err != nil || selected.Mode != PermissionFull {
+	if err != nil || t.Config().effectiveSpaceMode(selected.Mode) != PermissionFull {
 		return ErrPermissionDenied
 	}
 	return nil

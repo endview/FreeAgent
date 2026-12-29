@@ -28,6 +28,20 @@ func TestPublicSearchRealBrowser(t *testing.T) {
 	runPublicBrowser(t, "browser-public-search.cjs", nil, nil)
 }
 
+func TestPublicSpacePermissionRealBrowser(t *testing.T) {
+	runPublicBrowser(t, "browser-public-permission.cjs", harness.EchoModel{}, func(f *publicFixture) {
+		_, err := f.ui.tasks.ConfigureRuntimePolicy(t.Context(), "", func(c *harness.Config) error {
+			c.PublicWeb.MaxPermission = harness.PermissionAsk
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		chat := f.ui.create(t)
+		t.Setenv("FREEAGENT_TEST_SPACE_CHAT", chat)
+	})
+}
+
 func TestWebRecoveryAndDraftsRealBrowser(t *testing.T) {
 	runPublicBrowser(t, "browser-web-recovery.cjs", harness.EchoModel{}, nil)
 }
@@ -37,10 +51,7 @@ func TestPublicCoreCreationRealBrowser(t *testing.T) {
 	var m *instancehost.Manager
 	workspaces := filepath.Join(t.TempDir(), "workspaces")
 	runPublicBrowser(t, "browser-public-core-creation.cjs", nil, func(f *publicFixture) {
-		m = &instancehost.Manager{CoreID: f.ui.tasks.CoreID(), Backend: instancehost.Runtime{}}
-		if err := m.Configure(t.Context(), instancehost.Settings{WorkspaceRoot: workspaces, PublicEnabled: true}, 0); err != nil {
-			t.Fatal(err)
-		}
+		m = &instancehost.Manager{CoreID: f.ui.tasks.CoreID(), Backend: instancehost.Runtime{}, AdminWorkspaceRoot: workspaces}
 		f.ui.server.SetHostManagement(m)
 	})
 	const name = "browser-review"

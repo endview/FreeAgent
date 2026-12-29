@@ -198,6 +198,7 @@ func (f *mailboxFiles) prepare(ctx context.Context, call ToolCall, wrap bool) (P
 		return PreparedTool{}, ErrPermissionDenied
 	}
 	permission, err := f.tasks.SpacePermission(ctx, f.settings.SpaceID)
+	permission.Mode = config.effectiveSpaceMode(permission.Mode)
 	if err != nil || permission.Mode == PermissionNone {
 		return PreparedTool{}, ErrPermissionDenied
 	}

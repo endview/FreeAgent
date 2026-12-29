@@ -56,7 +56,7 @@ func TestPublicCeilingClampsNewRunAndCannotWidenDuringLocalContinuation(t *testi
 	}
 }
 
-func TestPublicPolicyConfirmationRejectsRaiseSelfBlockAndOtherSession(t *testing.T) {
+func TestPublicPolicyAdministratorRaiseRejectsSelfBlockAndOtherSession(t *testing.T) {
 	tasks, chat, _ := publicCoreFixture(t, nil)
 	control, err := tasks.Control()
 	if err != nil {
@@ -102,13 +102,21 @@ func TestPublicPolicyConfirmationRejectsRaiseSelfBlockAndOtherSession(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := apply(ctx, op); err == nil {
-		t.Fatal("remote ceiling raise accepted")
+	if err := apply(WithPublicEntry(t.Context(), "public:first", "192.0.2.1"), op); !errors.Is(err, ErrPublicLocalConfirmation) {
+		t.Fatal("plain public entry accepted a ceiling increase", err)
 	}
 	if got := tasks.Config().PublicWeb.MaxPermission; got != PermissionAsk {
 		t.Fatal(got)
 	}
-	next.MaxPermission = PermissionAsk
+	if err := apply(ctx, op); err != nil || tasks.Config().PublicWeb.MaxPermission != PermissionFull {
+		t.Fatal("administrator could not raise the ceiling", err)
+	}
+	next.Origin = "https://other.example.test"
+	op, err = control.PlanControlChange(ctx, ControlPlanRequest{Kind: ControlSetPublicWeb, Arguments: mustJSON(next), Authorization: ControlUserDirect, ConversationID: chat})
+	if err != nil || !op.LocalApproval || !errors.Is(apply(ctx, op), ErrPublicLocalConfirmation) {
+		t.Fatal("administrator could change the listener remotely", err)
+	}
+	next.Origin = tasks.Config().PublicWeb.Origin
 	next.Security.AllowlistEnabled = true
 	next.Security.Allowlist = []string{"192.0.2.99"}
 	op, err = control.PlanControlChange(ctx, ControlPlanRequest{Kind: ControlSetPublicWeb, Arguments: mustJSON(next), Authorization: ControlUserDirect, ConversationID: chat})
@@ -120,6 +128,59 @@ func TestPublicPolicyConfirmationRejectsRaiseSelfBlockAndOtherSession(t *testing
 	}
 	if tasks.Config().PublicWeb.Security.AllowlistEnabled {
 		t.Fatal("rejected self-lock changed persisted configuration")
+	}
+}
+
+func TestPublicSpaceModeRequiresFreshDirectAdministrator(t *testing.T) {
+	tasks, chat, _ := publicCoreFixture(t, nil)
+	if err := tasks.SetSpacePermission(t.Context(), LocalSpaceID, PermissionAsk, false); err != nil {
+		t.Fatal(err)
+	}
+	control, err := tasks.Control()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh := false
+	ctx := WithPublicAdministrator(t.Context(), "public:one", "192.0.2.1", "fixture", func(recent bool) (func(), error) {
+		if !recent {
+			t.Fatal("space mode skipped password check")
+		}
+		if !fresh {
+			return nil, ErrPublicReauthentication
+		}
+		return func() {}, nil
+	})
+	req := ControlPlanRequest{Kind: ControlSetSpacePermission, ConversationID: chat, Authorization: ControlUserDirect,
+		Arguments: mustJSON(SpaceControlArguments{SpaceID: LocalSpaceID, Mode: PermissionFull})}
+	op, err := control.PlanControlChange(ctx, req)
+	if err != nil || op.LocalApproval {
+		t.Fatal("direct space setting required local approval", err)
+	}
+	capability, err := control.IssueInteractiveCapability(ctx, chat, "public:one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirmation, err := control.RenderConfirmation(ctx, op.ID, chat, "public:one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := controlAuth(capability, chat, "public:one", confirmation.Code)
+	if _, err := control.ConfirmControlChange(ctx, op.ID, auth); !errors.Is(err, ErrPublicReauthentication) {
+		t.Fatal("expired password check did not stop save", err)
+	}
+	req.Authorization = ControlModelProposed
+	model, err := control.PlanControlChange(ctx, req)
+	if err != nil || !model.LocalApproval {
+		t.Fatal("model inherited administrator authority", err)
+	}
+	before, err := tasks.SelectedPermission(ctx, chat)
+	if err != nil || before.Mode != PermissionAsk {
+		t.Fatal("unconfirmed change modified space", err)
+	}
+	fresh = true
+	result, err := control.ConfirmControlChange(ctx, op.ID, auth)
+	if err != nil || !result.Applied || result.Operation.DecisionEntry != "public_web" || result.Operation.DecidedBy != "account:fixture" {
+		t.Fatal("administrator decision was not applied and attributed", err)
 	}
 }
 

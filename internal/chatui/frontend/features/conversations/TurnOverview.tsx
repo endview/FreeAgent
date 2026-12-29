@@ -48,7 +48,7 @@ const toolNames = {
   memory: "记忆工具",
 };
 
-const permissionLabels = {
+export const permissionLabels = {
   none: "仅聊天",
   ask: "修改前确认",
   workspace: "工作区可写",
@@ -371,7 +371,7 @@ export function TurnOverview({
               </dd>
             </div>
             <div>
-              <dt>空间权限</dt>
+              <dt>下一轮权限</dt>
               <dd>{permissionLabels[permission]}</dd>
             </div>
           </dl>

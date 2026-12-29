@@ -35,12 +35,37 @@ type GroupRoomRequest struct {
 	Before         int64                `json:"before"`
 }
 
+type roomAdminKey struct{}
+
+// BeginRoomAdministration holds the fresh decision only for the duration
+// of one authenticated assistant-management request, never a queued job.
+func BeginRoomAdministration(ctx context.Context) (context.Context, func(), error) {
+	admin, ok := publicAdministratorFrom(ctx)
+	entry, remote := PublicEntryFrom(ctx)
+	if !ok || !remote {
+		return nil, nil, ErrPermissionDenied
+	}
+	release, err := admin.begin(true)
+	if err != nil {
+		return nil, nil, err
+	}
+	return context.WithValue(ctx, roomAdminKey{}, entry.Principal), release, nil
+}
+func roomAdmin(ctx context.Context) bool {
+	entry, remote := PublicEntryFrom(ctx)
+	return remote && ctx.Value(roomAdminKey{}) == entry.Principal
+}
+
 // GroupRoom is an interactive Web surface. An unverified remote principal
 // cannot turn it into a trusted-local command by omitting an identity field.
 func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomRequest) (any, error) {
 	_, remote := PublicEntryFrom(ctx)
 	prefix := "group."
-	if remote {
+	if roomAdmin(ctx) && (op == "get" || op == "assistants") {
+		if op == "assistants" && !q.Web {
+			return nil, ErrPermissionDenied
+		}
+	} else if remote {
 		admin, ok := publicAdministratorFrom(ctx)
 		if !ok || op == "configure" || op == "assistants" {
 			return nil, ErrPermissionDenied
@@ -69,6 +94,7 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 	c := coord.Command{Action: prefix + op, Target: q.GroupID, Revision: q.Revision}
 	switch op {
 	case "assistants":
+		c.Enabled = q.Web
 		return tasks.saveAssistants(ctx, client, c, q)
 	case "assistant.stop":
 		return tasks.stopAssistant(ctx, client, q, remote)
@@ -96,7 +122,8 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 					v.Assistants[i].Paused = true
 				}
 			}
-		} else if v.Owner == tasks.CoreID() {
+		}
+		if v.Owner == tasks.CoreID() {
 			for _, a := range v.Assistants {
 				var pin assistantPin
 				if metaRead(ctx, tasks.core.Store.db, profileKey(v.GroupID, a.ID), &pin) == nil {

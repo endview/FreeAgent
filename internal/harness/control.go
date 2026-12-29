@@ -180,6 +180,7 @@ type ControlOperation struct {
 }
 
 type ControlPlanRequest struct {
+	FullAccess        *FullAccessReview `json:"-"`
 	channelAdmin      bool
 	replaces          string
 	originRunID       string
@@ -371,6 +372,7 @@ type controlConfirmationState struct {
 
 type controlRecord struct {
 	pendingMCP          *MCPServerConfig
+	FullAccess          *FullAccessReview          `json:"full_access,omitempty"`
 	Operation           ControlOperation           `json:"operation"`
 	Arguments           json.RawMessage            `json:"arguments"`
 	Before              map[string]json.RawMessage `json:"before,omitempty"`
@@ -685,7 +687,7 @@ func ControlOperationCatalog() []ControlCatalogEntry {
 		{Kind: ControlSetStickerSets, ResourceFamily: "telegram.sticker_sets", Risk: ControlRiskAuthority, Description: "Replace the exact space-scoped available Telegram sticker-set list (at most 32 names). Arguments: conversation_id, expected_revision, sets. Bound to the current Bot/chat and access grant; persistent confirmation is required. Removed collection references become invalid; received/explicit lookup references expire independently after 24h.", ModelProposable: true, Reversible: false, InputSchema: json.RawMessage(`{"type":"object","properties":{"conversation_id":{"type":"string"},"expected_revision":{"type":"integer","minimum":0},"sets":{"type":"array","maxItems":32,"items":{"type":"string"}}},"required":["conversation_id","expected_revision","sets"],"additionalProperties":false}`)},
 		{Kind: ControlTelegramAccess, ResourceFamily: "telegram.access", Risk: ControlRiskAuthority, Description: "Set Telegram chat admission for a verified numeric Bot/chat and people. Grants chat only. Arguments: request_code or request_id (optional pending application; server resolves its bound identity), target {source:telegram,application_id,chat_id}, kind (private/group), enabled, whole_group, members (telegram:user:ID). Administrator confirmation is always required.", ModelProposable: true},
 		{Kind: ControlSetAttachmentPolicy, ResourceFamily: "config.attachments", Risk: ControlRiskAuthority, Description: "Change bounded attachment input/export/storage limits for future uploads.", ModelProposable: true, Reversible: true},
-		{Kind: ControlSetPublicWeb, ResourceFamily: "config.public_web", Risk: ControlRiskAuthority, Description: "Configure optional Linux public HTTPS entrance, permission ceiling and bounded login security. Address/socket changes require restart. Raising the remote ceiling requires local confirmation; passwords use direct secure input.", ModelProposable: true, Reversible: true},
+		{Kind: ControlSetPublicWeb, ResourceFamily: "config.public_web", Risk: ControlRiskAuthority, Description: "Configure optional Linux public HTTPS entrance, permission ceiling and bounded login security. Address/socket changes require restart. Model-proposed ceiling increases require local confirmation; passwords use direct secure input.", ModelProposable: true, Reversible: true},
 		{Kind: ControlDeleteAttachment, ResourceFamily: "attachment", Risk: ControlRiskDestructive, Description: "Permanently remove one exact attachment with its visible-reference impact. Requires its conversation, id and sha256.", ModelProposable: true, Reversible: false},
 		{Kind: ControlSetServerPolicy, ResourceFamily: "config.server", Risk: ControlRiskAuthority, Description: "Set the numeric-loopback listener port (0 chooses an available port). Takes effect after an explicit Owner restart; does not change the OS service user or install a service.", ModelProposable: true, Reversible: true},
 		{Kind: ControlSetPermission, ResourceFamily: "config.execution", Risk: ControlRiskAuthority, Description: "Change the default permission mode for future Runs.", ModelProposable: true, Reversible: true},
@@ -730,7 +732,7 @@ func ControlOperationCatalog() []ControlCatalogEntry {
 		{Kind: ControlInitExtensionStorage, ResourceFamily: "extensions.storage", Risk: ControlRiskAuthority, Description: "Explicitly initialize one extension's separate PostgreSQL database and restricted role; no credentials accepted.", ModelProposable: true},
 		{Kind: ControlChangeExtensionState, ResourceFamily: "extensions.state", Risk: ControlRiskOrdinary, Description: "Propose one extension state change. Requires extension ID, scope (space_id, resource, actor_id), declared action, expected_revision and bounded payload. The extension returns exact before/after; persistent changes require confirmation.", ModelProposable: true},
 		{Kind: ControlSetConversationModel, ResourceFamily: "conversation.model", Risk: ControlRiskOrdinary, Description: "Select a configured model for one conversation.", ModelProposable: true, Reversible: true},
-		{Kind: ControlSetSpacePermission, ResourceFamily: "spaces", Risk: ControlRiskAuthority, Description: "Set a space's operation permission; affects all of its conversations. Full requires explicit local confirmation.", ModelProposable: true, Reversible: true},
+		{Kind: ControlSetSpacePermission, ResourceFamily: "spaces", Risk: ControlRiskAuthority, Description: "Set a space's operation permission; affects all of its conversations. Full requires explicit confirmation. Model-proposed increases require local confirmation.", ModelProposable: true, Reversible: true},
 		{Kind: ControlCreateSpace, ResourceFamily: "spaces", Risk: ControlRiskOrdinary, Description: "Create a local space with None permission.", ModelProposable: true},
 		{Kind: ControlRenameSpace, ResourceFamily: "spaces", Risk: ControlRiskOrdinary, Description: "Rename a space.", ModelProposable: true},
 		{Kind: ControlDeleteSpace, ResourceFamily: "spaces", Risk: ControlRiskDestructive, Description: "Delete a space, move its conversations to Local, and unpair its external chat.", ModelProposable: true},
@@ -966,6 +968,9 @@ func (service *ControlService) PlanControlChange(ctx context.Context, request Co
 	if err := service.detectExternalChange(); err != nil {
 		return ControlOperation{}, err
 	}
+	if request.FullAccess != nil && (request.Kind != ControlSetSpacePermission || request.Authorization != ControlUserDirect) {
+		return ControlOperation{}, ErrPermissionDenied
+	}
 	if request.Authorization != ControlUserDirect && request.Authorization != ControlModelProposed && request.Authorization != ControlSystemRecovery {
 		return ControlOperation{}, errors.New("harness: invalid control authorization source")
 	}
@@ -1015,7 +1020,7 @@ func (service *ControlService) PlanControlChange(ctx context.Context, request Co
 	record.Operation.ID = newID()
 	bindPublicSettings(ctx, &record)
 	if _, remote := PublicEntryFrom(ctx); remote {
-		record.Operation.LocalApproval = hostSettingsWiden(record, service.core.currentConfig()) || request.Kind == ControlSetMCPProfile
+		record.Operation.LocalApproval = settingsRequireLocal(record, service.core.currentConfig(), directWebAdministrator(ctx, record.Operation)) || request.Kind == ControlSetMCPProfile
 		if record.Operation.LocalApproval {
 			record.Operation.Preview += "\nApproval requires a trusted local administrator."
 		}
@@ -1928,7 +1933,7 @@ func (service *ControlService) decideControlChange(ctx context.Context, operatio
 	// Delivery grants are checked at dispatch and can be revoked while a
 	// scheduled Run is evaluating. Requiring that Run to finish first would
 	// make its own master switch unusable during generation.
-	livePolicyChange := record.Operation.Kind == ControlSetProviderEnabled || record.Operation.Kind == ControlSetPublicWeb || record.Operation.Kind == ControlSetDeliveryPolicy || len(record.After["config.public_web"]) != 0
+	livePolicyChange := record.Operation.Kind == ControlSetProviderEnabled || record.Operation.Kind == ControlSetPublicWeb || record.Operation.Kind == ControlSetDeliveryPolicy || record.FullAccess == nil && len(record.After["config.public_web"]) != 0
 	if !permissionReduction {
 		global := false
 		for _, resource := range record.Operation.ResourceIDs {
@@ -2450,7 +2455,7 @@ func (service *ControlService) applyBeforeLocked(ctx context.Context, original c
 		}
 	}
 	if _, public := original.Before["config.public_web"]; public {
-		if err := validatePublicControl(ctx, service.core.currentConfig().PublicWeb, candidate.PublicWeb); err != nil {
+		if err := validatePublicControl(ctx, service.core.currentConfig().PublicWeb, candidate.PublicWeb, false); err != nil {
 			return err
 		}
 		if err := WriteConfig(service.core.Store.DataDir(), candidate); err != nil {
@@ -2632,6 +2637,11 @@ func (service *ControlService) buildRecordLocked(ctx context.Context, request Co
 	} else if isSpaceControl(request.Kind) {
 		if err := service.buildSpaceControl(ctx, &record); err != nil {
 			return controlRecord{}, err
+		}
+		if request.FullAccess != nil {
+			if err := service.planFullAccess(ctx, &record, *request.FullAccess); err != nil {
+				return controlRecord{}, err
+			}
 		}
 	} else if request.Kind == ControlSetMemoryPin {
 		if err := service.buildMemoryPin(ctx, &record); err != nil {

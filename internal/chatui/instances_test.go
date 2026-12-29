@@ -98,6 +98,10 @@ func TestHostHTTPPublicAdminCreatesAfterConfirmation(t *testing.T) {
 		t.Fatalf("approval without CSRF: %d, calls=%d", w.Code, backend.calls)
 	}
 	decision.Operation, decision.Target = "stop", "review" // The saved request is authoritative.
+	if w := send(decision, nil); w.Code != http.StatusConflict || backend.calls != 0 {
+		t.Fatal("modified operation accepted", w.Code, backend.calls)
+	}
+	decision.Operation, decision.Target = "", ""
 	for range 2 {
 		w = send(decision, nil)
 		request = instancehost.Request{}
@@ -176,7 +180,7 @@ func TestHostHTTPPublicScopeAndSameRequestApproval(t *testing.T) {
 	submit.Action = "approve"
 	raw, _ = json.Marshal(submit)
 	w = f.request(t, "POST", "/api/instances", strings.NewReader(string(raw)), nil)
-	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "local_only") || backend.calls != 0 {
+	if w.Code != http.StatusOK || backend.calls != 1 {
 		t.Fatal("public start approval", w.Code, backend.calls)
 	}
 	code, result := f.ui.request(t, "POST", "/api/instances", submit)

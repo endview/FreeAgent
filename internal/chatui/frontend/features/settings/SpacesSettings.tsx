@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api/client";
 import { loadNavigation, loadSnapshot, useRuntime } from "@/lib/store/runtime";
 import { Button } from "@/components/ui/button";
@@ -78,6 +78,7 @@ function SpaceEditor({
   const management = useManagement();
   const [title, setTitle] = useState(space.title),
     [mode, setMode] = useState<string>(space.permission || "none");
+  useEffect(() => setMode(space.permission || "none"), [space.permission]);
   return (
     <section className="settings-section">
       <h2>{space.title}</h2>
@@ -129,10 +130,11 @@ function SpaceEditor({
           label={`${space.title} 权限`}
           value={mode}
           options={[
+            ["inherit", "继承 Core"],
             ["none", "仅聊天"],
-            ["ask", "每次询问"],
-            ["workspace", "工作区"],
-            ["full", "Full access"],
+            ["ask", "修改前确认"],
+            ["workspace", "工作区可写"],
+            ["full", "完全访问"],
           ]}
           onChange={setMode}
         />
@@ -142,7 +144,9 @@ function SpaceEditor({
         disabled={busy}
         onClick={() => {
           if (
-            window.confirm(`更改整个空间的权限为 ${mode}？影响空间内所有对话。`)
+            window.confirm(mode === "inherit"
+              ? "整个空间继承 Core 权限？今后提高 Core 上限也会提高此空间权限，包括完全访问。"
+              : `更改整个空间的权限为 ${mode}？影响空间内所有对话，仍受 Core 和入口上限约束。`)
           )
             void onChange("space.set_permission", { space_id: space.id, mode });
         }}

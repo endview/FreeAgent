@@ -413,6 +413,9 @@ func commandExecutionPolicy(config Config) CommandExecutionPolicy {
 func buildExecutionProfile(config Config, selection PermissionSelection) (ExecutionProfile, error) {
 	settings := effectiveExecutionSettings(config)
 	mode := selection.Mode
+	if selection.Source == "space" || selection.Source == "turn" || selection.SpaceID != "" {
+		mode = config.effectiveSpaceMode(mode)
+	}
 	if mode == "" {
 		mode = settings.PermissionMode
 	}

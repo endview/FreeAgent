@@ -50,7 +50,7 @@ func (store *Store) spacePermission(ctx context.Context, spaceID string) (Permis
 	if err != nil {
 		return PermissionSelection{}, err
 	}
-	if json.Unmarshal([]byte(raw), &selection) != nil || selection.validate() != nil ||
+	if json.Unmarshal([]byte(raw), &selection) != nil || selection.validateSpaceSelection() != nil ||
 		selection.Source != "space" || selection.SpaceID != spaceID {
 		return PermissionSelection{}, ErrStoreFormat
 	}
@@ -65,14 +65,14 @@ func (tasks *TaskService) SpacePermission(ctx context.Context, spaceID string) (
 }
 
 func (tasks *TaskService) SetSpacePermission(ctx context.Context, spaceID string, mode PermissionMode, confirmed bool) error {
-	if err := mode.Validate(); err != nil {
+	if err := mode.Validate(); err != nil && mode != PermissionInherit {
 		return err
 	}
 	previous, err := tasks.SpacePermission(ctx, spaceID)
 	if err != nil {
 		return err
 	}
-	if mode == PermissionFull && previous.Mode != PermissionFull && !confirmed {
+	if mode.grantsFull() && previous.Mode != mode && !confirmed {
 		return ErrFullAccessConfirmation
 	}
 	previous.Mode = mode
@@ -89,7 +89,7 @@ func (tasks *TaskService) persistSpacePermission(ctx context.Context, spaceID st
 		return err
 	}
 	var next PermissionSelection
-	if json.Unmarshal(raw, &next) != nil || next.validate() != nil || next.SpaceID != spaceID || next.Source != "space" {
+	if json.Unmarshal(raw, &next) != nil || next.validateSpaceSelection() != nil || next.SpaceID != spaceID || next.Source != "space" {
 		return ErrInvalidSpace
 	}
 	if next.OwnerPrivate {
@@ -102,7 +102,8 @@ func (tasks *TaskService) persistSpacePermission(ctx context.Context, spaceID st
 		"space/permission/"+spaceID, string(raw)); err != nil {
 		return err
 	}
-	if permissionRank(next.Mode) < permissionRank(before.Mode) {
+	config := tasks.core.currentConfig()
+	if permissionRank(config.effectiveSpaceMode(next.Mode)) < permissionRank(config.effectiveSpaceMode(before.Mode)) {
 		return tasks.stopPermissionCommands(ctx, spaceID, "")
 	}
 	return nil
@@ -205,7 +206,11 @@ func (service *Service) checkCurrentPermission(ctx context.Context, run Run) err
 	if selected.OwnerPrivate && !space.OwnerPrivate {
 		return ErrPermissionRevoked
 	}
-	current := space.Mode
+	c := service.currentConfig()
+	if service.liveConfig != nil {
+		c = service.liveConfig()
+	}
+	current := c.effectiveSpaceMode(space.Mode)
 	if selected.RemoteLimit != "" {
 		current = lowerPermission(current, lowerPermission(selected.RemoteLimit, service.entryCeiling(selected.Entrance)))
 	}

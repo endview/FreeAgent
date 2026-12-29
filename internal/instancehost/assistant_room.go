@@ -2,6 +2,11 @@ package instancehost
 
 import "context"
 
+func DefaultAdminWorkspaceRoot() string {
+	root, _ := defaultWorkspaceRoot()
+	return root
+}
+
 // PrepareRoom runs only for a confirmed, trusted-local invitation on the
 // default Owner. Never guess which of several existing services to join.
 func (m *Manager) PrepareRoom(ctx context.Context) error {

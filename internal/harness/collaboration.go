@@ -210,7 +210,8 @@ func (collab *Collaboration) create(ctx context.Context, conversationID, request
 			if err != nil {
 				return "", err
 			}
-			selected.SpaceLimit, selected.Entry = selected.Mode, SpaceSourceLocal
+			selected.SpaceLimit, selected.Entry = core.Config.spaceGrant(selected.Mode), SpaceSourceLocal
+			selected.Mode = core.Config.effectiveSpaceMode(selected.Mode)
 			core.permission = &selected
 		}
 	}

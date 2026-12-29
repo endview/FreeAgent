@@ -232,11 +232,11 @@ func publicPolicyPreview(before, after PublicWebConfig) string {
 			fmt.Fprintf(&text, "%s: %s -> %s\n", k, a[k], b[k])
 		}
 	}
-	text.WriteString("Reduced permissions/access rules apply to subsequent dispatch immediately. Disable/logout closes readers and retains accepted tasks. Origin/socket changes and first enable require an explicit Owner restart. Raising the remote ceiling requires local confirmation. Credentials and TLS proxy permissions must be configured separately.")
+	text.WriteString("Reduced permissions/access rules apply to subsequent dispatch immediately. Disable/logout closes readers and retains accepted tasks. Origin/socket changes and first enable require an explicit Owner restart. Raising the remote ceiling affects new requests across all spaces. Credentials and TLS proxy permissions must be configured separately.")
 	return text.String()
 }
 
-func validatePublicControl(ctx context.Context, before, after PublicWebConfig) error {
+func validatePublicControl(ctx context.Context, before, after PublicWebConfig, directAdmin bool) error {
 	entry, remote := PublicEntryFrom(ctx)
 	if !remote {
 		return nil
@@ -245,7 +245,7 @@ func validatePublicControl(ctx context.Context, before, after PublicWebConfig) e
 	if after.Enabled && !before.Enabled || before.Origin != after.Origin || before.Socket != after.Socket || before.SocketGroup != after.SocketGroup {
 		return ErrPublicLocalConfirmation
 	}
-	if permissionRank(after.MaxPermission) > permissionRank(before.MaxPermission) {
+	if !directAdmin && permissionRank(after.MaxPermission) > permissionRank(before.MaxPermission) {
 		return ErrPublicLocalConfirmation
 	}
 	if entry.Entrance != LocalPassword && after.Enabled && !after.Security.AllowsIP(entry.IP) {
@@ -255,7 +255,8 @@ func validatePublicControl(ctx context.Context, before, after PublicWebConfig) e
 }
 
 func (service *ControlService) validatePublicOperation(ctx context.Context, record controlRecord) error {
-	if _, remote := PublicEntryFrom(ctx); remote && (record.Operation.LocalApproval || hostSettingsWiden(record, service.core.currentConfig())) {
+	directAdmin := directWebAdministrator(ctx, record.Operation)
+	if _, remote := PublicEntryFrom(ctx); remote && (record.Operation.LocalApproval || settingsRequireLocal(record, service.core.currentConfig(), directAdmin)) {
 		return &LocalSettingsApproval{OperationID: record.Operation.ID, ConversationID: record.Operation.ConversationID}
 	}
 	if entry, remote := PublicEntryFrom(ctx); remote && record.Operation.RemotePrincipal != "" && record.Operation.RemotePrincipal != entry.Principal {
@@ -266,7 +267,7 @@ func (service *ControlService) validatePublicOperation(ctx context.Context, reco
 		if json.Unmarshal(raw, &after) != nil {
 			return ErrControlStaleRevision
 		}
-		return validatePublicControl(ctx, service.core.currentConfig().PublicWeb, after)
+		return validatePublicControl(ctx, service.core.currentConfig().PublicWeb, after, directAdmin && (record.Operation.Kind == ControlSetPublicWeb || record.FullAccess != nil))
 	}
 	return nil
 }

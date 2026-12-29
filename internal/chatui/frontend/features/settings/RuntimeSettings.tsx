@@ -119,7 +119,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
         if (
           value.default_permission_mode === "full" &&
           initial.default_permission_mode !== "full" &&
-          !window.confirm("将运行时基础模式设为 Full？空间权限仍单独控制。")
+          !window.confirm("将此 Core 上限提高到完全访问？继承 Core 和已设为完全访问的空间都可能获得宿主执行权限。")
         )
           return;
         path = "permissions";
@@ -249,16 +249,17 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
         {section === "permissions" && (
           <>
             <p className="settings-intro">
-              不改变当前空间权限。新空间默认仅聊天。
+              所有空间受此上限约束。继承 Core 的空间随上限变化。
             </p>
-            <Field label="运行时基础模式">
+            <Field label="Core 权限上限">
               <Choice
-                label="运行时基础模式"
+                label="Core 权限上限"
                 value={value.default_permission_mode}
                 options={[
-                  ["ask", "每次询问"],
-                  ["workspace", "工作区"],
-                  ["full", "Full access"],
+                  ["none", "仅聊天"],
+                  ["ask", "修改前确认"],
+                  ["workspace", "工作区可写"],
+                  ["full", "完全访问"],
                 ]}
                 onChange={(mode) =>
                   field("default_permission_mode", mode as Permission)

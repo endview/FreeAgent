@@ -217,11 +217,6 @@ func TestPublicAttachmentOwnershipAndAsynchronousEntryPermission(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	raise := c
-	raise.MaxPermission = harness.PermissionFull
-	if response := f.request(t, "PUT", "/api/public-settings", bytes.NewReader(mustJSONTest(raise)), nil); response.Code != 409 || !strings.Contains(response.Body.String(), "local_confirmation_required") {
-		t.Fatal("remote raise did not explain local confirmation", response.Code, response.Body.String())
-	}
 	chat := f.ui.create(t)
 	q := url.Values{"conversation_id": {chat}, "name": {"说明.md"}, "request_key": {"upload"}}
 	w = f.request(t, "POST", "/api/attachments?"+q.Encode(), strings.NewReader("user supplied text"), nil)
@@ -258,6 +253,10 @@ func TestPublicAttachmentOwnershipAndAsynchronousEntryPermission(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("model request absent")
+	}
+	c.MaxPermission = harness.PermissionFull
+	if response := f.request(t, "PUT", "/api/public-settings", bytes.NewReader(mustJSONTest(c)), nil); response.Code != 200 || f.ui.tasks.Config().PublicWeb.MaxPermission != harness.PermissionFull {
+		t.Fatal("administrator raise failed", response.Code, response.Body.String())
 	}
 	w = f.request(t, "GET", "/api/attachments/"+ref.ID+"?conversation_id="+chat, nil, nil)
 	if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Disposition"), "attachment") {

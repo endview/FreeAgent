@@ -1,4 +1,5 @@
 export type Permission = "none" | "ask" | "workspace" | "full";
+export type SpacePermission = Permission | "inherit";
 export interface Conversation {
   restricted?: boolean;
   id: string;
@@ -14,7 +15,7 @@ export interface Space {
   id: string;
   title: string;
   source: string;
-  permission?: Permission;
+  permission?: SpacePermission;
   owner_private?: boolean;
   active_conversation_id?: string;
   default_conversation_id?: string;
@@ -143,7 +144,7 @@ export interface Turn {
 export interface ChatView {
   conversation: Conversation;
   model_id: string;
-  permission: { mode: Permission; source?: string };
+  permission: { mode: SpacePermission; source?: string };
   capabilities: CapabilitySelection;
   turns: Turn[];
   has_earlier?: boolean;
@@ -223,6 +224,9 @@ export interface Environment {
   providers: Record<string, boolean>;
   capabilities?: CapabilityCatalog;
   remote_max_permission?: Permission;
+  core_max_permission?: Permission;
+  control_revisions?: Record<string, number>;
+  web_entrance?: "local_password" | "network" | "";
   desktop?: boolean;
   public_entry?: boolean;
   [key: string]: unknown;

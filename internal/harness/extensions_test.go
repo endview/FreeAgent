@@ -1280,6 +1280,7 @@ func TestExtensionOperationCheckRealProcessControlsDispatch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var events []Event
 			service, tasks, marker, _ := operationCheckFixture(t, tc.decision, tc.required)
+			service.Config.Execution.PermissionMode = PermissionFull
 			service.Emit = func(event Event) { events = append(events, event) }
 			tasks.SetEvents(service.Emit)
 			chat := conversation(t, service)
@@ -1476,6 +1477,7 @@ func TestExtensionHostToolCallSkipsCallerOperationCheck(t *testing.T) {
 		return ModelResponse{Content: "done"}, nil
 	})
 	service, _, workspace := testHarness(t, model)
+	service.Config.Execution.PermissionMode = PermissionFull
 	marker := filepath.Join(workspace, "reentrant-marker")
 	service.Tools = permissionExternalTool{marker: marker}
 	extensionRoot := filepath.Join(service.Store.DataDir(), "extensions", extensionID)

@@ -32,7 +32,7 @@ import { settingsGroups as groups } from "./navigation";
 import type { ViewPreferences } from "@/lib/platform";
 const scopeLabels: Record<string, string> = {
   general: "当前客户端",
-  permissions: "Core 默认权限",
+  permissions: "Core 权限上限",
   context: "后续请求",
   tools: "全局工具",
   files: "全局范围",

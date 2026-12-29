@@ -141,6 +141,50 @@ func assistantFixture(kind string) int {
 	}
 	return 0
 }
+func TestRoomAdministratorFirstAssistant(t *testing.T) {
+	f := newPublicFixture(t, nil)
+	path := "/api/group-room/admin/assistants"
+	headers := map[string]string{"X-FreeAgent-Client": "room-browser"}
+	if w := f.request(t, "POST", path, strings.NewReader(`{"kind":"codex"}`), headers); w.Code != 401 {
+		t.Fatal(w.Code)
+	}
+	f.login(t)
+	group := pairGroupFixture(t, f)
+	installReviewFixtures(t)
+	stop, err := f.ui.tasks.StartMailbox(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	if w := f.request(t, "POST", path, strings.NewReader(`{"kind":"codex"}`), map[string]string{"X-FreeAgent-Client": "room-browser", "X-FreeAgent-CSRF": ""}); w.Code != 403 {
+		t.Fatal("CSRF", w.Code)
+	}
+	for _, kind := range []string{"codex", "claude"} {
+		w := f.request(t, "POST", path, strings.NewReader(`{"kind":"`+kind+`"}`), headers)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"ready":true`) {
+			t.Fatal("probe", kind, w.Code)
+		}
+	}
+	save := func(web bool) int {
+		raw, _ := json.Marshal(map[string]any{"confirmed": true, "web": web, "assistants": []coord.Assistant{{Kind: "codex", Name: "Review", Web: true}}})
+		return f.request(t, "PUT", path, strings.NewReader(string(raw)), headers).Code
+	}
+	if save(false) == 200 {
+		t.Fatal("implicit room publication")
+	}
+	if code := save(true); code != 200 {
+		t.Fatal("create", code)
+	}
+	w := f.request(t, "GET", "/api/group-room", nil, nil)
+	var g coord.GroupView
+	if json.Unmarshal(w.Body.Bytes(), &g) != nil || g.GroupID != group || !g.Web || len(g.Assistants) != 1 || g.Assistants[0].Paused || len(g.Paired) != 0 {
+		t.Fatal("unusable first room", w.Code)
+	}
+	if save(true) == 200 {
+		t.Fatal("stale replay")
+	}
+}
+
 func TestAssistantRoomTwoCLIsAndPublicBoundary(t *testing.T) {
 	f := newPublicFixture(t, nil)
 	f.login(t)

@@ -14,6 +14,7 @@ func TestUnmatchedCommandRulesFollowModeAndExplicitRulesStillConstrainFull(t *te
 	for _, mode := range []PermissionMode{PermissionNone, PermissionAsk, PermissionWorkspace, PermissionFull} {
 		t.Run(string(mode), func(t *testing.T) {
 			service, commands, _ := commandFixture(t)
+			service.Config.Execution.PermissionMode = PermissionFull
 			service.Config.Commands.Rules = []CommandRule{{Program: "unrelated-fixture-program", Decision: CommandRuleDeny}}
 			profile, err := buildExecutionProfile(service.Config, PermissionSelection{Mode: mode, Source: "turn"})
 			if err != nil {
@@ -62,6 +63,7 @@ func TestUnmatchedCommandRulesFollowModeAndExplicitRulesStillConstrainFull(t *te
 
 func TestRuntimeFactsKeepFrozenFullSeparateFromSavedAskAndRejectOldRules(t *testing.T) {
 	service, _, _ := commandFixture(t)
+	service.Config.Execution.PermissionMode = PermissionFull
 	ctx := t.Context()
 	chat := conversation(t, service)
 	service.permission = &PermissionSelection{Mode: PermissionFull, Source: "turn"}
@@ -73,6 +75,7 @@ func TestRuntimeFactsKeepFrozenFullSeparateFromSavedAskAndRejectOldRules(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.Config.Execution.PermissionMode = PermissionAsk
 	facts, err := NewTaskService(service).RuntimeFacts(ctx, chat, run.ID)
 	if err != nil || facts.Permission != PermissionFull || facts.Commands.Backend != CommandExecutionHostExplicit || facts.Commands.Status != "ready" {
 		t.Fatal(facts, err)

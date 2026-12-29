@@ -72,9 +72,21 @@ func needsRecentPassword(record controlRecord, operations map[string]controlReco
 	}
 }
 
-// A remote entry may narrow existing policy. For mixed or unprovable
-// changes, require the local decision before saving anything.
+// The exception belongs to this human gesture, not to the public surface
+// or a Run started by the same account. Recheck it at commit, before the
+// session and recent-password check in beginPublicControlDecision.
+func directWebAdministrator(ctx context.Context, op ControlOperation) bool {
+	admin, ok := publicAdministratorFrom(ctx)
+	entry, remote := PublicEntryFrom(ctx)
+	return ok && remote && op.Authorization == ControlUserDirect && op.AttemptID == "" &&
+		op.RequestEntry == "public_web" && op.RequestedBy == "account:"+admin.id && op.RemotePrincipal == entry.Principal
+}
+
 func hostSettingsWiden(record controlRecord, config Config) bool {
+	return settingsRequireLocal(record, config, false)
+}
+
+func settingsRequireLocal(record controlRecord, config Config, directAdmin bool) bool {
 	before, after := record.Before, record.After
 	kind := record.Operation.Kind
 	switch kind {
@@ -88,11 +100,11 @@ func hostSettingsWiden(record controlRecord, config Config) bool {
 		}
 		a, b = a.Effective(), b.Effective()
 		return !a.Enabled && b.Enabled || a.Origin != b.Origin || a.Socket != b.Socket || a.SocketGroup != b.SocketGroup ||
-			permissionRank(b.MaxPermission) > permissionRank(a.MaxPermission)
+			!directAdmin && permissionRank(b.MaxPermission) > permissionRank(a.MaxPermission)
 	case ControlSetPermission:
 		var a, b PermissionMode
 		key := "config." + kind
-		return json.Unmarshal(before[key], &a) != nil || json.Unmarshal(after[key], &b) != nil || permissionRank(b) > permissionRank(a)
+		return json.Unmarshal(before[key], &a) != nil || json.Unmarshal(after[key], &b) != nil || !directAdmin && permissionRank(b) > permissionRank(a)
 	case ControlSetTool:
 		var a, b BuiltinToolSettings
 		key := "config." + kind
@@ -116,7 +128,7 @@ func hostSettingsWiden(record controlRecord, config Config) bool {
 			return true
 		}
 		a, b := prev, *next
-		if permissionRank(b.Mode) > permissionRank(a.Mode) || !a.OwnerPrivate && b.OwnerPrivate {
+		if !directAdmin && (b.Mode == PermissionInherit && a.Mode != b.Mode || permissionRank(b.Mode) > permissionRank(a.Mode)) || !a.OwnerPrivate && b.OwnerPrivate {
 			return true
 		}
 		// Space permissions written before profile normalization can omit
