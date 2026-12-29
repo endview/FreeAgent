@@ -75,7 +75,10 @@ export function MemberMark({
   host?: HostPortrait;
   room?: RoomGroup;
 }) {
-  const selected = room?.member_avatars?.[id] || host?.avatar_id;
+  const selected =
+    room?.assistants?.find((a) => a.id === id)?.avatar ||
+    room?.member_avatars?.[id] ||
+    host?.avatar_id;
   const portrait = choices.find((c) => c.id === selected);
   const role =
     professional.find((c) => c.id === selected) ??
@@ -121,11 +124,17 @@ export function AvatarPicker(props: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const current = (v: Props) =>
-    (v.room ? v.room.member_avatars?.[v.id] : v.host.avatar_id) ?? "";
+    (v.room
+      ? v.room.assistants?.find((a) => a.id === v.id)?.avatar ||
+        v.room.member_avatars?.[v.id]
+      : v.host.avatar_id) ?? "";
   const mark = <MemberMark id={id} name={name} host={host} room={room} />;
   if (
     props.disabled ||
-    (room && (room.self !== room.owner || !room.members?.includes(id)))
+    (room &&
+      (room.self !== room.owner ||
+        (!room.members?.includes(id) &&
+          !room.assistants?.some((a) => a.id === id))))
   )
     return mark;
   return (

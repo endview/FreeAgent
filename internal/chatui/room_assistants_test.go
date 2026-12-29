@@ -84,7 +84,9 @@ func assistantFixture(kind string) int {
 			fmt.Println("--bare --safe-mode --tools --disallowedTools --strict-mcp-config --no-session-persistence --disable-slash-commands")
 			return 0
 		}
-		if !strings.Contains(strings.Join(os.Args, " "), "--tools  --disallowedTools mcp__*") || strings.Contains(strings.Join(os.Args, " "), "case-42") {
+		argv := strings.Join(os.Args, " ")
+		search := strings.Contains(argv, "--tools WebSearch --disallowedTools mcp__*") && strings.Contains(argv, "--allowedTools WebSearch") && strings.Contains(argv, "--permission-mode dontAsk")
+		if !search && !strings.Contains(argv, "--tools  --disallowedTools mcp__*") || strings.Contains(argv, "case-42") {
 			return 3
 		}
 		input, _ := io.ReadAll(os.Stdin)
@@ -98,7 +100,7 @@ func assistantFixture(kind string) int {
 		if strings.Contains(string(input), "slow-turn") {
 			time.Sleep(30 * time.Second)
 		}
-		if strings.Contains(string(input), "case-42") {
+		if strings.Contains(string(input), "unshared-attachment-body") || strings.Contains(string(input), "以下是用户选定的参考资料") && strings.Contains(string(input), "case-42") {
 			return 4
 		}
 		fmt.Println(`{"type":"result","subtype":"success","result":"Claude received text only","is_error":false}`)
@@ -142,6 +144,13 @@ func assistantFixture(kind string) int {
 			fmt.Println(`{"id":4,"result":{"turn":{"id":"turn"}}}`)
 			fmt.Println(`{"method":"item/completed","params":{"threadId":"t","turnId":"turn","item":{"type":"reasoning","text":"SHOULD_NOT_LEAK"}}}`)
 			answer := "Codex received case-42"
+			if strings.Contains(lines.Text(), "本条讨论消息：\\nnative-test") {
+				if !strings.Contains(strings.Join(os.Args, " "), `web_search="live"`) {
+					return 13
+				}
+				fmt.Println(`{"method":"item/completed","params":{"threadId":"t","turnId":"turn","item":{"type":"webSearch"}}}`)
+				answer = "已核对官方资料：[Codex CLI](https://developers.openai.com/codex/cli/)"
+			}
 			if strings.Contains(lines.Text(), "work-bridge") {
 				if !strings.Contains(lines.Text(), "file_read") || strings.Contains(lines.Text(), "control_propose") {
 					return 10

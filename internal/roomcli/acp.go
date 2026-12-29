@@ -95,6 +95,7 @@ func (w *wire) acp(prompt, cwd, agent, method string) (string, error) {
 	}
 	w.onInterrupt(func() { _ = w.send(0, "session/cancel", object{"sessionId": session.SessionID}) })
 	var b strings.Builder
+	searchIDs := map[string]bool{}
 	for {
 		msg, e := w.read()
 		if e != nil {
@@ -104,8 +105,9 @@ func (w *wire) acp(prompt, cwd, agent, method string) (string, error) {
 			var v struct {
 				SessionID string
 				Update    struct {
-					SessionUpdate string
-					Content       struct{ Type, Text string }
+					SessionUpdate                         string
+					ToolCallID, Kind, Title, Status, Name string
+					Content                               struct{ Type, Text string }
 				}
 			}
 			if json.Unmarshal(msg.Params, &v) != nil || v.SessionID != session.SessionID {
@@ -113,7 +115,39 @@ func (w *wire) acp(prompt, cwd, agent, method string) (string, error) {
 			}
 			switch v.Update.SessionUpdate {
 			case "tool_call", "tool_call_update":
-				return "", ErrUnsafe
+				u := v.Update
+				if w.options.Search == nil || u.ToolCallID == "" {
+					return "", ErrUnsafe
+				}
+				if u.SessionUpdate == "tool_call" {
+					if u.Kind != "search" || searchIDs[u.ToolCallID] {
+						return "", ErrUnsafe
+					}
+					searchIDs[u.ToolCallID] = true
+				}
+				if !searchIDs[u.ToolCallID] || u.Kind != "" && u.Kind != "search" {
+					return "", ErrUnsafe
+				}
+				name := strings.ToLower(strings.TrimSpace(u.Name))
+				if name == "" && u.SessionUpdate == "tool_call" {
+					name = strings.ToLower(strings.TrimSpace(u.Title))
+				}
+				switch name {
+				case "search_web", "web_search", "web search", "search web", "google_search", "google search", "websearch":
+				case "":
+					if u.SessionUpdate == "tool_call" {
+						return "", ErrUnsafe
+					}
+				default:
+					return "", ErrUnsafe
+				}
+				if u.Status == "completed" {
+					w.options.Search.Used = true
+					delete(searchIDs, u.ToolCallID)
+				}
+				if u.Status == "failed" {
+					delete(searchIDs, u.ToolCallID)
+				}
 			case "agent_message_chunk":
 				if v.Update.Content.Type == "text" {
 					if w.delta != nil {

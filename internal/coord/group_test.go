@@ -9,6 +9,44 @@ import (
 	"github.com/endview/freeagent/internal/mailbox"
 )
 
+func TestGroupReplyDefaults(t *testing.T) {
+	s := fixture(t)
+	ctx := t.Context()
+	gid := s.Mailbox.CoordID
+	call := func(c Command) GroupView {
+		t.Helper()
+		v, e := s.Command(ctx, "A", c)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return v.(GroupView)
+	}
+	v := call(Command{Action: "group.configure", Target: gid, Members: []string{"B"}, Enabled: true})
+	a := Assistant{ID: "ext-11111111111111111111111111111111", Kind: "codex", Name: "Codex", Web: true}
+	v = call(Command{Action: "group.assistants", Target: gid, Revision: v.Revision, Assistants: []Assistant{a}})
+	set := Command{Action: "group.web.defaults", Target: gid, Revision: v.Revision, Defaults: &ReplyDefaults{Member: a.ID}}
+	if _, e := s.Command(ctx, "B", set); !mailbox.Is(e, "forbidden") {
+		t.Fatal(e)
+	}
+	v = call(set)
+	if v.Defaults.Member != a.ID || v.Defaults.Revision != 1 {
+		t.Fatal(v.Defaults)
+	}
+	if _, e := s.Command(ctx, "A", set); !mailbox.Is(e, "stale_revision") {
+		t.Fatal(e)
+	}
+	v = call(Command{Action: "group.web.avatar", Target: gid, Revision: v.Revision, ID: a.ID, Title: "gpt"})
+	if v.Assistants[0].Avatar != "gpt" || v.Revision != set.Revision || v.Defaults.Member != a.ID {
+		t.Fatal("avatar altered routing")
+	}
+	a = v.Assistants[0]
+	a.Paused = true
+	v = call(Command{Action: "group.assistants", Target: gid, Revision: v.Revision, AvatarRevision: v.AvatarRevision, Assistants: []Assistant{a}})
+	if v.Defaults.Member != "" || v.Defaults.Revision != 2 {
+		t.Fatal("paused member retained")
+	}
+}
+
 func TestGroupMemberRename(t *testing.T) {
 	s := fixture(t)
 	ctx := t.Context()

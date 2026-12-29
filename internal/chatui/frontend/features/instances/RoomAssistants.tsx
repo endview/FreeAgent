@@ -7,6 +7,7 @@ import {
   Copy,
   Plug,
   RefreshCw,
+  Settings2,
   Check,
   Unplug,
 } from "lucide-react";
@@ -66,7 +67,9 @@ const googlePath = assistantPath + "/google";
 export function RoomAssistants({
   group,
   refresh,
+  focus,
 }: {
+  focus?: Assistant;
   group?: RoomGroup;
   refresh?: () => Promise<void>;
 }) {
@@ -227,14 +230,23 @@ export function RoomAssistants({
     <>
       <Button
         type="button"
-        title="管理外部助手"
-        aria-label="外部助手"
+        title={focus ? "设置 " + focus.name : "管理外部助手"}
+        className={focus ? "seat-settings" : undefined}
+        aria-label={focus ? "设置 " + focus.name : "外部助手"}
         variant={group?.state === "ready" ? "outline" : "default"}
         disabled={!!busy}
         onClick={() => void open()}
       >
-        <Plug />
-        <span>{group?.state === "ready" ? "外部助手" : "接入外部助手"}</span>
+        {focus ? (
+          <Settings2 />
+        ) : (
+          <>
+            <Plug />
+            <span>
+              {group?.state === "ready" ? "接入助手" : "接入外部助手"}
+            </span>
+          </>
+        )}
       </Button>
       {!base && problem && <small role="alert">{problem}</small>}
       {base && (
@@ -256,337 +268,346 @@ export function RoomAssistants({
               </DialogDescription>
             </DialogHeader>
             <div className="assistant-rows">
-              {(Object.keys(providers) as Kind[]).map((kind) => {
-                const a = draft.find((v) => v.kind === kind),
-                  status = checks[kind];
-                const edit = (patch: Partial<Assistant>) =>
-                  setDraft(
-                    draft.map((v) =>
-                      v.kind === kind ? { ...v, ...patch } : v,
-                    ),
-                  );
-                const mark = a?.id || kind;
-                const personal = kind !== "agy" && accounts[kind];
-                return (
-                  <section key={kind}>
-                    <div className="assistant-main">
-                      <MemberMark
-                        name={providers[kind]}
-                        id={mark}
-                        host={{
-                          core_id: mark,
-                          avatar_id: a?.avatar || icons[kind],
-                        }}
-                      />
-                      <div>
-                        <strong>{providers[kind]}</strong>
-                        <small role="status">
-                          {busy === kind
-                            ? "正在检测…"
-                            : status
-                              ? [
-                                  status.version,
-                                  status.ready ? "环境检查通过" : status.reason,
-                                ]
-                                  .filter(Boolean)
-                                  .join(" · ")
-                              : a
-                                ? a.paused
-                                  ? "已暂停"
-                                  : a.id
-                                    ? "已加入"
-                                    : "待加入"
-                                : personal
-                                  ? "个人账号"
-                                  : requirements[kind]}
-                        </small>
-                      </div>
-                      {!(kind === "agy" && google && !connected) && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          disabled={!!busy || !!authorizing}
-                          aria-label={"检测 " + providers[kind]}
-                          title={
-                            a ? "重新检测并刷新模型列表" : "检测 Core 所在主机"
-                          }
-                          onClick={() => void probe(kind)}
-                        >
-                          <RefreshCw />
-                          {a &&
-                            kind !== "claude" &&
-                            !status?.models?.length &&
-                            "刷新模型"}
-                          {!status && !a && "检测"}
-                        </Button>
-                      )}
-                      {a ? (
-                        <Button
-                          type="button"
-                          title="移出房间，保留历史"
-                          variant="ghost"
-                          disabled={!!busy}
-                          onClick={() =>
-                            setDraft(draft.filter((v) => v.kind !== kind))
-                          }
-                        >
-                          <Unplug />
-                          移出
-                        </Button>
-                      ) : (
-                        status?.ready && (
+              {(Object.keys(providers) as Kind[])
+                .filter((k) => !focus || k === focus.kind)
+                .map((kind) => {
+                  const a = draft.find((v) => v.kind === kind),
+                    status = checks[kind];
+                  const edit = (patch: Partial<Assistant>) =>
+                    setDraft(
+                      draft.map((v) =>
+                        v.kind === kind ? { ...v, ...patch } : v,
+                      ),
+                    );
+                  const mark = a?.id || kind;
+                  const personal = kind !== "agy" && accounts[kind];
+                  return (
+                    <section key={kind}>
+                      <div className="assistant-main">
+                        <MemberMark
+                          name={providers[kind]}
+                          id={mark}
+                          host={{
+                            core_id: mark,
+                            avatar_id: a?.avatar || icons[kind],
+                          }}
+                        />
+                        <div>
+                          <strong>{providers[kind]}</strong>
+                          <small role="status">
+                            {busy === kind
+                              ? "正在检测…"
+                              : status
+                                ? [
+                                    status.version,
+                                    status.ready
+                                      ? "环境检查通过"
+                                      : status.reason,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")
+                                : a
+                                  ? a.paused
+                                    ? "已暂停"
+                                    : a.id
+                                      ? "已加入"
+                                      : "待加入"
+                                  : personal
+                                    ? "个人账号"
+                                    : requirements[kind]}
+                          </small>
+                        </div>
+                        {!(kind === "agy" && google && !connected) && (
                           <Button
                             type="button"
+                            variant="ghost"
+                            disabled={!!busy || !!authorizing}
+                            aria-label={"检测 " + providers[kind]}
+                            title={
+                              a
+                                ? "重新检测并刷新模型列表"
+                                : "检测 Core 所在主机"
+                            }
+                            onClick={() => void probe(kind)}
+                          >
+                            <RefreshCw />
+                            {a &&
+                              kind !== "claude" &&
+                              !status?.models?.length &&
+                              "刷新模型"}
+                            {!status && !a && "检测"}
+                          </Button>
+                        )}
+                        {a ? (
+                          <Button
+                            type="button"
+                            title="移出房间，保留历史"
+                            variant="ghost"
                             disabled={!!busy}
                             onClick={() =>
-                              setDraft([
-                                ...draft,
-                                {
-                                  kind,
-                                  name: names[kind],
-                                  id: "",
-                                  avatar: icons[kind],
-                                  web: remote,
-                                  options: { history: 8, timeout: 600 },
-                                },
-                              ])
+                              setDraft(draft.filter((v) => v.kind !== kind))
                             }
                           >
-                            加入
+                            <Unplug />
+                            移出
                           </Button>
-                        )
-                      )}
-                    </div>
-
-                    {kind !== "agy" && (
-                      <RoomAccount
-                        kind={kind}
-                        account={personal}
-                        joined={!!a}
-                        locked={!!busy || !!authorizing || !!login}
-                        onMode={(mode) => {
-                          setAccounts((prev) => ({ ...prev, [kind]: mode }));
-                          setChecks((prev) => ({ ...prev, [kind]: undefined }));
-                          setProblem("");
-                        }}
-                        onBusy={(v) => setAuthorizing(v ? kind : "")}
-                        onReady={() => void probe(kind)}
-                      />
-                    )}
-                    {kind === "agy" && (
-                      <div className="agy-auth">
-                        <div className="agy-line">
-                          {a ? (
-                            <span>
-                              {google ? "Google 个人账号" : "Gemini API Key"}
-                            </span>
-                          ) : (
-                            <div
-                              role="group"
-                              aria-label="Antigravity 登录方式"
-                              className="agy-method"
+                        ) : (
+                          status?.ready && (
+                            <Button
+                              type="button"
+                              disabled={!!busy}
+                              onClick={() =>
+                                setDraft([
+                                  ...draft,
+                                  {
+                                    kind,
+                                    name: names[kind],
+                                    id: "",
+                                    avatar: icons[kind],
+                                    web: remote,
+                                    options: { history: 50, timeout: 600 },
+                                  },
+                                ])
+                              }
                             >
-                              {[true, false].map((v) => (
-                                <button
-                                  key={String(v)}
+                              加入
+                            </Button>
+                          )
+                        )}
+                      </div>
+
+                      {kind !== "agy" && (
+                        <RoomAccount
+                          kind={kind}
+                          account={personal}
+                          joined={!!a}
+                          locked={!!busy || !!authorizing || !!login}
+                          onMode={(mode) => {
+                            setAccounts((prev) => ({ ...prev, [kind]: mode }));
+                            setChecks((prev) => ({
+                              ...prev,
+                              [kind]: undefined,
+                            }));
+                            setProblem("");
+                          }}
+                          onBusy={(v) => setAuthorizing(v ? kind : "")}
+                          onReady={() => void probe(kind)}
+                        />
+                      )}
+                      {kind === "agy" && (
+                        <div className="agy-auth">
+                          <div className="agy-line">
+                            {a ? (
+                              <span>
+                                {google ? "Google 个人账号" : "Gemini API Key"}
+                              </span>
+                            ) : (
+                              <div
+                                role="group"
+                                aria-label="Antigravity 登录方式"
+                                className="agy-method"
+                              >
+                                {[true, false].map((v) => (
+                                  <button
+                                    key={String(v)}
+                                    type="button"
+                                    aria-pressed={google === v}
+                                    disabled={!!busy || !!login}
+                                    onClick={() => {
+                                      setGoogle(v);
+                                      setChecks((old) => ({
+                                        ...old,
+                                        agy: undefined,
+                                      }));
+                                      setDisconnect(false);
+                                      setProblem("");
+                                    }}
+                                  >
+                                    {v ? "Google 个人账号" : "API Key"}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            {google &&
+                              !login &&
+                              (!connected ? (
+                                <Button
                                   type="button"
-                                  aria-pressed={google === v}
-                                  disabled={!!busy || !!login}
-                                  onClick={() => {
-                                    setGoogle(v);
-                                    setChecks((old) => ({
-                                      ...old,
-                                      agy: undefined,
-                                    }));
-                                    setDisconnect(false);
-                                    setProblem("");
-                                  }}
+                                  variant="outline"
+                                  disabled={!!busy || !!a?.id}
+                                  onClick={() => void authorize("start")}
                                 >
-                                  {v ? "Google 个人账号" : "API Key"}
-                                </button>
+                                  <LogIn />
+                                  登录 Google
+                                </Button>
+                              ) : !a ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  disabled={!!busy}
+                                  onClick={() => setDisconnect(true)}
+                                >
+                                  <LogOut />
+                                  退出登录
+                                </Button>
+                              ) : (
+                                <span>已登录</span>
                               ))}
+                          </div>
+                          {disconnect && (
+                            <div className="agy-line">
+                              清除此 Core 的 Google 登录？
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                disabled={!!busy}
+                                onClick={() => setDisconnect(false)}
+                              >
+                                返回
+                              </Button>
+                              <Button
+                                type="button"
+                                disabled={!!busy}
+                                onClick={() => void authorize("disconnect")}
+                              >
+                                确认退出
+                              </Button>
                             </div>
                           )}
-                          {google &&
-                            !login &&
-                            (!connected ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                disabled={!!busy || !!a?.id}
-                                onClick={() => void authorize("start")}
-                              >
-                                <LogIn />
-                                登录 Google
-                              </Button>
-                            ) : !a ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                disabled={!!busy}
-                                onClick={() => setDisconnect(true)}
-                              >
-                                <LogOut />
-                                退出登录
-                              </Button>
-                            ) : (
-                              <span>已登录</span>
-                            ))}
-                        </div>
-                        {disconnect && (
-                          <div className="agy-line">
-                            清除此 Core 的 Google 登录？
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              disabled={!!busy}
-                              onClick={() => setDisconnect(false)}
-                            >
-                              返回
-                            </Button>
-                            <Button
-                              type="button"
-                              disabled={!!busy}
-                              onClick={() => void authorize("disconnect")}
-                            >
-                              确认退出
-                            </Button>
-                          </div>
-                        )}
-                        {login && (
-                          <>
-                            <div className="agy-line">
-                              <a
-                                href={login.url}
-                                target="_blank"
-                                rel="noreferrer noopener"
-                              >
-                                打开 Google 授权页 <ExternalLink size={14} />
-                              </a>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                onClick={() =>
-                                  void navigator.clipboard
-                                    .writeText(login.url)
-                                    .then(() => setCopied(true))
-                                    .catch(() =>
-                                      setProblem("请右键复制授权链接。"),
-                                    )
-                                }
-                              >
-                                <Copy />
-                                {copied ? "已复制" : "复制链接"}
-                              </Button>
-                            </div>
-                            <div className="agy-line">
-                              <input
-                                type="password"
-                                aria-label="Google 授权码"
-                                autoComplete="off"
-                                maxLength={4096}
-                                placeholder="粘贴授权码或回调网址"
-                                disabled={!!busy}
-                                value={code}
-                                onChange={(e) => setCode(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (
-                                    e.key === "Enter" &&
-                                    !busy &&
-                                    code.trim()
-                                  ) {
-                                    e.preventDefault();
-                                    void authorize("finish");
+                          {login && (
+                            <>
+                              <div className="agy-line">
+                                <a
+                                  href={login.url}
+                                  target="_blank"
+                                  rel="noreferrer noopener"
+                                >
+                                  打开 Google 授权页 <ExternalLink size={14} />
+                                </a>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  onClick={() =>
+                                    void navigator.clipboard
+                                      .writeText(login.url)
+                                      .then(() => setCopied(true))
+                                      .catch(() =>
+                                        setProblem("请右键复制授权链接。"),
+                                      )
                                   }
-                                }}
-                              />
-                              <Button
-                                type="button"
-                                disabled={!!busy || !code.trim()}
-                                onClick={() => void authorize("finish")}
-                              >
-                                {busy ? "验证中…" : "完成登录"}
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                title="取消登录"
-                                aria-label="取消登录"
-                                disabled={!!busy}
-                                onClick={() => {
-                                  setCode("");
-                                  setLogin(undefined);
-                                }}
-                              >
-                                <X />
-                              </Button>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    )}
-                    {a && (
-                      <MemberOptions
-                        a={a}
-                        models={status?.models}
-                        onChange={(options) => edit({ options })}
-                        discover={(model) => void probe(kind, model)}
-                      />
-                    )}
-                    {a && (
-                      <div className="assistant-options">
-                        <input
-                          aria-label={providers[kind] + " 昵称"}
-                          value={a.name}
-                          maxLength={32}
-                          onChange={(e) => edit({ name: e.target.value })}
-                        />
-                        <div className="assistant-icons">
-                          {professional.map(({ id, icon: Icon, name }) => (
-                            <button
-                              type="button"
-                              key={id}
-                              aria-pressed={a.avatar === id}
-                              title={name}
-                              aria-label={name}
-                              onClick={() => edit({ avatar: id })}
-                            >
-                              <Icon size={16} />
-                            </button>
-                          ))}
-                        </div>
-                        <div>
-                          {(
-                            [
-                              ["materials", "可接收资料"],
-                              ["web", "允许公网点名"],
-                              ["paused", "暂停"],
-                            ] as const
-                          )
-                            .filter(
-                              ([id]) =>
-                                id !== "web" ||
-                                !personal ||
-                                (remote && (!a.id || a.web)),
-                            )
-                            .map(([id, title]) => (
-                              <label key={id}>
+                                >
+                                  <Copy />
+                                  {copied ? "已复制" : "复制链接"}
+                                </Button>
+                              </div>
+                              <div className="agy-line">
                                 <input
-                                  type="checkbox"
-                                  checked={!!a[id]}
-                                  onChange={(e) =>
-                                    edit({ [id]: e.target.checked })
-                                  }
+                                  type="password"
+                                  aria-label="Google 授权码"
+                                  autoComplete="off"
+                                  maxLength={4096}
+                                  placeholder="粘贴授权码或回调网址"
+                                  disabled={!!busy}
+                                  value={code}
+                                  onChange={(e) => setCode(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (
+                                      e.key === "Enter" &&
+                                      !busy &&
+                                      code.trim()
+                                    ) {
+                                      e.preventDefault();
+                                      void authorize("finish");
+                                    }
+                                  }}
                                 />
-                                {title}
-                              </label>
-                            ))}
+                                <Button
+                                  type="button"
+                                  disabled={!!busy || !code.trim()}
+                                  onClick={() => void authorize("finish")}
+                                >
+                                  {busy ? "验证中…" : "完成登录"}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  title="取消登录"
+                                  aria-label="取消登录"
+                                  disabled={!!busy}
+                                  onClick={() => {
+                                    setCode("");
+                                    setLogin(undefined);
+                                  }}
+                                >
+                                  <X />
+                                </Button>
+                              </div>
+                            </>
+                          )}
                         </div>
-                      </div>
-                    )}
-                  </section>
-                );
-              })}
+                      )}
+                      {a && (
+                        <MemberOptions
+                          a={a}
+                          models={status?.models}
+                          onChange={(options) => edit({ options })}
+                          discover={(model) => void probe(kind, model)}
+                        />
+                      )}
+                      {a && (
+                        <div className="assistant-options">
+                          <input
+                            aria-label={providers[kind] + " 昵称"}
+                            value={a.name}
+                            maxLength={32}
+                            onChange={(e) => edit({ name: e.target.value })}
+                          />
+                          <div className="assistant-icons">
+                            {professional.map(({ id, icon: Icon, name }) => (
+                              <button
+                                type="button"
+                                key={id}
+                                aria-pressed={a.avatar === id}
+                                title={name}
+                                aria-label={name}
+                                onClick={() => edit({ avatar: id })}
+                              >
+                                <Icon size={16} />
+                              </button>
+                            ))}
+                          </div>
+                          <div>
+                            {(
+                              [
+                                ["materials", "可接收资料"],
+                                ["web", "允许公网点名"],
+                                ["paused", "暂停"],
+                              ] as const
+                            )
+                              .filter(
+                                ([id]) =>
+                                  id !== "web" ||
+                                  !personal ||
+                                  (remote && (!a.id || a.web)),
+                              )
+                              .map(([id, title]) => (
+                                <label key={id}>
+                                  <input
+                                    type="checkbox"
+                                    checked={!!a[id]}
+                                    onChange={(e) =>
+                                      edit({ [id]: e.target.checked })
+                                    }
+                                  />
+                                  {title}
+                                </label>
+                              ))}
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
             </div>
             {problem && <p role="alert">{problem}</p>}
             <DialogFooter>
@@ -605,7 +626,7 @@ export function RoomAssistants({
                       !a.name.trim() ||
                       (a.options?.timeout ?? 600) < 30 ||
                       (a.options?.timeout ?? 600) > 600 ||
-                      (a.options?.history ?? 0) > 20 ||
+                      (a.options?.history ?? 0) > 50 ||
                       (a.options?.history ?? 0) < 0,
                   )
                 }
@@ -627,6 +648,7 @@ export function RoomAssistants({
 }
 
 export const reviewState: Record<string, string> = {
+  login_required: "登录已失效，请在外部助手设置中重新登录",
   search_failed: "检索失败，请检查搜索连接或取消检索重试",
   queued: "排队中",
   running: "正在回答",

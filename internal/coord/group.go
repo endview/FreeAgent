@@ -14,7 +14,27 @@ import (
 // reply worker, but can only be published with an explicit group decision.
 func (s *Server) groupRoomID() string { return "group-room-" + s.Mailbox.CoordID }
 
+type ReplyDefaults struct {
+	Context   string `json:"context,omitempty"`
+	Revision  int64  `json:"revision"`
+	Member    string `json:"member"`
+	SearchOff bool   `json:"search_off,omitempty"`
+}
+
+func (r *Room) reconcileDefault(owner string) {
+	id := r.Defaults.Member
+	if id == "" || member(id, owner, r.Members) {
+		return
+	}
+	if a, ok := Seat(r.Assistants, id); ok && !a.Paused {
+		return
+	}
+	r.Defaults.Member = ""
+	r.Defaults.Revision++
+}
+
 type GroupView struct {
+	Defaults         ReplyDefaults     `json:"defaults,omitzero"`
 	ReplyEnabled     bool              `json:"reply_enabled"`
 	ReplyRevision    int64             `json:"reply_revision"`
 	ReplyTools       bool              `json:"reply_tools"`
@@ -56,11 +76,12 @@ type GroupPost struct {
 }
 
 type GroupHistory struct {
-	AvatarRevision int64       `json:"avatar_revision,omitempty"`
-	NamesRevision  int64       `json:"names_revision,omitempty"`
-	Posts          []GroupPost `json:"posts"`
-	More           bool        `json:"more"`
-	Revision       int64       `json:"revision"`
+	DefaultsRevision int64       `json:"defaults_revision,omitempty"`
+	AvatarRevision   int64       `json:"avatar_revision,omitempty"`
+	NamesRevision    int64       `json:"names_revision,omitempty"`
+	Posts            []GroupPost `json:"posts"`
+	More             bool        `json:"more"`
+	Revision         int64       `json:"revision"`
 }
 
 func groupHistory(ctx context.Context, tx *sql.Tx, r Record, before int64) (GroupHistory, error) {
@@ -120,6 +141,7 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 	}
 	v = GroupView{State: "unconfigured", GroupID: s.Mailbox.CoordID, Self: core}
 	if exists {
+		v.Defaults = room.Defaults
 		v.Assistants = room.Assistants
 		v.MemberAvatars, v.AvatarRevision = room.MemberAvatars, room.AvatarRevision
 		v.MemberNames, v.NamesRevision = room.MemberNames, room.NamesRevision
@@ -134,6 +156,41 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 		return v, nil, fail("stale_revision")
 	}
 	switch op {
+	case "defaults":
+		if !exists || core != r.Owner || c.Defaults == nil {
+			return v, nil, fail("forbidden")
+		}
+		next := *c.Defaults
+		if next.Context == "" {
+			next.Context = room.Defaults.Context
+		}
+		switch next.Context {
+		case "", "shared", "private", "single":
+		default:
+			return v, nil, fail("invalid_message")
+		}
+		if r.Revision != c.Revision || next.Revision != room.Defaults.Revision {
+			return v, nil, fail("stale_revision")
+		}
+		if next.Member != "" && !slices.Contains(v.Members, next.Member) {
+			a, ok := Seat(room.Assistants, next.Member)
+			if !ok || a.Paused || web && !a.Web {
+				return v, nil, fail("invalid_members")
+			}
+		}
+		next.Revision++
+		contextChanged := room.Defaults.Context != next.Context
+		room.Defaults = next
+		if contextChanged {
+			if err := save(ctx, tx, &r, room); err != nil {
+				return v, nil, err
+			}
+			v.Defaults, v.Revision = next, r.Revision
+			return v, nil, nil
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE collaboration.records SET body=$1 WHERE id=$2", string(encode(room)), roomID)
+		v.Defaults = next
+		return v, nil, err
 	case "assistants":
 		if web || (exists && core != r.Owner) {
 			return v, nil, fail("forbidden")
@@ -146,6 +203,7 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 		}
 		if !exists {
 			r = Record{Kind: "room", Owner: core, ID: roomID}
+			room.Defaults.Context = "shared"
 			room.Group, room.Title = true, "Core 群聊"
 			room.Web = c.Enabled
 		}
@@ -168,11 +226,12 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 			return s.groupCommand(ctx, tx, core, Command{Action: "group.get"})
 		}
 		room.Assistants = c.Assistants
+		room.reconcileDefault(core)
 		if err = save(ctx, tx, &r, room); err != nil {
 			return v, nil, err
 		}
 		return s.groupCommand(ctx, tx, core, Command{Action: "group.get"})
-	case "assistant.check", "assistant.reply":
+	case "assistant.check", "assistant.reply", "assistant.library":
 		return assistantCommand(ctx, tx, core, c, r, room, web, op)
 	case "get", "configure":
 		if web && op != "get" {
@@ -216,8 +275,11 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 		}
 		if !exists {
 			r = Record{Kind: "room", Owner: core, ID: roomID}
+			room.Defaults.Context = "shared"
 		}
 		room.Title, room.Group, room.Web, room.Members = "Core 群聊", true, c.Enabled, members
+		room.reconcileDefault(core)
+		v.Defaults = room.Defaults
 		for id := range room.MemberAvatars {
 			if !member(id, core, members) {
 				delete(room.MemberAvatars, id)
@@ -235,7 +297,8 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 		v.Members = append([]string{core}, members...)
 		return v, nil, nil
 	case "avatar":
-		if !exists || r.Owner != core || !slices.Contains(v.Members, c.ID) {
+		idx := slices.IndexFunc(room.Assistants, func(a Assistant) bool { return a.ID == c.ID })
+		if !exists || r.Owner != core || idx < 0 && !slices.Contains(v.Members, c.ID) || web && idx >= 0 && !room.Assistants[idx].Web {
 			return v, nil, fail("forbidden")
 		}
 		if c.Revision != r.Revision || c.AvatarRevision != room.AvatarRevision {
@@ -243,6 +306,16 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 		}
 		if !corename.ValidAvatar(c.Title) {
 			return v, nil, fail("invalid_avatar")
+		}
+		if idx >= 0 {
+			if room.Assistants[idx].Avatar == c.Title {
+				return v, nil, nil
+			}
+			room.Assistants[idx].Avatar = c.Title
+			room.AvatarRevision++
+			_, err := tx.ExecContext(ctx, "UPDATE collaboration.records SET body=$1 WHERE id=$2", string(encode(room)), roomID)
+			v.Assistants, v.AvatarRevision = room.Assistants, room.AvatarRevision
+			return v, nil, err
 		}
 		if room.MemberAvatars[c.ID] == c.Title {
 			return v, nil, nil
@@ -311,6 +384,23 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 		}
 		v.Paused, v.Revision = room.Paused, r.Revision
 		return v, nil, nil
+	case "context":
+		if web || !exists || room.Paused || r.Revision != c.Revision {
+			return nil, nil, fail("forbidden")
+		}
+		rec, e := load(ctx, tx, c.ID)
+		var p Post
+		if e != nil || rec.Kind != "post" || json.Unmarshal(rec.Body, &p) != nil || p.Room != roomID || !memberTarget(p.Targets, core) {
+			return nil, nil, fail("forbidden")
+		}
+		if room.Defaults.Context == "single" {
+			return "", nil, nil
+		}
+		h, e := groupHistory(ctx, tx, r, rec.Sequence)
+		if e != nil {
+			return nil, nil, e
+		}
+		return roomContext(h.Posts, room, core, true, room.Defaults.Context != "private", 50), nil, nil
 	case "materials", "material":
 		if !exists {
 			return v, nil, fail("forbidden")
@@ -328,6 +418,7 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 		if op == "posts" {
 			history, err := groupHistory(ctx, tx, r, c.After)
 			history.NamesRevision = room.NamesRevision
+			history.DefaultsRevision = room.Defaults.Revision
 			history.AvatarRevision = room.AvatarRevision
 			return history, nil, err
 		}
@@ -338,6 +429,17 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 			return v, nil, fail("invalid_message")
 		}
 		post := Post{UseTools: c.UseRoomTools}
+		if c.Library && (!c.UseRoomTools || len(c.Targets) == 0) {
+			return v, nil, fail("forbidden")
+		}
+		post.Library = c.Library
+		if doc := c.Document; doc != nil {
+			if !validMaterialName(doc.Name) || !strings.HasSuffix(strings.ToLower(doc.Name), ".md") || len(c.Targets)+len(c.Recipients) != 1 || doc.Previous != "" && (doc.Previous != c.MaterialID || len(c.Recipients) == 1 && !c.Recipients[0].Share || len(c.Targets) == 1 && !c.UseRoomTools) {
+				return v, nil, fail("invalid_material")
+			}
+			post.Document = doc
+			post.RoomRevision = r.Revision
+		}
 		if op == "assistant.send" {
 			if core != r.Owner || !validRecipients(room, c, web) {
 				return v, nil, fail("forbidden")

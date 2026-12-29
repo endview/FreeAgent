@@ -235,6 +235,11 @@ func (a *Account) login(ctx context.Context, att *attempt) error {
 
 func (p profile) codexArgs() []string {
 	args := []string{"app-server", "-c", `model_provider="openai"`}
+	search := `web_search="disabled"`
+	if p.options.Search != nil {
+		search = `web_search="live"`
+	}
+	args = append(args, "-c", search)
 	if p.accountID != "" {
 		args = append(args, "-c", `cli_auth_credentials_store="file"`, "--forced-login-method", "chatgpt")
 	}

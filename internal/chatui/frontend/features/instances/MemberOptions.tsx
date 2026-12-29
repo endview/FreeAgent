@@ -105,7 +105,7 @@ export function MemberOptions({
             <input
               type="number"
               min={0}
-              max={20}
+              max={50}
               value={o.history ?? 0}
               onChange={(e) => change({ history: Number(e.target.value) })}
             />

@@ -40,6 +40,21 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	switch path {
+	case "/api/group-room/defaults":
+		if r.Method != "PUT" {
+			http.NotFound(w, r)
+			return true
+		}
+		var body struct {
+			Group    string               `json:"group_id"`
+			Revision int64                `json:"revision"`
+			Defaults *coord.ReplyDefaults `json:"defaults"`
+		}
+		if !s.readBody(w, r, &body) {
+			return true
+		}
+		op = "defaults"
+		q.GroupID, q.Revision, q.Defaults = body.Group, body.Revision, body.Defaults
 	case "/api/group-room/work":
 		if r.Method != "POST" {
 			http.NotFound(w, r)
@@ -228,16 +243,18 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 			}
 		case http.MethodPost:
 			var post struct {
-				Recipients []coord.Recipient    `json:"recipients,omitempty"`
-				Confirmed  bool                 `json:"confirmed,omitempty"`
-				Upload     *coord.MaterialInput `json:"upload,omitempty"`
-				MaterialID string               `json:"material_id,omitempty"`
-				UseTools   bool                 `json:"use_tools,omitempty"`
-				GroupID    string               `json:"group_id"`
-				Revision   int64                `json:"revision"`
-				RequestID  string               `json:"request_id"`
-				Text       string               `json:"text"`
-				Targets    []string             `json:"targets"`
+				Library    bool                  `json:"library,omitempty"`
+				Document   *coord.DocumentIntent `json:"document,omitempty"`
+				Recipients []coord.Recipient     `json:"recipients,omitempty"`
+				Confirmed  bool                  `json:"confirmed,omitempty"`
+				Upload     *coord.MaterialInput  `json:"upload,omitempty"`
+				MaterialID string                `json:"material_id,omitempty"`
+				UseTools   bool                  `json:"use_tools,omitempty"`
+				GroupID    string                `json:"group_id"`
+				Revision   int64                 `json:"revision"`
+				RequestID  string                `json:"request_id"`
+				Text       string                `json:"text"`
+				Targets    []string              `json:"targets"`
 			}
 			if !s.readBody(w, r, &post) {
 				return true
@@ -245,6 +262,8 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 			op = "send"
 			q = harness.GroupRoomRequest{GroupID: post.GroupID, Revision: post.Revision, RequestID: post.RequestID, Text: post.Text, Targets: post.Targets}
 			q.Upload, q.MaterialID, q.UseTools = post.Upload, post.MaterialID, post.UseTools
+			q.Document = post.Document
+			q.Library = post.Library
 			q.Recipients, q.Confirmed = post.Recipients, post.Confirmed
 		}
 	case "/api/group-room/pause":
@@ -314,8 +333,7 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 				return true
 			}
 			op = "configure"
-			q.StartReplies = settings.StartReplies
-			q = harness.GroupRoomRequest{GroupID: settings.GroupID, Revision: settings.Revision, Members: settings.Members, Web: settings.Web}
+			q = harness.GroupRoomRequest{StartReplies: settings.StartReplies, GroupID: settings.GroupID, Revision: settings.Revision, Members: settings.Members, Web: settings.Web}
 		}
 	default:
 		return false

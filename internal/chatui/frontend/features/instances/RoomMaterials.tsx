@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, FileText, FolderOpen, Upload } from "lucide-react";
+import {
+  ArrowLeft,
+  FileText,
+  FolderOpen,
+  Upload,
+  Download,
+  History,
+  FilePenLine,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,7 +19,15 @@ import {
 import { api } from "@/lib/api/client";
 import { Result } from "@/features/settings/shared";
 
-export type MaterialRef = { id: string; name: string; bytes: number };
+export type MaterialRef = {
+  id: string;
+  name: string;
+  bytes: number;
+  version?: number;
+  author?: string;
+  previous?: string;
+  source?: string;
+};
 export type SelectedMaterial = { name: string; id?: string; text?: string };
 type Page = { items: MaterialRef[]; before?: number };
 const byteLength = (s: string) => new TextEncoder().encode(s).byteLength;
@@ -20,7 +36,9 @@ export function RoomMaterials({
   initial,
   close,
   choose,
+  revise,
 }: {
+  revise?: (v: SelectedMaterial) => void;
   groupID: string;
   initial?: MaterialRef;
   close: () => void;
@@ -28,6 +46,8 @@ export function RoomMaterials({
 }) {
   const [items, setItems] = useState<MaterialRef[]>([]),
     [before, setBefore] = useState(0);
+  const [details, setDetails] = useState<MaterialRef>();
+  const [filter, setFilter] = useState("");
   const [view, setView] = useState<"list" | "text" | "read">(
     initial ? "read" : "list",
   );
@@ -46,6 +66,7 @@ export function RoomMaterials({
     setError("");
     setLoading(view !== "text");
     setText("");
+    setDetails(undefined);
     setName("");
     if (view === "read" && ref)
       void api<MaterialRef & { text: string }>(
@@ -57,6 +78,7 @@ export function RoomMaterials({
         .then((v) => {
           if (!abort.signal.aborted) {
             setName(v.name);
+            setDetails(v);
             setText(v.text);
           }
         })
@@ -113,24 +135,38 @@ export function RoomMaterials({
         </DialogDescription>
         {view === "list" ? (
           <>
+            <input
+              type="search"
+              placeholder="筛选已加载资料"
+              aria-label="筛选资料"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
             <div className="room-source-list">
               {!loading && !error && !items.length && (
                 <p className="form-hint">还没有共享资料。</p>
               )}
-              {items.map((v) => (
-                <button
-                  type="button"
-                  key={v.id}
-                  onClick={() => {
-                    setRef(v);
-                    setView("read");
-                  }}
-                >
-                  <FileText />
-                  <span>{v.name}</span>
-                  <small>{Math.max(1, Math.ceil(v.bytes / 1024))} KiB</small>
-                </button>
-              ))}
+              {items
+                .filter((v) =>
+                  v.name.toLowerCase().includes(filter.trim().toLowerCase()),
+                )
+                .map((v) => (
+                  <button
+                    type="button"
+                    key={v.id}
+                    onClick={() => {
+                      setRef(v);
+                      setView("read");
+                    }}
+                  >
+                    <FileText />
+                    <span>{v.name}</span>
+                    <small>
+                      {v.author} · v{v.version || 1} ·{" "}
+                      {Math.max(1, Math.ceil(v.bytes / 1024))} KiB
+                    </small>
+                  </button>
+                ))}
               {before > 0 && (
                 <Button
                   variant="ghost"
@@ -197,6 +233,55 @@ export function RoomMaterials({
           </>
         ) : view === "read" ? (
           <>
+            {details && (
+              <div className="flex flex-wrap items-center gap-2">
+                <strong>v{details.version || 1}</strong>
+                <span>{details.author}</span>
+                {details.previous && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      setRef({ id: details.previous!, name, bytes: 0 })
+                    }
+                  >
+                    <History />
+                    上一版
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    const link = document.createElement("a");
+                    link.href = URL.createObjectURL(
+                      new Blob([text], { type: "text/plain;charset=utf-8" }),
+                    );
+                    link.download = name.toLowerCase().endsWith(".md")
+                      ? name
+                      : name + ".txt";
+                    link.click();
+                    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+                  }}
+                >
+                  <Download />
+                  下载
+                </Button>
+                {revise && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      revise({ id: details.id, name });
+                      close();
+                    }}
+                  >
+                    <FilePenLine />
+                    继续完善
+                  </Button>
+                )}
+              </div>
+            )}
             {text && <pre className="room-source-body">{text}</pre>}
             <DialogFooter>
               <Button variant="outline" onClick={() => setView("list")}>

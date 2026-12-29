@@ -14,6 +14,7 @@ import { Choice } from "@/components/Choice";
 import { useRuntime, loadNavigation } from "@/lib/store/runtime";
 import { api, remote } from "@/lib/api/client";
 import { RoomChat } from "./RoomChat";
+import { RoomRoster } from "./RoomRoster";
 import { RoomAssistants, type Assistant } from "./RoomAssistants";
 import { CreateCore, type CoreDefaults } from "./CreateCore";
 import {
@@ -26,6 +27,12 @@ import { Loading, Result, useResource } from "@/features/settings/shared";
 import "./discussion.css";
 
 export type RoomGroup = {
+  defaults?: {
+    member: string;
+    revision: number;
+    search_off?: boolean;
+    context?: string;
+  };
   reply_enabled?: boolean;
   reply_revision?: number;
   reply_tools?: boolean;
@@ -112,16 +119,37 @@ export function GroupSettings({
     );
   return (
     <section className="group-pane" aria-label="讨论室成员设置">
-      <h2>讨论室成员</h2>
-      <RoomAssistants
-        group={value}
-        refresh={async () => {
-          await reload();
-        }}
-      />
+      <div className="seat-heading">
+        <h2>
+          {value.state === "ready"
+            ? "房间成员 · " +
+              ((value.members?.length || 0) + (value.assistants?.length || 0))
+            : "讨论室成员"}
+        </h2>
+        <RoomAssistants
+          group={value}
+          refresh={async () => {
+            await reload();
+          }}
+        />
+        {value.state === "ready" && (
+          <Button onClick={onRoom}>
+            <MessagesSquare />
+            进入讨论室
+          </Button>
+        )}
+      </div>
+      {value.state === "ready" && (
+        <RoomRoster
+          group={value}
+          instances={instances}
+          label={(id) => value.member_names?.[id] || memberName(id, instances)}
+          update={setValue}
+          reload={reload}
+        />
+      )}
       {value.state !== "ready" && <p role="status">{status[value.state]}</p>}
-      {(value.state === "unavailable" ||
-        (remote && value.state === "ready")) && (
+      {value.state === "unavailable" && (
         <p className="form-hint">
           成员和公网可见性由建房 Core 的本机管理员设置。
         </p>
@@ -144,21 +172,7 @@ export function GroupSettings({
           }}
           refresh={reload}
         />
-      ) : (
-        value.members && (
-          <>
-            <h3>房间成员</h3>
-            <ul>
-              {value.members.map((id) => (
-                <li key={id} title={id}>
-                  {value.member_names?.[id] || memberName(id, instances)}
-                  {id === value.self ? "（当前 Core）" : ""}
-                </li>
-              ))}
-            </ul>
-          </>
-        )
-      )}
+      ) : null}
       <Result text={notice} />
       {remote &&
         value.state === "ready" &&
@@ -196,12 +210,6 @@ export function GroupSettings({
           <Button variant="outline" onClick={onMailboxes}>
             <Inbox />
             协作邮箱
-          </Button>
-        )}
-        {value.state === "ready" && (
-          <Button variant="outline" onClick={onRoom}>
-            <MessagesSquare />
-            进入讨论室
           </Button>
         )}
       </div>

@@ -3,7 +3,7 @@ import { Check, Search, Settings2, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { RoomGroup } from "./DiscussionPage";
 
-import { AvatarPicker, MemberMark, type HostPortrait } from "./Avatar";
+import { AvatarPicker, type HostPortrait } from "./Avatar";
 import { providers } from "./RoomAssistants";
 
 export type MemberInfo = HostPortrait & { state?: string };
@@ -86,21 +86,13 @@ export function RoomMembers({
               title={id}
               className={"member-row" + (selected ? " picked" : "")}
             >
-              {assistant ? (
-                <MemberMark
-                  id={id}
-                  name={name}
-                  host={{ core_id: id, avatar_id: assistant.avatar }}
-                />
-              ) : (
-                <AvatarPicker
-                  id={id}
-                  name={name}
-                  room={group}
-                  host={i}
-                  saved={update}
-                />
-              )}
+              <AvatarPicker
+                id={id}
+                name={name}
+                room={group}
+                host={i}
+                saved={update}
+              />
               <label>
                 <input
                   type="checkbox"
@@ -115,6 +107,9 @@ export function RoomMembers({
                 />
                 <span className="member-name">
                   <strong>{name}</strong>
+                  {group.defaults?.member === id && (
+                    <small className="text-primary">默认回复</small>
+                  )}
                   {assistant && (
                     <small>
                       {providers[assistant.kind]}

@@ -11,29 +11,32 @@ import (
 
 // GroupRoomRequest is deliberately not a coordination or attach command.
 type GroupRoomRequest struct {
-	StartReplies   bool                 `json:"start_replies,omitempty"`
-	Accounts       map[string]bool      `json:"-"`
-	Google         bool                 `json:"-"`
-	Assistants     []coord.Assistant    `json:"assistants,omitempty"`
-	Recipients     []coord.Recipient    `json:"recipients,omitempty"`
-	Confirmed      bool                 `json:"confirmed,omitempty"`
-	AvatarID       string               `json:"avatar_id,omitempty"`
-	AvatarRevision int64                `json:"avatar_revision,omitempty"`
-	MemberID       string               `json:"member_id,omitempty"`
-	DisplayName    string               `json:"display_name,omitempty"`
-	NamesRevision  int64                `json:"names_revision,omitempty"`
-	Upload         *coord.MaterialInput `json:"upload,omitempty"`
-	MaterialID     string               `json:"material_id,omitempty"`
-	UseTools       bool                 `json:"use_tools,omitempty"`
-	GroupID        string               `json:"group_id"`
-	Revision       int64                `json:"revision"`
-	RequestID      string               `json:"request_id"`
-	Text           string               `json:"text"`
-	Targets        []string             `json:"targets"`
-	Members        []string             `json:"members"`
-	Web            bool                 `json:"web"`
-	Paused         bool                 `json:"paused"`
-	Before         int64                `json:"before"`
+	Library        bool                  `json:"library,omitempty"`
+	Document       *coord.DocumentIntent `json:"document,omitempty"`
+	Defaults       *coord.ReplyDefaults  `json:"defaults,omitempty"`
+	StartReplies   bool                  `json:"start_replies,omitempty"`
+	Accounts       map[string]bool       `json:"-"`
+	Google         bool                  `json:"-"`
+	Assistants     []coord.Assistant     `json:"assistants,omitempty"`
+	Recipients     []coord.Recipient     `json:"recipients,omitempty"`
+	Confirmed      bool                  `json:"confirmed,omitempty"`
+	AvatarID       string                `json:"avatar_id,omitempty"`
+	AvatarRevision int64                 `json:"avatar_revision,omitempty"`
+	MemberID       string                `json:"member_id,omitempty"`
+	DisplayName    string                `json:"display_name,omitempty"`
+	NamesRevision  int64                 `json:"names_revision,omitempty"`
+	Upload         *coord.MaterialInput  `json:"upload,omitempty"`
+	MaterialID     string                `json:"material_id,omitempty"`
+	UseTools       bool                  `json:"use_tools,omitempty"`
+	GroupID        string                `json:"group_id"`
+	Revision       int64                 `json:"revision"`
+	RequestID      string                `json:"request_id"`
+	Text           string                `json:"text"`
+	Targets        []string              `json:"targets"`
+	Members        []string              `json:"members"`
+	Web            bool                  `json:"web"`
+	Paused         bool                  `json:"paused"`
+	Before         int64                 `json:"before"`
 }
 
 type roomAdminKey struct{}
@@ -79,7 +82,7 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 		prefix = "group.web."
 	}
 	switch op {
-	case "get", "posts", "send", "configure", "pause", "materials", "material", "rename", "avatar", "assistants", "assistant.stop":
+	case "get", "posts", "send", "configure", "pause", "materials", "material", "rename", "avatar", "assistants", "assistant.stop", "defaults":
 	default:
 		return nil, ErrPermissionDenied
 	}
@@ -107,7 +110,13 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 		return tasks.withRoomReplies(ctx, client, v, q.StartReplies && q.Revision == 0)
 	case "assistant.stop":
 		return tasks.stopAssistant(ctx, client, q, remote)
-	case "get", "configure", "pause", "rename", "avatar":
+	case "get", "configure", "pause", "rename", "avatar", "defaults":
+		if op == "defaults" {
+			if q.Defaults == nil {
+				return nil, ErrPermissionDenied
+			}
+			c.Defaults = q.Defaults
+		}
 		c.Members, c.Enabled = q.Members, q.Web
 		if op == "pause" {
 			c.Enabled = q.Paused
@@ -171,6 +180,8 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 		return v, err
 	default:
 		c.Upload, c.MaterialID, c.UseRoomTools = q.Upload, q.MaterialID, q.UseTools
+		c.Document = q.Document
+		c.Library = q.Library
 		c.ID, c.Text, c.Targets = q.RequestID, q.Text, q.Targets
 		if len(q.Recipients) > 0 {
 			if !q.Confirmed {

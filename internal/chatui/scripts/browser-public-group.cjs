@@ -182,10 +182,49 @@ const { chromium } = require("playwright");
     await rename.getByLabel("成员显示名").fill("资料核对员");
     await button(rename,"保存显示名").click();
     await page.getByText("成员显示名已保存。").waitFor();
+    const card=page.getByRole("article",{name:"Codex",exact:true});
+    await button(card,"更换头像 Codex").click();
+    await page.getByRole('dialog').getByRole('button',{name:"GPT",exact:true}).click();
+    await button(page.getByRole('dialog'),"保存头像").click();
+    await page.getByRole('dialog').waitFor({state:"hidden"});
+    await card.locator("img").waitFor();
+    await button(card,"设为默认").click();
+    await button(card,"默认回复").waitFor();
+    if(shot)await page.screenshot({path:path.join(shot,"room-roster.png")});
     await button(page,"进入讨论室").click();
     await messages.getByText("资料核对员",{exact:true}).waitFor();
     await page.reload();
     await messages.getByText("资料核对员",{exact:true}).waitFor();
+    await page.getByLabel("房间发言").fill("native-test case-42 查询文档");
+    await button(page,"请 1 位回复").click();
+    assert.equal(await page.getByPlaceholder("输入关键词，留空不联网").count(),0);
+    await button(page.getByRole("dialog"),"确认发送").click();
+    await messages.getByText("已联网搜索",{exact:true}).waitFor();
+    await page.getByLabel("房间发言").fill("native-test case-42 继续查询并整理成文档");
+    await page.getByLabel("生成文档名称").fill("搜索成果");
+    await button(page,"请 1 位回复").click();
+    await messages.getByText("已联网搜索",{exact:true}).nth(1).waitFor();
+    await messages.getByRole("button",{name:/搜索成果.md.*v1/}).click();
+    const doc=page.getByRole("dialog");
+    const download=page.waitForEvent("download");
+    await button(doc,"下载").click();
+    assert.equal((await download).suggestedFilename(),"搜索成果.md");
+    await button(doc,"继续完善").click();
+    await page.getByLabel("房间发言").fill("native-test case-42 补充细节");
+    await button(page,"请 1 位回复").click();
+    await doc.getByLabel(/同时发送/).check();
+    await button(doc,"确认发送").click();
+    await messages.getByRole("button",{name:/搜索成果.md.*v2/}).click();
+    if(shot)await page.screenshot({path:path.join(shot,"room-document.png")});
+    await button(doc,"上一版").click();
+    await doc.getByText("v1",{exact:true}).waitFor();
+    await page.keyboard.press("Escape");
+    await messages.getByRole("button",{name:"保存为资料",exact:true}).last().click();
+    await doc.getByLabel("文档名称").fill("手动整理.md");
+    await doc.getByLabel("文档正文").fill("可复核的资料");
+    await button(doc,"保存到资料库").click();
+    await messages.getByText("已保存资料：手动整理.md",{exact:true}).waitFor();
+    if(shot)await page.screenshot({path:path.join(shot,"room-auto-search.png")});
     await button(page, "添加资料").click();
     const material = page.getByRole("dialog");
     await material
@@ -193,7 +232,7 @@ const { chromium } = require("playwright");
       .setInputFiles({
         name: "验收报告.md",
         mimeType: "text/markdown",
-        buffer: Buffer.from("case-42：已通过，样本数 17。", "utf8"),
+        buffer: Buffer.from("case-42：已通过，样本数 17。unshared-attachment-body", "utf8"),
       });
     assert.equal(
       await messages.getByText("验收报告.md", { exact: true }).count(),
@@ -207,11 +246,12 @@ const { chromium } = require("playwright");
       .getByText("验收记录：case-42 已通过。", { exact: true })
       .waitFor();
     await messages.getByText("已读取资料", { exact: true }).waitFor();
+    await page.getByRole('button',{name:'点名成员',exact:true}).getByText("Codex",{exact:true}).waitFor();
     await messages.getByText("已搜索房间", { exact: true }).waitFor();
     await button(page, "共享资料").click();
     await material.getByRole("button", { name: /验收报告.md/ }).click();
     await material
-      .getByText("case-42：已通过，样本数 17。", { exact: true })
+      .getByText("case-42：已通过，样本数 17。unshared-attachment-body", { exact: true })
       .waitFor();
     await button(material, "用于这条消息").click();
     await button(page, "移除资料 验收报告.md").click();

@@ -99,6 +99,73 @@ func TestPublicGroupRoomRealBrowser(t *testing.T) {
 	}
 }
 
+func TestRoomCoreContextAcrossPolls(t *testing.T) {
+	question, answer := NewToken(), NewToken()
+	inputs := make(chan string, 4)
+	f := newPublicFixture(t, fixtureModel(func(_ context.Context, req harness.ModelRequest, _ func(string)) (harness.ModelResponse, error) {
+		inputs <- string(mustJSONTest(req.Messages))
+		return harness.ModelResponse{Content: answer}, nil
+	}))
+	f.login(t)
+	id := pairGroupFixture(t, f)
+	stop, e := f.ui.tasks.StartMailbox(t.Context())
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(stop)
+	if code, _ := f.ui.request(t, "PUT", "/api/group-room/settings", map[string]any{"group_id": id, "members": []string{"review"}, "web": true, "start_replies": true}); code != 200 {
+		t.Fatal(code)
+	}
+	send := func(key, msg string) string {
+		body := mustJSONTest(map[string]any{"group_id": id, "revision": 1, "request_id": key, "text": msg, "targets": []string{f.ui.tasks.CoreID()}})
+		w := f.request(t, "POST", "/api/group-room/posts", strings.NewReader(string(body)), nil)
+		if w.Code != 200 {
+			t.Fatal(w.Code)
+		}
+		select {
+		case raw := <-inputs:
+			return raw
+		case <-time.After(10 * time.Second):
+			t.Fatal("no model request")
+			return ""
+		}
+	}
+	if !strings.Contains(send("first", question), question) {
+		t.Fatal("missing first question")
+	}
+	for until := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(until) {
+			t.Fatal("no persisted reply")
+		}
+		w := f.request(t, "GET", "/api/group-room/posts?group_id="+id, nil, nil)
+		if strings.Contains(w.Body.String(), answer) {
+			break
+		}
+	}
+	second := send("next", "repeat the previous question and answer")
+	if !strings.Contains(second, question) || !strings.Contains(second, answer) {
+		t.Fatalf("second request: first question=%t, first answer=%t", strings.Contains(second, question), strings.Contains(second, answer))
+	}
+	for until := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(until) {
+			t.Fatal("second reply not persisted")
+		}
+		if strings.Contains(f.request(t, "GET", "/api/group-room/posts?group_id="+id, nil, nil).Body.String(), `"parent":"group-post-next"`) {
+			break
+		}
+	}
+	stop()
+	restarted, e := f.ui.tasks.StartMailbox(t.Context())
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(restarted)
+	after := send("restart", "continue the discussion")
+	if !strings.Contains(after, question) || !strings.Contains(after, answer) || !strings.Contains(after, "continue the discussion") {
+		t.Fatal("worker restart lost history or replayed old request")
+	}
+}
+
 func TestPublicRoomEnableSkipsOldMentions(t *testing.T) {
 	var calls atomic.Int32
 	f := newPublicFixture(t, fixtureModel(func(_ context.Context, req harness.ModelRequest, _ func(string)) (harness.ModelResponse, error) {

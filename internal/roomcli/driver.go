@@ -427,15 +427,23 @@ func (p profile) invoke(ctx context.Context, digest, version, expected, prompt s
 			})
 			break
 		}
-		args := []string{"-p", mode, "--output-format", "json", "--no-session-persistence", "--tools", "", "--disallowedTools", "mcp__*", "--strict-mcp-config", "--disable-slash-commands", "--max-turns", "1"}
+		tools, turns := "", "1"
+		if p.options.Search != nil {
+			tools, turns = "WebSearch", "5"
+		}
+		args := []string{"-p", mode, "--output-format", "json", "--no-session-persistence", "--tools", tools, "--disallowedTools", "mcp__*", "--strict-mcp-config", "--disable-slash-commands", "--max-turns", turns}
+		if p.options.Search != nil {
+			args = append(args, "--allowedTools", "WebSearch")
+		}
 		args = p.options.claudeFlags(args)
-		if p.delta != nil {
+		if p.delta != nil || p.options.Search != nil {
 			args[3] = "stream-json"
 			args = append(args, "--verbose", "--include-partial-messages")
 		}
 		if p.accountID == "" {
 			p.env = append(p.env, "ANTHROPIC_API_KEY="+key)
-		} else {
+		}
+		if p.accountID != "" || p.options.Search != nil {
 			args = append(args, "--permission-mode", "dontAsk")
 		}
 		err = p.process(ctx, args, func(w *wire) error {

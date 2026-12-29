@@ -144,6 +144,7 @@ type assistantPin struct {
 	Login             string
 }
 type reviewJob struct {
+	Searched                  bool           `json:"searched,omitempty"`
 	Entrance                  string         `json:"entrance,omitempty"`
 	Limit                     PermissionMode `json:"limit,omitempty"`
 	Group, Parent, Seat, Kind string
@@ -261,7 +262,7 @@ func (t *TaskService) sendReview(ctx context.Context, client *mailbox.Client, c 
 	digest := coord.ReviewHash(c)
 	for _, r := range c.Recipients {
 		a, ok := coord.Seat(group.Assistants, r.ID)
-		if !ok || a.Paused || remote && !a.Web || r.Share && !a.Materials {
+		if !ok || a.Paused || remote && !a.Web || (r.Share || r.Library) && !a.Materials || r.NativeSearch && (a.Options.SearchOff || r.Query != "") {
 			return nil, ErrPermissionDenied
 		}
 		var pin assistantPin
@@ -538,10 +539,17 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 		}
 		if drv, ok := driver.(roomcli.Driver); ok {
 			drv.Options = driverOptions(opts)
+			if input.NativeSearch && !opts.SearchOff {
+				drv.Options.Search = &roomcli.SearchReceipt{}
+				prompt = "可按需使用助手原生网页搜索，优先核实最新信息。只在实际检索后引用来源链接和日期。未联网时不要声称已检索。不可执行其他工具。\n" + prompt
+			}
 			rt := &t.core.Store.assist
 			key := j.key()
 			defer func() { rt.Lock(); delete(rt.streams, key); rt.Unlock() }()
 			drv.Delta = func(delta string) {
+				if input.Library {
+					return
+				}
 				rt.Lock()
 				defer rt.Unlock()
 				if rt.streams == nil {
@@ -551,10 +559,18 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 			}
 			driver = drv
 		}
-		answer, e := driver.Run(bounded, j.Kind, pin.Fingerprint, prompt)
+		prompt += input.Document.Prompt()
+		var answer string
+		if input.Library {
+			answer, e = runLibraryReview(bounded, client, driver, j, pin, prompt)
+		} else {
+			answer, e = driver.Run(bounded, j.Kind, pin.Fingerprint, prompt)
+		}
 		cancel()
 		if e != nil {
 			switch {
+			case errors.Is(e, roomcli.ErrLogin):
+				transition("login_required")
 			case errors.Is(e, context.DeadlineExceeded):
 				transition("timeout")
 			case errors.Is(e, roomcli.ErrProtocol), errors.Is(e, context.Canceled):
@@ -564,8 +580,11 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 			}
 			return
 		}
-		if len(answer) > 16<<10 {
+		if len(answer) > coord.MaxMaterialBytes || input.Document == nil && len(answer) > 16<<10 {
 			answer = truncateUTF8Bytes(answer, (16<<10)-32) + "\n[回复已截断]"
+		}
+		if drv, ok := driver.(roomcli.Driver); ok && drv.Options.Search != nil {
+			j.Searched = drv.Options.Search.Used
 		}
 		j.Answer = answer
 		if !transition("posting") {
@@ -574,6 +593,9 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 	}
 	c := j.command("reply")
 	c.Text = j.Answer
+	if j.Searched {
+		c.UsedTools = []string{"native_search"}
+	}
 	var record coord.Record
 	err := client.Coordinate(ctx, c, &record)
 	if err == nil && record.ID == coord.ReplyID(j.Parent, j.Seat) {

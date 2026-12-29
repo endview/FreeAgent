@@ -7,14 +7,18 @@ import (
 	"strings"
 )
 
+// SearchReceipt lives only for one explicitly authorized discussion turn.
+type SearchReceipt struct{ Used bool }
+
 type Options struct {
-	Work     bool   `json:"-"`
-	Model    string `json:"model,omitempty"`
-	Effort   string `json:"effort,omitempty"`
-	Mode     string `json:"mode,omitempty"`
-	Fallback string `json:"fallback,omitempty"`
-	Budget   int    `json:"budget_usd,omitempty"`
-	Tier     string `json:"tier,omitempty"`
+	Search   *SearchReceipt `json:"-"`
+	Work     bool           `json:"-"`
+	Model    string         `json:"model,omitempty"`
+	Effort   string         `json:"effort,omitempty"`
+	Mode     string         `json:"mode,omitempty"`
+	Fallback string         `json:"fallback,omitempty"`
+	Budget   int            `json:"budget_usd,omitempty"`
+	Tier     string         `json:"tier,omitempty"`
 }
 type ModelChoice struct {
 	ID      string   `json:"id"`
@@ -25,6 +29,9 @@ type ModelChoice struct {
 var optionValue = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/+\[\]-]{0,127}$`)
 
 func (o Options) Valid(kind string) bool {
+	if o.Work && o.Search != nil {
+		return false
+	}
 	for _, v := range []string{o.Model, o.Effort, o.Fallback} {
 		if v != "" && (!optionValue.MatchString(v) || strings.Contains(v, "..") || strings.Contains(v, "://")) {
 			return false
