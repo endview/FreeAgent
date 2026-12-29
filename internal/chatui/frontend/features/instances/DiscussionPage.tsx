@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/Choice";
-import { useRuntime } from "@/lib/store/runtime";
+import { useRuntime, loadNavigation } from "@/lib/store/runtime";
 import { api, remote } from "@/lib/api/client";
 import { RoomChat } from "./RoomChat";
 import { RoomAssistants, type Assistant } from "./RoomAssistants";
@@ -26,6 +26,11 @@ import { Loading, Result, useResource } from "@/features/settings/shared";
 import "./discussion.css";
 
 export type RoomGroup = {
+  reply_enabled?: boolean;
+  reply_revision?: number;
+  reply_tools?: boolean;
+  reply_space?: string;
+  reply_setup_failed?: boolean;
   cli_accounts?: Partial<Record<"codex" | "claude", boolean>>;
   agy_google?: boolean;
   assistants?: Assistant[];
@@ -155,8 +160,21 @@ export function GroupSettings({
         )
       )}
       <Result text={notice} />
+      {remote &&
+        value.state === "ready" &&
+        value.reply_enabled !== undefined && (
+          <ReplyToggle
+            group={value}
+            refresh={async () => {
+              await reload();
+            }}
+          />
+        )}
       {!remote && value.group_id && (
         <RoomReplies
+          key={value.group_id}
+          group={value}
+          reload={reload}
           name={
             value.member_names?.[value.self ?? ""] ||
             instances.find((i) => i.core_id === value.self)?.display_name ||
@@ -228,6 +246,7 @@ function GroupEditor({
                 revision: group.revision ?? 0,
                 members,
                 web,
+                start_replies: !group.owner,
               },
               "PUT",
             ),
@@ -242,8 +261,7 @@ function GroupEditor({
       <fieldset disabled={busy}>
         <legend>默认讨论室成员</legend>
         <p className="form-hint">
-          当前 Core 已选。新成员可阅读已有消息和共享资料，点名回复需在各自的
-          Core 开启。
+          首次建房将开启本 Core 的新点名回复。新成员可阅读已有消息和共享资料。
         </p>
         {!available.length && <p>还没有其他已配对的 Core。</p>}
         {available.map((id) => (
@@ -300,53 +318,101 @@ function GroupEditor({
   );
 }
 
-type ReplySettings = {
-  room_tools?: boolean;
-  enabled: boolean;
-  rooms: boolean;
-  writes: boolean;
-  revision: number;
-  space_id: string;
-};
-function RoomReplies({ name }: { name: string }) {
+function ReplyToggle({
+  group,
+  refresh,
+}: {
+  group: Group;
+  refresh: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function change(enabled: boolean, tools: boolean) {
+    if (
+      busy ||
+      !window.confirm(
+        enabled
+          ? "本 Core 将接收新点名，可能产生模型费用。不会补跑旧消息。"
+          : "停止接收本 Core 的新点名？",
+      )
+    )
+      return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(
+        "group-room/replies",
+        {
+          group_id: group.group_id,
+          revision: group.revision,
+          reply_revision: group.reply_revision ?? 0,
+          enabled,
+          tools,
+          space_id: group.reply_space || "",
+        },
+        "PUT",
+      );
+      await Promise.all([refresh(), loadNavigation()]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        disabled={busy}
+        size="sm"
+        variant={group.reply_enabled ? "outline" : "default"}
+        onClick={() => void change(!group.reply_enabled, true)}
+      >
+        <MessagesSquare size={15} />
+        {group.reply_enabled ? "关闭本 Core 回复" : "开启本 Core 回复"}
+      </Button>
+      {group.reply_enabled && remote && (
+        <label className="check-line">
+          <input
+            type="checkbox"
+            checked={!!group.reply_tools}
+            disabled={busy}
+            onChange={(e) => void change(true, e.target.checked)}
+          />
+          允许查阅房间资料
+        </label>
+      )}
+      <Result error={error} />
+    </div>
+  );
+}
+
+function RoomReplies({
+  name,
+  group,
+  reload,
+}: {
+  name: string;
+  group: Group;
+  reload: () => Promise<unknown>;
+}) {
   const { spaces } = useRuntime();
-  const [saved, setSaved] = useState<ReplySettings | null>(null);
-  const [rooms, setRooms] = useState(false),
-    [space, setSpace] = useState("");
-  const [tools, setTools] = useState(false);
+  const [rooms, setRooms] = useState(!!group.reply_enabled),
+    [space, setSpace] = useState(group.reply_space || "");
+  const [tools, setTools] = useState(!!group.reply_tools);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
-  const accept = useCallback((v: ReplySettings) => {
-    setSaved(v);
-    setRooms(v.enabled && v.rooms);
-    setTools(Boolean(v.room_tools));
-    setSpace(v.space_id);
-  }, []);
-  const read = useCallback(
-    async (signal?: AbortSignal) => {
-      try {
-        const v = await api<ReplySettings>(
-          "attach/coordination",
-          { action: "settings" },
-          undefined,
-          signal,
-        );
-        if (!signal?.aborted) {
-          accept(v);
-          setError("");
-        }
-      } catch (e) {
-        if (!signal?.aborted) setError((e as Error).message);
-      }
-    },
-    [accept],
-  );
+  const saved = group.reply_revision !== undefined;
   useEffect(() => {
-    const abort = new AbortController();
-    void read(abort.signal);
-    return () => abort.abort();
-  }, [read]);
+    setSpace(group.reply_space || "");
+    setRooms(!!group.reply_enabled);
+    setTools(!!group.reply_tools);
+  }, [
+    group.reply_space,
+    group.reply_enabled,
+    group.reply_tools,
+    group.reply_revision,
+  ]);
   const available = spaces.filter(
     (s) => s.source === "local" && s.id !== "local",
   );
@@ -354,7 +420,7 @@ function RoomReplies({ name }: { name: string }) {
     <details className="group-replies">
       <summary>
         {name} 的点名回复
-        {saved && (saved.enabled && saved.rooms ? " · 已开启" : " · 未开启")}
+        {group.reply_enabled ? " · 已开启" : " · 未开启"}
       </summary>
       <form
         className="group-form"
@@ -365,20 +431,20 @@ function RoomReplies({ name }: { name: string }) {
           setError("");
           setNotice("");
           try {
-            accept(
-              await api<ReplySettings>("attach/coordination", {
-                action: "configure",
-                revision: saved.revision,
-                enabled: rooms || saved.enabled,
-                target: space,
-                arguments: {
-                  rooms,
-                  writes: saved.writes,
-                  room_tools: rooms && tools,
-                },
-              }),
+            await api(
+              "group-room/replies",
+              {
+                group_id: group.group_id,
+                revision: group.revision,
+                reply_revision: group.reply_revision,
+                enabled: rooms,
+                tools,
+                space_id: space,
+              },
+              "PUT",
             );
             setNotice("点名回复设置已保存。");
+            await Promise.all([reload(), loadNavigation()]);
           } catch (e) {
             setError((e as Error).message);
           } finally {
@@ -411,14 +477,14 @@ function RoomReplies({ name }: { name: string }) {
             label="讨论室专用本地空间"
             value={space}
             onChange={setSpace}
-            options={available.map((s) => [s.id, s.title])}
+            options={[
+              ["", "自动创建专用空间"],
+              ...available.map((s): [string, string] => [s.id, s.title]),
+            ]}
           />
         )}
-        {rooms && !available.length && (
-          <p role="status">请先为此 Core 创建一个非默认的本地空间。</p>
-        )}
-        {rooms && !saved?.rooms && (
-          <p className="form-hint">开启后可能处理此前的点名并产生模型调用。</p>
+        {rooms && !group.reply_enabled && (
+          <p className="form-hint">仅处理新点名，可能产生模型费用。</p>
         )}
         <Result error={error} text={notice} />
         <div className="group-actions">
@@ -428,14 +494,14 @@ function RoomReplies({ name }: { name: string }) {
             disabled={
               !saved ||
               busy ||
-              (rooms && !available.some((s) => s.id === space))
+              (rooms && !!space && !available.some((s) => s.id === space))
             }
           >
             <Check />
             保存点名设置
           </Button>
           {error && (
-            <Button type="button" variant="ghost" onClick={() => void read()}>
+            <Button type="button" variant="ghost" onClick={() => void reload()}>
               重新读取
             </Button>
           )}
@@ -447,7 +513,9 @@ function RoomReplies({ name }: { name: string }) {
 
 export default function DiscussionPage({
   onManage,
+  openChat,
 }: {
+  openChat: (id: string) => Promise<void>;
   onManage: (section: string) => void;
 }) {
   const {
@@ -504,12 +572,16 @@ export default function DiscussionPage({
                   {(value.members?.length ?? 0) +
                     (value.assistants?.length ?? 0)}{" "}
                   位成员
+                  {value.reply_enabled && " · 本 Core 已接收点名"}
                   {value.paused ? " · 已暂停" : ""}
                 </small>
               )}
             </div>
           </div>
           <div className="group-actions">
+            {value.reply_enabled === false && (
+              <ReplyToggle group={value} refresh={refresh} />
+            )}
             {!remote && <LocalRoom />}
             <RoomAssistants group={value} refresh={refresh} />
             {enrollment?.access.enabled && (
@@ -586,9 +658,7 @@ export default function DiscussionPage({
             </>
           ) : value.state === "unavailable" ? (
             <>
-              <h2>
-                当前入口无法访问讨论室
-              </h2>
+              <h2>当前入口无法访问讨论室</h2>
               <p>
                 需要建房 Core 的本机管理员确认成员{remote && "和公网访问权限"}。
               </p>
@@ -604,7 +674,10 @@ export default function DiscussionPage({
               </div>
             </>
           ) : remote ? (
-            <Button variant="outline" onClick={onGroup}><Users />讨论室成员</Button>
+            <Button variant="outline" onClick={onGroup}>
+              <Users />
+              讨论室成员
+            </Button>
           ) : value.state === "unconfigured" && hasCandidates ? (
             <>
               <h2>选择一起讨论的成员</h2>
@@ -651,6 +724,7 @@ export default function DiscussionPage({
       ) : (
         <RoomChat
           key={value.group_id}
+          openChat={openChat}
           group={value}
           label={(id) =>
             value.assistants?.find((a) => a.id === id)?.name ||

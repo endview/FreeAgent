@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/endview/freeagent/internal/coord"
+	"github.com/endview/freeagent/internal/harness"
 	"github.com/endview/freeagent/internal/roomcli"
 )
 
@@ -129,18 +130,114 @@ func assistantFixture(kind string) int {
 				return 4
 			}
 			fmt.Println(`{"id":3,"result":{"thread":{"id":"t"},"isolatedDynamicTools":true,"modelProvider":"openai"}}`)
+		case "model/list":
+			fmt.Printf("{\"id\":%d,\"result\":{\"data\":[{\"id\":\"gpt-test\",\"model\":\"gpt-test\",\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"high\"}]}]}}\n", req.ID)
 		case "turn/start":
+			if strings.Contains(lines.Text(), "gpt-test") && !strings.Contains(lines.Text(), `"effort":"high"`) {
+				return 7
+			}
 			if !strings.Contains(lines.Text(), "case-42") {
 				return 4
 			}
 			fmt.Println(`{"id":4,"result":{"turn":{"id":"turn"}}}`)
 			fmt.Println(`{"method":"item/completed","params":{"threadId":"t","turnId":"turn","item":{"type":"reasoning","text":"SHOULD_NOT_LEAK"}}}`)
-			fmt.Println(`{"method":"item/completed","params":{"threadId":"t","turnId":"turn","item":{"type":"agentMessage","phase":"final_answer","text":"Codex received case-42"}}}`)
+			answer := "Codex received case-42"
+			if strings.Contains(lines.Text(), "work-bridge") {
+				if !strings.Contains(lines.Text(), "file_read") || strings.Contains(lines.Text(), "control_propose") {
+					return 10
+				}
+				answer = `{"tool":"file_read","arguments":{"path":"report.txt"}}`
+				if strings.Contains(lines.Text(), "read-verified") {
+					answer = "work-result-verified"
+				}
+			}
+			msg, _ := json.Marshal(answer)
+			fmt.Printf(`{"method":"item/completed","params":{"threadId":"t","turnId":"turn","item":{"type":"agentMessage","phase":"final_answer","text":%s}}}`+"\n", msg)
 			fmt.Println(`{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"turn","status":"completed"}}}`)
 		}
 	}
 	return 0
 }
+func TestRoomWorkApproval(t *testing.T) {
+	t.Run("local", func(t *testing.T) { checkRoomWorkApproval(t, false, false) })
+	t.Run("web", func(t *testing.T) { checkRoomWorkApproval(t, true, false) })
+	t.Run("pause", func(t *testing.T) { checkRoomWorkApproval(t, true, true) })
+}
+
+func checkRoomWorkApproval(t *testing.T, remote, pause bool) {
+	f := newPublicFixture(t, nil)
+	f.login(t)
+	pairGroupFixture(t, f)
+	installReviewFixtures(t)
+	ui := f.ui
+	if err := os.WriteFile(filepath.Join(ui.work, "report.txt"), []byte("read-verified"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	headers := map[string]string{"X-FreeAgent-Client": "room-browser"}
+	code := f.request(t, "PUT", "/api/group-room/admin/assistants", strings.NewReader(`{"confirmed":true,"web":true,"assistants":[{"kind":"codex","name":"Review","web":true,"options":{"work":true}}]}`), headers)
+	if code.Code != 200 {
+		t.Fatal("save", code.Code, code.Body.String())
+	}
+	var g coord.GroupView
+	if json.Unmarshal(code.Body.Bytes(), &g) != nil || len(g.Assistants) != 1 {
+		t.Fatal("no seat")
+	}
+	chat := ui.create(t)
+	request := func(t *testing.T, method, path string, data any) (int, []byte) {
+		if !remote {
+			return ui.request(t, method, path, data)
+		}
+		w := f.request(t, method, path, strings.NewReader(string(mustJSONTest(data))), headers)
+		return w.Code, w.Body.Bytes()
+	}
+	q := harness.RoomWorkRequest{Group: g.GroupID, Revision: g.Revision, Chat: chat, Key: "work-1", Prompt: "work-bridge case-42", Seat: g.Assistants[0].ID}
+	if code, _ := request(t, "POST", "/api/group-room/work", q); code == 202 {
+		t.Fatal("missing consent")
+	}
+	q.Confirmed = true
+	q.Revision++
+	if code, _ := request(t, "POST", "/api/group-room/work", q); code == 202 {
+		t.Fatal("stale work")
+	}
+	q.Revision--
+	if code, body := request(t, "POST", "/api/group-room/work", q); code != 202 {
+		t.Fatalf("start %d %s", code, body)
+	}
+	v := ui.settled(t, chat)
+	if len(v.Turns) != 1 || v.Turns[0].State != "awaiting_approval" || strings.Contains(string(mustJSONTest(v)), "read-verified") {
+		t.Fatalf("before approval %+v", v.Turns)
+	}
+	n, raw := request(t, "POST", "/api/chats/"+chat+"/preview", map[string]any{})
+	var confirmation harness.Confirmation
+	if n != 200 || json.Unmarshal(raw, &confirmation) != nil || !strings.Contains(confirmation.Preview, "Review") {
+		t.Fatalf("preview %d %s", n, raw)
+	}
+	if pause {
+		if _, e := ui.tasks.GroupRoom(t.Context(), "pause", harness.GroupRoomRequest{GroupID: g.GroupID, Revision: g.Revision, Paused: true}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	n, raw = request(t, "POST", "/api/chats/"+chat+"/confirm", map[string]any{"confirmation": confirmation, "approved": true})
+	if pause {
+		v = ui.settled(t, chat)
+		if strings.Contains(string(mustJSONTest(v)), "read-verified") || v.Turns[0].State == "completed" {
+			t.Fatal("approval ignored room pause")
+		}
+		return
+	}
+	if n != 202 {
+		t.Fatalf("approval %d %s", n, raw)
+	}
+	v = ui.settled(t, chat)
+	if v.Turns[0].State != "completed" || !strings.Contains(string(mustJSONTest(v)), "work-result-verified") {
+		t.Fatalf("after approval %+v", v.Turns)
+	}
+	n, raw = ui.request(t, "GET", "/api/group-room/posts?group_id="+g.GroupID, nil)
+	if n != 200 || strings.Contains(string(raw), "work-result-verified") {
+		t.Fatal("room privacy", n)
+	}
+}
+
 func TestRoomAdministratorFirstAssistant(t *testing.T) {
 	f := newPublicFixture(t, nil)
 	path := "/api/group-room/admin/assistants"

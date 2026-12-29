@@ -37,6 +37,7 @@ import type { RoomGroup } from "./DiscussionPage";
 import { RoomMembers, type MemberInfo } from "./RoomMembers";
 import { MemberMark } from "./Avatar";
 import { providers, reviewState, type Assistant } from "./RoomAssistants";
+import { RoomWork } from "./RoomWork";
 import { roomMentions } from "@/lib/presentation/room-mentions.mjs";
 import {
   RoomMaterials,
@@ -49,6 +50,7 @@ type Post = {
   parent?: string;
   recipients?: { id: string; share?: boolean }[];
   progress?: Record<string, string>;
+  streams?: Record<string, string>;
   id: string;
   owner: string;
   sequence: number;
@@ -68,6 +70,7 @@ type History = {
 };
 
 export function RoomChat({
+  openChat,
   group,
   label,
   refresh,
@@ -85,6 +88,7 @@ export function RoomChat({
   memberRequest: number;
   instances: MemberInfo[];
   onGroup: () => void;
+  openChat: (id: string) => Promise<void>;
 }) {
   const [canvas, showCanvas] = useState(false);
   const [posts, setPosts] = useState<Post[]>([]),
@@ -128,6 +132,10 @@ export function RoomChat({
     anchor = useRef<{ height: number; top: number } | null>(null);
   const unknown: string[] = [];
   const [share, setShare] = useState<string[]>([]);
+  const [historyFor, setHistoryFor] = useState<string[]>([]);
+  const [allHistory, setAllHistory] = useState<string[]>([]);
+  const [queries, setQueries] = useState<Record<string, string>>({});
+  const streaming = useRef(false);
   const available = [
     ...(group.members ?? []),
     ...(group.assistants ?? [])
@@ -194,6 +202,9 @@ export function RoomChat({
             older.current = false;
             return res.posts;
           }
+          streaming.current = res.posts.some((p) =>
+            Object.values(p.progress ?? {}).includes("running"),
+          );
           const merged = new Map(old.map((x) => [x.id, x]));
           for (const p of res.posts) merged.set(p.id, p);
           return merged.size === old.length &&
@@ -230,7 +241,7 @@ export function RoomChat({
       timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       if (!document.hidden) await read();
-      if (active) timer = setTimeout(poll, 3500);
+      if (active) timer = setTimeout(poll, streaming.current ? 750 : 2500);
     };
     void poll();
     return () => {
@@ -264,6 +275,14 @@ export function RoomChat({
   const send = async (confirmed = false) => {
     if (blocked || changed || (!draft.trim() && !source)) return;
     if (
+      group.reply_enabled === false &&
+      group.self &&
+      native.includes(group.self)
+    ) {
+      setError("本 Core 未接收点名，请先开启回复或移除本次点名。");
+      return;
+    }
+    if (
       targets.some((id) => !available.includes(id)) ||
       (assistants.length && targets.length > 15)
     ) {
@@ -277,6 +296,11 @@ export function RoomChat({
       !confirmed
     ) {
       setShare([]);
+      setHistoryFor(
+        assistants.filter((a) => a.options?.history).map((a) => a.id),
+      );
+      setQueries({});
+      setAllHistory([]);
       setReview(true);
       return;
     }
@@ -286,6 +310,9 @@ export function RoomChat({
       external = assistants.map((a) => ({
         id: a.id,
         share: !!source && !!a.materials && share.includes(a.id),
+        history: !!a.options?.history && historyFor.includes(a.id),
+        all_history: historyFor.includes(a.id) && allHistory.includes(a.id),
+        query: a.options?.search_off ? undefined : queries[a.id]?.trim(),
       })),
       tools = useTools && native.length > 0;
     const signature = JSON.stringify([
@@ -422,6 +449,17 @@ export function RoomChat({
                     )}
                     <div className="room-turn">
                       <div className="room-byline">
+                        {p.text && (
+                          <RoomWork
+                            group={group}
+                            author={
+                              p.assistant?.name || (me ? "我" : label(p.owner))
+                            }
+                            text={p.text}
+                            space={group.reply_space}
+                            openChat={openChat}
+                          />
+                        )}
                         <strong title={p.owner}>
                           {me
                             ? "你"
@@ -483,6 +521,11 @@ export function RoomChat({
                             <span>
                               {label(r.id)} · {reviewState[state] ?? "状态未知"}
                             </span>
+                            {p.streams?.[r.id] && (
+                              <p className="whitespace-pre-wrap break-words">
+                                {p.streams[r.id]}
+                              </p>
+                            )}
                             {["queued", "running"].includes(state) ? (
                               <button
                                 type="button"
@@ -858,7 +901,7 @@ export function RoomChat({
                     native.length > 0 &&
                     "全房间可见，原生 Core 未获准查阅资料。"}
                   {!!assistants.length &&
-                    "外部助手只收到本条正文和勾选的资料，可能产生费用。原帖、资料和回复对全房间可见。"}
+                    "将发送正文与下列已选内容，可能产生费用。回复对全房间可见。"}
                 </DialogDescription>
               </DialogHeader>
               {!!assistants.length && (
@@ -868,7 +911,54 @@ export function RoomChat({
                     <div key={a.id}>
                       <strong>
                         {a.name} · {providers[a.kind]}
+                        {a.options?.model && " · " + a.options.model}
                       </strong>
+                      {!!a.options?.history && (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={historyFor.includes(a.id)}
+                            onChange={(e) =>
+                              setHistoryFor(
+                                e.target.checked
+                                  ? [...historyFor, a.id]
+                                  : historyFor.filter((id) => id !== a.id),
+                              )
+                            }
+                          />
+                          最近 {a.options.history} 条本助手往来
+                        </label>
+                      )}
+                      {historyFor.includes(a.id) && (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={allHistory.includes(a.id)}
+                            onChange={(e) =>
+                              setAllHistory(
+                                e.target.checked
+                                  ? [...allHistory, a.id]
+                                  : allHistory.filter((id) => id !== a.id),
+                              )
+                            }
+                          />
+                          扩展到全房间记录（可能含资料摘录）
+                        </label>
+                      )}
+                      {!a.options?.search_off && (
+                        <label className="room-query">
+                          联网搜索
+                          <input
+                            aria-label={a.name + " 搜索词"}
+                            placeholder="输入关键词，留空不联网"
+                            maxLength={128}
+                            value={queries[a.id] || ""}
+                            onChange={(e) =>
+                              setQueries({ ...queries, [a.id]: e.target.value })
+                            }
+                          />
+                        </label>
+                      )}
                       {source && a.materials ? (
                         <label>
                           <input
@@ -885,7 +975,7 @@ export function RoomChat({
                           同时发送 {source.name}
                         </label>
                       ) : (
-                        <span>仅正文</span>
+                        <span>不附资料</span>
                       )}
                     </div>
                   ))}

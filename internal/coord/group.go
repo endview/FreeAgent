@@ -15,25 +15,31 @@ import (
 func (s *Server) groupRoomID() string { return "group-room-" + s.Mailbox.CoordID }
 
 type GroupView struct {
-	Accounts       map[string]bool   `json:"cli_accounts,omitempty"`
-	Google         bool              `json:"agy_google,omitempty"` // Set only by the local hosting Core.
-	Assistants     []Assistant       `json:"assistants,omitempty"`
-	MemberAvatars  map[string]string `json:"member_avatars,omitempty"`
-	AvatarRevision int64             `json:"avatar_revision,omitempty"`
-	MemberNames    map[string]string `json:"member_names,omitempty"`
-	NamesRevision  int64             `json:"names_revision,omitempty"`
-	State          string            `json:"state"`
-	GroupID        string            `json:"group_id,omitempty"`
-	Self           string            `json:"self,omitempty"`
-	Owner          string            `json:"owner,omitempty"`
-	Revision       int64             `json:"revision,omitempty"`
-	Members        []string          `json:"members,omitempty"`
-	Paired         []string          `json:"paired,omitempty"`
-	Web            bool              `json:"web,omitempty"`
-	Paused         bool              `json:"paused,omitempty"`
+	ReplyEnabled     bool              `json:"reply_enabled"`
+	ReplyRevision    int64             `json:"reply_revision"`
+	ReplyTools       bool              `json:"reply_tools"`
+	ReplySpace       string            `json:"reply_space,omitempty"`
+	ReplySetupFailed bool              `json:"reply_setup_failed,omitempty"`
+	Accounts         map[string]bool   `json:"cli_accounts,omitempty"`
+	Google           bool              `json:"agy_google,omitempty"` // Set only by the local hosting Core.
+	Assistants       []Assistant       `json:"assistants,omitempty"`
+	MemberAvatars    map[string]string `json:"member_avatars,omitempty"`
+	AvatarRevision   int64             `json:"avatar_revision,omitempty"`
+	MemberNames      map[string]string `json:"member_names,omitempty"`
+	NamesRevision    int64             `json:"names_revision,omitempty"`
+	State            string            `json:"state"`
+	GroupID          string            `json:"group_id,omitempty"`
+	Self             string            `json:"self,omitempty"`
+	Owner            string            `json:"owner,omitempty"`
+	Revision         int64             `json:"revision,omitempty"`
+	Members          []string          `json:"members,omitempty"`
+	Paired           []string          `json:"paired,omitempty"`
+	Web              bool              `json:"web,omitempty"`
+	Paused           bool              `json:"paused,omitempty"`
 }
 
 type GroupPost struct {
+	Streams    map[string]string `json:"streams,omitempty"`
 	Progress   map[string]string `json:"progress,omitempty"`
 	Recipients []Recipient       `json:"recipients,omitempty"`
 	Author     *Assistant        `json:"assistant,omitempty"`

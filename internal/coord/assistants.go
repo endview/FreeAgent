@@ -14,17 +14,34 @@ import (
 
 // Assistants are addressable, never mailbox principals or room readers.
 type Assistant struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	Avatar    string `json:"avatar,omitempty"`
-	Web       bool   `json:"web,omitempty"`
-	Materials bool   `json:"materials,omitempty"`
-	Paused    bool   `json:"paused,omitempty"`
+	Options   MemberOptions `json:"options,omitzero"`
+	ID        string        `json:"id"`
+	Kind      string        `json:"kind"`
+	Name      string        `json:"name"`
+	Avatar    string        `json:"avatar,omitempty"`
+	Web       bool          `json:"web,omitempty"`
+	Materials bool          `json:"materials,omitempty"`
+	Paused    bool          `json:"paused,omitempty"`
+}
+type MemberOptions struct {
+	Work      bool   `json:"work,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Effort    string `json:"effort,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+	Tier      string `json:"tier,omitempty"`
+	Budget    int    `json:"budget_usd,omitempty"`
+	Fallback  string `json:"fallback,omitempty"`
+	Role      string `json:"role,omitempty"`
+	Timeout   int    `json:"timeout,omitempty"`
+	History   int    `json:"history,omitempty"`
+	SearchOff bool   `json:"search_off,omitempty"`
 }
 type Recipient struct {
-	ID    string `json:"id"`
-	Share bool   `json:"share,omitempty"`
+	AllHistory bool   `json:"all_history,omitempty"`
+	History    bool   `json:"history,omitempty"`
+	Query      string `json:"query,omitempty"`
+	ID         string `json:"id"`
+	Share      bool   `json:"share,omitempty"`
 }
 
 func Seat(a []Assistant, id string) (Assistant, bool) {
@@ -40,6 +57,10 @@ func validAssistants(room Room, seats []Assistant) bool {
 		return false
 	}
 	for i, a := range seats {
+		o := a.Options
+		if o.History < 0 || o.History > 20 || o.Timeout != 0 && (o.Timeout < 30 || o.Timeout > 600) || len(o.Role) > 1024 || len(o.Model) > 128 || len(o.Effort) > 128 || len(o.Mode) > 32 || len(o.Tier) > 32 || len(o.Fallback) > 128 {
+			return false
+		}
 		if a.Kind != "codex" && a.Kind != "claude" && a.Kind != "agy" {
 			return false
 		}
@@ -71,6 +92,9 @@ func validRecipients(room Room, c Command, web bool) bool {
 	}
 	for i, t := range c.Recipients {
 		a, ok := Seat(room.Assistants, t.ID)
+		if t.AllHistory && !t.History || t.History && a.Options.History == 0 || t.Query != "" && (a.Options.SearchOff || len([]rune(t.Query)) > 128 || strings.TrimSpace(t.Query) == "") {
+			return false
+		}
 		if !ok || a.Paused || web && !a.Web || !t.Share && strings.TrimSpace(c.Text) == "" || t.Share && (!a.Materials || c.Upload == nil && c.MaterialID == "") {
 			return false
 		}
@@ -84,6 +108,8 @@ func validRecipients(room Room, c Command, web bool) bool {
 }
 
 type ReviewInput struct {
+	Query    string        `json:"query,omitempty"`
+	History  string        `json:"history,omitempty"`
 	Seat     Assistant     `json:"seat"`
 	Text     string        `json:"text"`
 	Material *RoomMaterial `json:"material,omitempty"`
@@ -119,6 +145,14 @@ func assistantCommand(ctx context.Context, tx *sql.Tx, core string, c Command, r
 	}
 	if op == "assistant.check" {
 		v := ReviewInput{Seat: seat, Text: p.Text}
+		v.Query = p.Recipients[i].Query
+		if p.Recipients[i].History && seat.Options.History > 0 {
+			h, e := groupHistory(ctx, tx, r, parent.Sequence)
+			if e != nil {
+				return nil, nil, e
+			}
+			v.History = assistantContext(h.Posts, seat, p.Recipients[i])
+		}
 		if p.Recipients[i].Share {
 			if !seat.Materials || p.Material == nil {
 				return nil, nil, fail("forbidden")
@@ -134,5 +168,27 @@ func assistantCommand(ctx context.Context, tx *sql.Tx, core string, c Command, r
 	if strings.TrimSpace(c.Text) == "" {
 		return nil, nil, fail("invalid_message")
 	}
-	return nil, &Command{Action: "post.append", ID: ReplyID(c.Parent, c.ID), Parent: c.Parent, Target: r.ID, Text: c.Text, Revision: r.Revision, roomPost: &Post{Author: &seat, RoomRevision: r.Revision}}, nil
+	author := Assistant{ID: seat.ID, Kind: seat.Kind, Name: seat.Name, Avatar: seat.Avatar}
+	return nil, &Command{Action: "post.append", ID: ReplyID(c.Parent, c.ID), Parent: c.Parent, Target: r.ID, Text: c.Text, Revision: r.Revision, roomPost: &Post{Author: &author, RoomRevision: r.Revision}}, nil
+}
+
+func assistantContext(posts []GroupPost, seat Assistant, grant Recipient) string {
+	if !grant.History || grant.ID != seat.ID || seat.Options.History <= 0 {
+		return ""
+	}
+	lines := make([]string, 0, min(20, seat.Options.History))
+	for i := len(posts) - 1; i >= 0 && len(lines) < cap(lines); i-- {
+		m := posts[i]
+		if !grant.AllHistory && (m.Author == nil || m.Author.ID != seat.ID) && !slices.ContainsFunc(m.Recipients, func(r Recipient) bool { return r.ID == seat.ID }) {
+			continue
+		}
+		who := m.Kind
+		if m.Author != nil {
+			who = m.Author.Name
+		}
+		lines = append(lines, who+": "+m.Text+"\n")
+	}
+	slices.Reverse(lines)
+	history := []rune(strings.Join(lines, ""))
+	return string(history[max(0, len(history)-4096):])
 }

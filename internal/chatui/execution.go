@@ -134,6 +134,10 @@ func (server *Server) submitWithReceipt(w http.ResponseWriter, request *http.Req
 		server.fail(w, err)
 		return
 	}
+	server.executionReceipt(w, request, chat, item, execute)
+}
+
+func (server *Server) executionReceipt(w http.ResponseWriter, request *http.Request, chat string, item *ownerExecution, execute func(context.Context, func(harness.Run)) (harness.RunResult, error)) {
 	ready := make(chan error, 1)
 	var once sync.Once
 	receipt := func(err error) { once.Do(func() { ready <- err }) }

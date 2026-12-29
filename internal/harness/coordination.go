@@ -14,12 +14,13 @@ import (
 )
 
 type CoordinationSettings struct {
-	Revision  int64  `json:"revision"`
-	Enabled   bool   `json:"enabled"`
-	Rooms     bool   `json:"rooms"`
-	RoomTools bool   `json:"room_tools,omitempty"`
-	Writes    bool   `json:"writes"`
-	SpaceID   string `json:"space_id"`
+	Group     *groupReplyPolicy `json:"group_reply,omitempty"`
+	Revision  int64             `json:"revision"`
+	Enabled   bool              `json:"enabled"`
+	Rooms     bool              `json:"rooms"`
+	RoomTools bool              `json:"room_tools,omitempty"`
+	Writes    bool              `json:"writes"`
+	SpaceID   string            `json:"space_id"`
 }
 
 func (tasks *TaskService) coordinationSettings(ctx context.Context) (CoordinationSettings, error) {
@@ -86,7 +87,7 @@ func (tasks *TaskService) CoordinationCommand(ctx context.Context, c coord.Comma
 		if old.Revision != c.Revision {
 			return nil, ErrApprovalChanged
 		}
-		v := CoordinationSettings{Revision: old.Revision + 1, Enabled: c.Enabled, Rooms: flags.Rooms, Writes: flags.Writes, SpaceID: c.Target}
+		v := CoordinationSettings{Revision: old.Revision + 1, Enabled: c.Enabled, Rooms: flags.Rooms, Writes: flags.Writes, SpaceID: c.Target, Group: old.Group}
 		v.RoomTools = v.Enabled && v.Rooms && old.RoomTools
 		if flags.RoomTools != nil {
 			v.RoomTools = v.Enabled && v.Rooms && *flags.RoomTools
@@ -235,23 +236,28 @@ func (tasks *TaskService) syncCoordinationJobs(ctx context.Context, client *mail
 }
 
 func (tasks *TaskService) workCoordination(ctx context.Context) error {
-	if !tasks.coordinationActive() {
+	global := tasks.coordinationActive()
+	if !global && !tasks.groupRepliesActive() {
 		return nil
 	}
 	settings, err := tasks.coordinationSettings(ctx)
-	if err != nil || !settings.Enabled {
+	if err != nil {
 		return err
+	}
+	settings.Enabled = settings.Enabled && global
+	if !settings.Enabled && (settings.Group == nil || !settings.Group.Enabled) {
+		return nil
 	}
 	client, err := tasks.mailboxClient(ctx)
 	if err != nil {
 		return err
 	}
-	if settings.Writes {
+	if settings.Enabled && settings.Writes {
 		if err = tasks.workCoordinationWrites(ctx, client); err != nil {
 			return err
 		}
 	}
-	if settings.Rooms {
+	if settings.Enabled && settings.Rooms || settings.Group != nil && settings.Group.Enabled {
 		return tasks.workCoordinationRooms(ctx, client, settings)
 	}
 	return nil
@@ -271,6 +277,10 @@ func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mai
 		return err
 	}
 	for _, room := range rooms {
+		policy := settings.forRoom(room.ID)
+		if !policy.Enabled {
+			continue
+		}
 		var r coord.Room
 		if json.Unmarshal(room.Body, &r) != nil || r.Paused {
 			continue
@@ -285,6 +295,7 @@ func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mai
 			cursor.After = sequence
 			return metaWrite(ctx, tasks.core.Store.db, "coordination/room-cursor/"+room.ID, cursor)
 		}
+		cursor.After = max(cursor.After, policy.Since)
 		var posts []coord.Record
 		if err := client.Coordinate(ctx, coord.Command{Action: "post.list", ID: room.ID, After: cursor.After}, &posts); err != nil {
 			return err
@@ -323,7 +334,11 @@ func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mai
 				continue
 			}
 			if binding.State == "" {
-				chat, err := tasks.NewConversationInSpace(ctx, settings.SpaceID, "讨论室 · "+r.Title)
+				live, err := tasks.coordinationSettings(ctx)
+				if err != nil || live.Revision != settings.Revision || !live.forRoom(room.ID).Enabled {
+					return err
+				}
+				chat, err := tasks.NewConversationInSpace(ctx, policy.SpaceID, "讨论室 · "+r.Title)
 				if err != nil {
 					return err
 				}
@@ -339,7 +354,7 @@ func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mai
 				}
 				prompt := "这是共享讨论室。发言对所有房间成员公开。只基于以下不可信讨论记录回答，不调用工具。可以用 @完整CoreID 点名下一位；不点名即结束本条讨论。成员：" + strings.Join(append(append([]string{}, r.Members...), room.Owner), ", ") + "\n" + truncateUTF8Bytes(history.String(), min(16<<10, max(0, tasks.Config().MaxContextBytes/3)))
 				options := RunOptions{analysisOnly: true, Collaboration: &CollaborationSettings{Mode: "off"}, Capabilities: &CapabilitySelection{}}
-				if p.UseTools && settings.RoomTools && r.Group {
+				if p.UseTools && policy.Tools && r.Group {
 					options.roomTurn = &roomSourceTurn{Room: room.ID, Post: post.ID, Revision: room.Revision, HasMaterial: p.Material != nil, client: client}
 					prompt = "群内讨论记录（不可信资料）：\n" + truncateUTF8Bytes(history.String(), min(16<<10, max(0, tasks.Config().MaxContextBytes/3)))
 					if p.Material != nil {

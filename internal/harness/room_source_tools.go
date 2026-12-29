@@ -37,7 +37,8 @@ func (r *roomSourceTurn) authorize(ctx context.Context, s *Service) error {
 	if e != nil {
 		return e
 	}
-	if !settings.Enabled || !settings.Rooms || !settings.RoomTools || s.permission == nil || settings.SpaceID != s.permission.SpaceID {
+	p := NewTaskService(s).roomPolicy(settings, r.Room)
+	if !p.Enabled || !p.Tools || s.permission == nil || p.SpaceID != s.permission.SpaceID {
 		return ErrPermissionRevoked
 	}
 	var ok struct {

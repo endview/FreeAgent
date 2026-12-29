@@ -11,6 +11,7 @@ import (
 
 // GroupRoomRequest is deliberately not a coordination or attach command.
 type GroupRoomRequest struct {
+	StartReplies   bool                 `json:"start_replies,omitempty"`
 	Accounts       map[string]bool      `json:"-"`
 	Google         bool                 `json:"-"`
 	Assistants     []coord.Assistant    `json:"assistants,omitempty"`
@@ -95,7 +96,15 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 	switch op {
 	case "assistants":
 		c.Enabled = q.Web
-		return tasks.saveAssistants(ctx, client, c, q)
+		result, err := tasks.saveAssistants(ctx, client, c, q)
+		if err != nil {
+			return nil, err
+		}
+		v := result.(coord.GroupView)
+		if remote {
+			v.Paired = nil
+		}
+		return tasks.withRoomReplies(ctx, client, v, q.StartReplies && q.Revision == 0)
 	case "assistant.stop":
 		return tasks.stopAssistant(ctx, client, q, remote)
 	case "get", "configure", "pause", "rename", "avatar":
@@ -139,7 +148,7 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 				}
 			}
 		}
-		return v, nil
+		return tasks.withRoomReplies(ctx, client, v, op == "configure" && q.StartReplies && q.Revision == 0)
 	case "posts":
 		c.After = q.Before
 		var v coord.GroupHistory

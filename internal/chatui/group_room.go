@@ -20,7 +20,7 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 	path := r.URL.Path
 	clientID := r.Header.Get("X-FreeAgent-Client")
 	_, remote := publicRequestFrom(r.Context())
-	if remote && strings.HasPrefix(path, "/api/group-room/admin/assistants") {
+	if remote && (strings.HasPrefix(path, "/api/group-room/admin/assistants") || path == "/api/group-room/replies" || path == "/api/group-room/work") {
 		adminCtx, release, err := harness.BeginRoomAdministration(r.Context())
 		if err != nil {
 			s.adminDecisionFailure(w, err)
@@ -40,6 +40,43 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	switch path {
+	case "/api/group-room/work":
+		if r.Method != "POST" {
+			http.NotFound(w, r)
+			return true
+		}
+		var work harness.RoomWorkRequest
+		if !s.readBody(w, r, &work) {
+			return true
+		}
+		run, err := s.tasks.PrepareRoomWork(r.Context(), work)
+		if err != nil {
+			s.fail(w, err)
+			return true
+		}
+		item, err := s.reserveContext(s.executionContext(w), work.Chat, work.Key)
+		if err != nil {
+			s.fail(w, err)
+			return true
+		}
+		s.executionReceipt(w, r, work.Chat, item, run)
+		return true
+	case "/api/group-room/replies":
+		if r.Method != "PUT" {
+			http.NotFound(w, r)
+			return true
+		}
+		var change harness.RoomReplyChange
+		if !s.readBody(w, r, &change) {
+			return true
+		}
+		v, err := s.tasks.ConfigureRoomReplies(r.Context(), change)
+		if err != nil {
+			s.writeError(w, 409, "group_changed", "未保存。请核对讨论室、专用空间与当前权限后重试。")
+		} else {
+			s.writeJSON(w, 200, v)
+		}
+		return true
 	case "/api/group-room/assistants/account":
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != "POST" {
@@ -87,14 +124,16 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 	case "/api/group-room/assistants":
 		if r.Method == "POST" {
 			var probe struct {
-				Account bool   `json:"account,omitempty"`
-				Kind    string `json:"kind"`
-				Google  bool   `json:"google,omitempty"`
+				Discover bool   `json:"discover,omitempty"`
+				Model    string `json:"model,omitempty"`
+				Account  bool   `json:"account,omitempty"`
+				Kind     string `json:"kind"`
+				Google   bool   `json:"google,omitempty"`
 			}
 			if !s.readBody(w, r, &probe) {
 				return true
 			}
-			status, err := s.tasks.ProbeAssistant(r.Context(), probe.Kind, probe.Google, probe.Account)
+			status, err := s.tasks.ProbeAssistantOptions(r.Context(), probe.Kind, probe.Google, probe.Account, probe.Discover, probe.Model)
 			if err != nil {
 				s.writeError(w, 403, "local_only", "请从本机检测助手。")
 			} else {
@@ -104,6 +143,7 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 		}
 		if r.Method == "PUT" {
 			var change struct {
+				StartReplies   bool               `json:"start_replies,omitempty"`
 				Web            bool               `json:"web,omitempty"`
 				Accounts       map[string]bool    `json:"cli_accounts,omitempty"`
 				Google         bool               `json:"google,omitempty"`
@@ -134,6 +174,7 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 				change.GroupID = group.(coord.GroupView).GroupID
 			}
 			op = "assistants"
+			q.StartReplies = change.StartReplies
 			q.Web = remote && change.Web
 			q.Google = change.Google
 			q.Accounts = change.Accounts
@@ -263,15 +304,17 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 	case "/api/group-room/settings":
 		if r.Method == http.MethodPut {
 			var settings struct {
-				GroupID  string   `json:"group_id"`
-				Revision int64    `json:"revision"`
-				Members  []string `json:"members"`
-				Web      bool     `json:"web"`
+				StartReplies bool     `json:"start_replies,omitempty"`
+				GroupID      string   `json:"group_id"`
+				Revision     int64    `json:"revision"`
+				Members      []string `json:"members"`
+				Web          bool     `json:"web"`
 			}
 			if !s.readBody(w, r, &settings) {
 				return true
 			}
 			op = "configure"
+			q.StartReplies = settings.StartReplies
 			q = harness.GroupRoomRequest{GroupID: settings.GroupID, Revision: settings.Revision, Members: settings.Members, Web: settings.Web}
 		}
 	default:
@@ -283,6 +326,8 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 	}
 	result, err := s.tasks.GroupRoom(r.Context(), op, q)
 	switch {
+	case errors.Is(err, harness.ErrRoomSearch):
+		s.writeError(w, 409, "room_search", "未检索。请检查点名回复、专用空间权限与默认搜索 API 连接。")
 	case err == nil:
 		s.writeJSON(w, 200, result)
 	case errors.Is(err, roomcli.ErrUnsafe):

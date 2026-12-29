@@ -20,9 +20,11 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { api, remote } from "@/lib/api/client";
+import { loadNavigation } from "@/lib/store/runtime";
 import type { RoomGroup } from "./DiscussionPage";
 import { MemberMark, professional } from "./Avatar";
 import { RoomAccount } from "./RoomAccount";
+import { MemberOptions, type Options, type ModelChoice } from "./MemberOptions";
 import "./room-assistants.css";
 
 export const providers = {
@@ -32,6 +34,7 @@ export const providers = {
 };
 type Kind = keyof typeof providers;
 export type Assistant = {
+  options?: Options;
   id: string;
   kind: Kind;
   name: string;
@@ -40,7 +43,12 @@ export type Assistant = {
   materials?: boolean;
   paused?: boolean;
 };
-type Probe = { ready: boolean; version?: string; reason?: string };
+type Probe = {
+  ready: boolean;
+  version?: string;
+  reason?: string;
+  models?: ModelChoice[];
+};
 const names = { codex: "Codex", claude: "Claude", agy: "Antigravity" };
 const icons = { codex: "code", claude: "writing", agy: "research" };
 const requirements = {
@@ -50,7 +58,9 @@ const requirements = {
 };
 
 type Login = { id: string; url: string };
-export const assistantPath = remote ? "group-room/admin/assistants" : "group-room/assistants";
+export const assistantPath = remote
+  ? "group-room/admin/assistants"
+  : "group-room/assistants";
 const googlePath = assistantPath + "/google";
 
 export function RoomAssistants({
@@ -147,23 +157,29 @@ export function RoomAssistants({
           cli_accounts: accounts,
           confirmed: true,
           web: remote,
+          start_replies: base.state !== "ready",
         },
         "PUT",
       );
       close();
-      await refresh?.();
+      await Promise.all([refresh?.(), loadNavigation()]);
     } catch (e) {
       setProblem((e as Error).message);
     } finally {
       setBusy("");
     }
   };
-  const probe = async (kind: Kind) => {
+  const probe = async (
+    kind: Kind,
+    model = draft.find((a) => a.kind === kind)?.options?.model,
+  ) => {
     setBusy(kind);
     setProblem("");
     try {
       const result = await api<Probe>(assistantPath, {
         kind,
+        discover: true,
+        model,
         account: kind !== "agy" && accounts[kind],
         google: kind === "agy" && google,
       });
@@ -235,7 +251,7 @@ export function RoomAssistants({
               <DialogTitle>外部助手</DialogTitle>
               <DialogDescription>
                 {remote && base.state !== "ready"
-                  ? "确认加入时将建立讨论室连接，并允许已登录的 Web 管理员访问。"
+                  ? "首次建房将开启本 Core 的新点名回复，并允许已登录的 Web 管理员访问。"
                   : "运行位置：当前 Core 所在主机。检测不发送消息。"}
               </DialogDescription>
             </DialogHeader>
@@ -291,10 +307,16 @@ export function RoomAssistants({
                           variant="ghost"
                           disabled={!!busy || !!authorizing}
                           aria-label={"检测 " + providers[kind]}
-                          title="检测 Core 所在主机"
+                          title={
+                            a ? "重新检测并刷新模型列表" : "检测 Core 所在主机"
+                          }
                           onClick={() => void probe(kind)}
                         >
                           <RefreshCw />
+                          {a &&
+                            kind !== "claude" &&
+                            !status?.models?.length &&
+                            "刷新模型"}
                           {!status && !a && "检测"}
                         </Button>
                       )}
@@ -325,6 +347,7 @@ export function RoomAssistants({
                                   id: "",
                                   avatar: icons[kind],
                                   web: remote,
+                                  options: { history: 8, timeout: 600 },
                                 },
                               ])
                             }
@@ -503,6 +526,14 @@ export function RoomAssistants({
                       </div>
                     )}
                     {a && (
+                      <MemberOptions
+                        a={a}
+                        models={status?.models}
+                        onChange={(options) => edit({ options })}
+                        discover={(model) => void probe(kind, model)}
+                      />
+                    )}
+                    {a && (
                       <div className="assistant-options">
                         <input
                           aria-label={providers[kind] + " 昵称"}
@@ -532,7 +563,12 @@ export function RoomAssistants({
                               ["paused", "暂停"],
                             ] as const
                           )
-                            .filter(([id]) => id !== "web" || !personal || remote && (!a.id || a.web))
+                            .filter(
+                              ([id]) =>
+                                id !== "web" ||
+                                !personal ||
+                                (remote && (!a.id || a.web)),
+                            )
                             .map(([id, title]) => (
                               <label key={id}>
                                 <input
@@ -564,7 +600,14 @@ export function RoomAssistants({
                   !!authorizing ||
                   JSON.stringify(draft) ===
                     JSON.stringify(base.assistants ?? []) ||
-                  draft.some((a) => !a.name.trim())
+                  draft.some(
+                    (a) =>
+                      !a.name.trim() ||
+                      (a.options?.timeout ?? 600) < 30 ||
+                      (a.options?.timeout ?? 600) > 600 ||
+                      (a.options?.history ?? 0) > 20 ||
+                      (a.options?.history ?? 0) < 0,
+                  )
                 }
                 onClick={() => void save()}
               >
@@ -584,6 +627,7 @@ export function RoomAssistants({
 }
 
 export const reviewState: Record<string, string> = {
+  search_failed: "检索失败，请检查搜索连接或取消检索重试",
   queued: "排队中",
   running: "正在回答",
   unknown: "结果未知",

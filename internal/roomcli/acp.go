@@ -77,17 +77,20 @@ func (w *wire) acp(prompt, cwd, agent, method string) (string, error) {
 			return "", ErrLogin
 		}
 	}
-	var session struct{ SessionID string }
+	var session acpSession
 	if e := w.call(2, "session/new", object{"cwd": cwd, "mcpServers": []any{}}, &session); e != nil {
 		return "", e
 	}
 	if session.SessionID == "" {
 		return "", ErrProtocol
 	}
+	if err := w.configureACP(session); err != nil {
+		return "", err
+	}
 	if prompt == "" {
 		return "", nil
 	}
-	if e := w.send(3, "session/prompt", object{"sessionId": session.SessionID, "prompt": []object{{"type": "text", "text": instructions + "\n" + prompt}}}); e != nil {
+	if e := w.send(3, "session/prompt", object{"sessionId": session.SessionID, "prompt": []object{{"type": "text", "text": w.instructions() + "\n" + prompt}}}); e != nil {
 		return "", e
 	}
 	w.onInterrupt(func() { _ = w.send(0, "session/cancel", object{"sessionId": session.SessionID}) })
@@ -113,6 +116,9 @@ func (w *wire) acp(prompt, cwd, agent, method string) (string, error) {
 				return "", ErrUnsafe
 			case "agent_message_chunk":
 				if v.Update.Content.Type == "text" {
+					if w.delta != nil {
+						w.delta(v.Update.Content.Text)
+					}
 					b.WriteString(v.Update.Content.Text)
 				}
 			}

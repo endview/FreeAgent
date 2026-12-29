@@ -29,6 +29,7 @@ type ModelBinding struct {
 // Model and limit changes remain bounded data in the existing run snapshot.
 // The first binding is immutable; attempts record the actual dispatched binding.
 type runSnapshot struct {
+	RoomExecutor        *roomWorkBinding    `json:"room_executor,omitempty"`
 	Member              *MemberProfile      `json:"member,omitempty"`
 	RoomSources         bool                `json:"room_sources,omitempty"`
 	SelectedReference   bool                `json:"selected_reference,omitempty"`
@@ -488,6 +489,9 @@ func (service *Service) forRun(run Run) (*Service, error) {
 		copy.Tools = copy.toolView
 	}
 	if err := copy.loadSkills(context.Background(), run.Prompt); err != nil {
+		return nil, err
+	}
+	if err := copy.restoreRoomWork(run, snapshot.RoomExecutor); err != nil {
 		return nil, err
 	}
 	actual, err := copy.snapshot()

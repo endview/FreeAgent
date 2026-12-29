@@ -115,6 +115,8 @@ func publicRoute(path, method string) (string, bool) {
 	allowed := map[string]string{
 		"/api/instances":                           "GET POST",
 		"/api/group-room":                          "GET",
+		"/api/group-room/replies":                  "PUT",
+		"/api/group-room/work":                     "POST",
 		"/api/group-room/admin/assistants":         "POST PUT",
 		"/api/group-room/admin/assistants/account": "POST",
 		"/api/group-room/admin/assistants/google":  "POST",

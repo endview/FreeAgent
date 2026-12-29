@@ -7,6 +7,58 @@
   max-height: 90dvh;
   overflow-y: auto;
 }
+.member-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 12px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.member-settings > details {
+  grid-column: 1/-1;
+}
+.member-settings > details > summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+.member-settings > label:not(.check-line) {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.member-settings .choice,
+.member-settings input:not([type="checkbox"]) {
+  background: var(--background);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  min-width: 0;
+  width: 100%;
+  min-height: 40px;
+}
+.member-settings .choice > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-review label.room-query {
+  flex: 1 0 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+}
+.room-query input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 8px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
 .assistant-rows section {
   padding: 14px 0;
   border-top: 1px solid var(--border);

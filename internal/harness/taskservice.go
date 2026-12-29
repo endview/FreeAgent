@@ -841,6 +841,7 @@ func (tasks *TaskService) Cancel() bool {
 }
 
 type RunOptions struct {
+	roomWork          *roomWorkClient
 	roomTurn          *roomSourceTurn
 	selectedReference bool
 	// Accepted runs only after the existing Run/message transaction commits.
@@ -921,6 +922,7 @@ func (tasks *TaskService) submitWithOptions(ctx context.Context, conversationID,
 		}
 		core.analysisOnly = options.analysisOnly
 		core.roomTurn = options.roomTurn
+		core.roomWork = options.roomWork
 		core.selectedReference = options.selectedReference
 		core.analysisSource = options.analysisSource
 		refs, err := tasks.resolveAttachments(ctx, conversationID, options.Attachments)
@@ -983,6 +985,9 @@ func (tasks *TaskService) submitWithOptions(ctx context.Context, conversationID,
 			return RunResult{}, err
 		}
 		if core.member != nil {
+			if core.roomWork != nil {
+				return RunResult{}, ErrPermissionDenied
+			}
 			return core.Run(ctx, conversationID, requestKey, prompt)
 		}
 		settings, preference, err := NewTaskService(core).collaborationSettings(ctx, conversationID)
@@ -1395,6 +1400,15 @@ func previewConfirmation(ctx context.Context, core *Service, runID string) (Conf
 		}
 		if extensionDeny != "" {
 			return Confirmation{}, errors.New("harness: operation was denied by an extension")
+		}
+		if core.roomWork != nil {
+			if !core.roomWork.allowed(call.Name) {
+				return Confirmation{}, ErrPermissionDenied
+			}
+			if e := core.roomWork.authorize(ctx); e != nil {
+				return Confirmation{}, e
+			}
+			core.roomWork.approval(call, &prepared)
 		}
 		if prepared.controlProposal || core.needsApproval(prepared) || extensionAsk {
 			decision := confirmationFor(runID, attempt.ID, call, prepared)

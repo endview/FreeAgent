@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -46,18 +45,25 @@ var (
 )
 
 type Status struct {
-	Kind        string `json:"kind"`
-	Version     string `json:"version,omitempty"`
-	Ready       bool   `json:"ready"`
-	Connected   bool   `json:"connected,omitempty"`
-	Reason      string `json:"reason,omitempty"`
-	Fingerprint string `json:"-"`
+	Models      []ModelChoice `json:"models,omitempty"`
+	Kind        string        `json:"kind"`
+	Version     string        `json:"version,omitempty"`
+	Ready       bool          `json:"ready"`
+	Connected   bool          `json:"connected,omitempty"`
+	Reason      string        `json:"reason,omitempty"`
+	Fingerprint string        `json:"-"`
 }
 type Driver struct {
-	Google  *Google
-	Account *Account
+	Options  Options
+	Discover bool
+	Delta    func(string)
+	Google   *Google
+	Account  *Account
 }
 type profile struct {
+	options         Options
+	models          *[]ModelChoice
+	delta           func(string)
 	path, kind, dir string
 	env             []string
 	google          *Google
@@ -126,6 +132,9 @@ func resolve(kind string) (profile, func(), error) {
 }
 
 type wire struct {
+	options        Options
+	models         *[]ModelChoice
+	delta          func(string)
 	pid            int
 	in             io.WriteCloser
 	out            *bufio.Scanner
@@ -169,6 +178,7 @@ func (p profile) process(ctx context.Context, args []string, interact func(*wire
 	scanner := bufio.NewScanner(io.LimitReader(out, 8<<20))
 	scanner.Buffer(nil, 2<<20)
 	w := &wire{in: in, out: scanner, dir: p.dir, pid: cmd.Process.Pid}
+	w.options, w.models, w.delta = p.options, p.models, p.delta
 	if p.kind == Codex {
 		for _, entry := range p.env {
 			if home, ok := strings.CutPrefix(entry, "CODEX_HOME="); ok {
@@ -265,6 +275,10 @@ func (d Driver) Probe(ctx context.Context, kind string) Status {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	s := Status{Kind: kind}
+	if !d.Options.Valid(kind) {
+		s.Reason = ErrUnsafe.Error()
+		return s
+	}
 	if d.Account != nil {
 		if d.Google != nil || d.Account.Kind != kind {
 			s.Reason = ErrUnsafe.Error()
@@ -285,6 +299,10 @@ func (d Driver) Probe(ctx context.Context, kind string) Status {
 	}
 	p, cleanup, e := resolve(kind)
 	p.google = d.Google
+	p.options = d.Options
+	if d.Discover {
+		p.models = &s.Models
+	}
 	if e == nil {
 		defer cleanup()
 		digest := binaryID(p)
@@ -317,11 +335,12 @@ func (d Driver) Run(ctx context.Context, kind, fingerprint, prompt string) (stri
 		}
 		defer d.Account.use.Unlock()
 	}
-	if prompt == "" || fingerprint == "" {
+	if prompt == "" || fingerprint == "" || !d.Options.Valid(kind) {
 		return "", ErrUnsafe
 	}
 	p, cleanup, e := resolve(kind)
 	p.google = d.Google
+	p.options, p.delta = d.Options, d.Delta
 	if e != nil {
 		return "", e
 	}
@@ -409,6 +428,11 @@ func (p profile) invoke(ctx context.Context, digest, version, expected, prompt s
 			break
 		}
 		args := []string{"-p", mode, "--output-format", "json", "--no-session-persistence", "--tools", "", "--disallowedTools", "mcp__*", "--strict-mcp-config", "--disable-slash-commands", "--max-turns", "1"}
+		args = p.options.claudeFlags(args)
+		if p.delta != nil {
+			args[3] = "stream-json"
+			args = append(args, "--verbose", "--include-partial-messages")
+		}
 		if p.accountID == "" {
 			p.env = append(p.env, "ANTHROPIC_API_KEY="+key)
 		} else {
@@ -419,15 +443,9 @@ func (p profile) invoke(ctx context.Context, digest, version, expected, prompt s
 				return ErrProtocol
 			}
 			w.in.Close()
-			var reply struct {
-				Type, Subtype, Result string
-				Failed                bool `json:"is_error"`
-			}
-			if !w.out.Scan() || json.Unmarshal(w.out.Bytes(), &reply) != nil || reply.Type != "result" || reply.Subtype != "success" || reply.Failed || w.out.Scan() || w.out.Err() != nil {
-				return ErrProtocol
-			}
-			text = reply.Result
-			return nil
+			var readErr error
+			text, readErr = w.claudeReply()
+			return readErr
 		})
 	case Antigravity:
 		if runtime.GOOS != "linux" {

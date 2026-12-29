@@ -50,6 +50,7 @@ type Service struct {
 	extensionTrigger *ExtensionTrigger
 	analysisOnly     bool
 	roomTurn         *roomSourceTurn
+	roomWork         *roomWorkClient
 	analysisSource   json.RawMessage
 	reasoning        *ReasoningSelection
 	inputRequestID   string
@@ -298,6 +299,7 @@ func (service *Service) snapshotConfig(config Config) (string, error) {
 		Reasoning:      service.reasoning,
 		AnalysisOnly:   service.analysisOnly,
 		RoomSources:    service.roomTurn != nil,
+		RoomExecutor:   service.roomWork.identity(),
 		AnalysisSource: service.analysisSource,
 		ToolGeneration: policy.Generation, EnabledTools: policy.EnabledTools, CommandPolicy: policy.Commands, HTTPPolicy: policy.HTTP, FilePolicy: policy.File,
 		ExecutionProfile: profile,
@@ -952,6 +954,9 @@ func (service *Service) embed(ctx context.Context, run Run, purpose string, inpu
 // All model work, including bounded routing/planning/synthesis, uses this
 // dispatch and persistence boundary. Auxiliary responses stay in Attempts.
 func (service *Service) generate(ctx context.Context, run Run, request ModelRequest) (Attempt, ModelResponse, error) {
+	if service.roomWork != nil && request.Purpose != "" {
+		return Attempt{}, ModelResponse{}, ErrControlledRun
+	}
 	if service.roomTurn != nil {
 		if !service.analysisOnly || request.Purpose != "" {
 			return Attempt{}, ModelResponse{}, ErrPermissionDenied
@@ -1005,7 +1010,9 @@ func (service *Service) generate(ctx context.Context, run Run, request ModelRequ
 		return Attempt{}, ModelResponse{}, ErrModelCapability
 	}
 	var rebuild func(*ConversationSummary) (ModelRequest, error)
-	if service.roomTurn != nil {
+	if service.roomWork != nil {
+		request, err = service.roomWork.request(ctx, service, run, request)
+	} else if service.roomTurn != nil {
 		// No normal history, passive extensions, attachments or private reference injectors.
 		request.Extensions = nil
 		request.Memory = nil
@@ -1057,8 +1064,10 @@ func (service *Service) dispatchModel(ctx context.Context, run Run, request Mode
 	if err != nil {
 		return Attempt{}, ModelResponse{}, err
 	}
-	client, err := service.modelClient()
-	if err != nil {
+	var client ModelClient
+	if service.roomWork != nil {
+		client = service.roomWork
+	} else if client, err = service.modelClient(); err != nil {
 		return Attempt{}, ModelResponse{}, err
 	}
 	if err := service.checkDispatchConfig(run, true); err != nil {
@@ -1293,6 +1302,9 @@ func (service *Service) executeToolWithContext(ctx, parent context.Context, run 
 	if service.operationsDenied() && !service.passiveToolAllowed(call.Name) {
 		return ErrPermissionDenied
 	}
+	if service.roomWork != nil && !service.roomWork.allowed(call.Name) {
+		return ErrPermissionDenied
+	}
 	prepared, err := service.runtimeTools(run.ID, attempt.ID).Prepare(ctx, call)
 	if err == nil && prepared.release != nil {
 		defer prepared.release()
@@ -1390,6 +1402,9 @@ func (service *Service) executeToolWithContext(ctx, parent context.Context, run 
 		}
 		return service.Store.saveToolNoMessage(ctx, run, attempt, call, result)
 	}
+	if service.roomWork != nil {
+		service.roomWork.approval(call, &prepared)
+	}
 	if service.needsApproval(prepared) || extensionAsk {
 		if service.mailboxDelivery != nil {
 			return service.Store.saveTool(ctx, run, attempt, call, ToolResult{IsError: true, Content: "未执行：该读取需要审批"})
@@ -1445,6 +1460,11 @@ func (service *Service) executeToolWithContext(ctx, parent context.Context, run 
 	}
 	if err := service.checkConfig(run); err != nil {
 		return err
+	}
+	if service.roomWork != nil {
+		if err := service.roomWork.authorize(ctx); err != nil {
+			return err
+		}
 	}
 	if err := service.Store.dispatchGuardedTool(ctx, attempt, service.childSteps(), service.guard); err != nil {
 		return err

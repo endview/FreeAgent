@@ -677,7 +677,7 @@ function WorkspaceApp() {
         )}
         {view === "rooms" ? (
           <Suspense fallback={<p className="loading-label">正在打开讨论室…</p>}>
-            <DiscussionPage onManage={(next) => route("cores", next)} />
+            <DiscussionPage onManage={(next) => route("cores", next)} openChat={openChat}/>
           </Suspense>
         ) : view === "cores" ? (
           <Suspense

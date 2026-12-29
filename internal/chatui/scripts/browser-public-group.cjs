@@ -19,10 +19,11 @@ const { chromium } = require("playwright");
     const desk = await browser.newPage({
       viewport: { width: 1280, height: 900 },
     });
-    const page = await browser.newPage({
+    const publicContext = await browser.newContext({
       ignoreHTTPSErrors: true,
       viewport: { width: 1280, height: 900 },
     });
+    const page = await publicContext.newPage();
     const errors = [];
     for (const p of [desk, page])
       p.on("pageerror", (e) => errors.push(e.message));
@@ -146,6 +147,12 @@ const { chromium } = require("playwright");
       await button(picker,"检测 "+name).click();
       await button(picker,"加入").click();
       const option=picker.locator("section").filter({hasText:name});
+      if(name==="Codex CLI"){
+        await option.getByRole("combobox",{name:"Codex 模型",exact:true}).click();
+        await desk.getByRole("option",{name:"gpt-test",exact:true}).click();
+        await option.getByRole("combobox",{name:"Codex 思考强度",exact:true}).click();
+        await desk.getByRole("option",{name:"高",exact:true}).click();
+      }
       await option.getByLabel("允许公网点名").check();
       if(name==="Codex CLI")await option.getByLabel("可接收资料").check();
     }
@@ -223,6 +230,24 @@ const { chromium } = require("playwright");
     await button(consent,"确认发送").click();
     await messages.getByText("Codex received case-42",{exact:true}).waitFor();
     await messages.getByText("Claude received text only",{exact:true}).waitFor();
+    const workPage = await publicContext.newPage();
+    let autoSent=false;
+    workPage.on("request", req => {
+      if (req.url().endsWith("/submit")) autoSent=true;
+    });
+    await workPage.goto(page.url());
+    const workPost=workPage.getByRole("list",{name:"房间消息"}).getByRole("listitem").filter({hasText:"Claude received text only"}).last();
+    await button(workPost,"转为工作任务").click({timeout:10000});
+    const work=workPage.getByRole("dialog",{name:"转为工作任务"});
+    await work.getByLabel("子任务要求").fill("核对该建议的适用范围");
+    if(shot)await work.screenshot({path:path.join(shot,"room-work.png")});
+    await button(work,"打开工作草稿").click();
+    const draft=workPage.getByRole("textbox",{name:"消息",exact:true});
+    await draft.waitFor({timeout:10000});
+    await workPage.waitForFunction(()=>document.querySelector('textarea[aria-label="消息"]')?.value.includes("Claude received text only"),undefined,{timeout:5000});
+    assert.match(await draft.inputValue(),/Claude received text only/);
+    assert.equal(autoSent,false);
+    await workPage.close();
     if (shot)
       await page.screenshot({ path: path.join(shot, "group-desktop.png") });
     await page.setViewportSize({ width: 375, height: 812 });

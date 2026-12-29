@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/endview/freeagent/internal/coord"
 	"github.com/endview/freeagent/internal/harness"
@@ -96,6 +97,67 @@ func TestPublicGroupRoomRealBrowser(t *testing.T) {
 	if calls.Load() != 4 {
 		t.Fatalf("want one ordinary call plus a two-tool answer in three model calls, got %d", calls.Load())
 	}
+}
+
+func TestPublicRoomEnableSkipsOldMentions(t *testing.T) {
+	var calls atomic.Int32
+	f := newPublicFixture(t, fixtureModel(func(_ context.Context, req harness.ModelRequest, _ func(string)) (harness.ModelResponse, error) {
+		calls.Add(1)
+		return harness.ModelResponse{Content: "fresh-response"}, nil
+	}))
+	f.login(t)
+	id := pairGroupFixture(t, f)
+	stop, e := f.ui.tasks.StartMailbox(t.Context())
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(stop)
+	if code, _ := f.ui.request(t, "PUT", "/api/group-room/settings", map[string]any{"group_id": id, "members": []string{"review"}, "web": true}); code != 200 {
+		t.Fatal(code)
+	}
+	send := func(key string) {
+		raw := mustJSONTest(map[string]any{"group_id": id, "revision": 1, "request_id": key, "text": key, "targets": []string{f.ui.tasks.CoreID()}})
+		w := f.request(t, "POST", "/api/group-room/posts", strings.NewReader(string(raw)), nil)
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	send("old-1")
+	send("old-2")
+	raw := mustJSONTest(harness.RoomReplyChange{GroupID: id, Revision: 1, Enabled: true, Tools: true})
+	enable := func() int {
+		return f.request(t, "PUT", "/api/group-room/replies", strings.NewReader(string(raw)), map[string]string{"X-FreeAgent-Client": "test"}).Code
+	}
+	if code := enable(); code != 200 {
+		t.Fatal(code)
+	}
+	if code := enable(); code != 409 {
+		t.Fatal("reused stale settings", code)
+	}
+	if _, e := os.Stat(filepath.Join(f.ui.data, "coordination.json")); !os.IsNotExist(e) {
+		t.Fatal("room enabled global coordination")
+	}
+	raw = mustJSONTest(harness.RoomReplyChange{GroupID: id, Revision: 1, ReplyRevision: 1})
+	if code := enable(); code != 200 {
+		t.Fatal("disable", code)
+	}
+	send("while-disabled")
+	raw = mustJSONTest(harness.RoomReplyChange{GroupID: id, Revision: 1, ReplyRevision: 2, Enabled: true, Tools: true})
+	if code := enable(); code != 200 {
+		t.Fatal("re-enable", code)
+	}
+	send("fresh")
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		w := f.request(t, "GET", "/api/group-room/posts?group_id="+id, nil, nil)
+		if strings.Contains(w.Body.String(), "fresh-response") && strings.Contains(w.Body.String(), `"parent":"group-post-fresh"`) {
+			if calls.Load() != 1 {
+				t.Fatal("replayed previous mentions", calls.Load())
+			}
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("missing new reply", calls.Load())
 }
 
 func TestPublicGroupRoomBoundary(t *testing.T) {
