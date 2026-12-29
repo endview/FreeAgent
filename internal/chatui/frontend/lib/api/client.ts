@@ -106,7 +106,7 @@ export async function api<T = Record<string, unknown>>(
   return data as T;
 }
 export async function publicSession(): Promise<PublicSession> {
-  return api<PublicSession>("public/session");
+  return api<PublicSession>("public/session", undefined, undefined, AbortSignal.timeout(15000));
 }
 export async function apiText(path: string): Promise<string> {
   const response = await fetch(apiPath(path), {

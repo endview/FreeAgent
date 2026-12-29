@@ -1,3 +1,4 @@
+import { allowProviderExit, markProviderSecret } from "@/lib/drafts";
 import { useEffect, useRef, useState } from "react";
 import { Plus, RefreshCw, Trash2, Zap } from "lucide-react";
 import { api, APIError } from "@/lib/api/client";
@@ -90,13 +91,13 @@ export default function Providers({ onUseModel }: { onUseModel: () => void }) {
               key={item.id}
               className={selected === item.id ? "selected" : ""}
               aria-current={selected === item.id ? "true" : undefined}
-              onClick={() => choose(item.id)}
+              onClick={() => {if (selected === item.id || allowProviderExit()) choose(item.id)}}
             >
               <strong>{item.name}</strong>
               <small>{item.base_url}</small>
             </button>
           ))}
-          <Button variant="outline" aria-pressed={!profile} onClick={() => choose("")}>
+          <Button variant="outline" aria-pressed={!profile} onClick={() => {if (!profile || allowProviderExit()) choose("")}}>
             <Plus size={15} />
             新增 Provider
           </Button>
@@ -150,6 +151,13 @@ function ProviderEditor({
     true,
   );
   const [secret, setSecret] = useState("");
+  useEffect(() => {
+    if (!secret) return;
+    markProviderSecret(true);
+    const warn = (e: BeforeUnloadEvent) => {e.preventDefault(); e.returnValue = true};
+    window.addEventListener("beforeunload", warn);
+    return () => {markProviderSecret(false); window.removeEventListener("beforeunload", warn)};
+  }, [Boolean(secret)]);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [result, setResult] = useState("");
@@ -511,7 +519,7 @@ function ProviderEditor({
               无需 Key（仅回环服务）
             </label>
           )}
-          <details className="provider-notes" open={Boolean(profile?.note)}><summary>备注</summary><Field label="备注">
+          <details className="provider-notes" open={Boolean(form.note)}><summary>备注</summary><Field label="备注">
             <textarea
               rows={2}
               maxLength={200}

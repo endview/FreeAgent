@@ -63,6 +63,7 @@ import {
   clearBranchRequest,
   type PendingSend,
 } from "@/lib/drafts";
+import { useActionDialog } from "@/components/ActionDialog";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/Choice";
 import {
@@ -279,6 +280,10 @@ const TurnView = memo(function TurnView({
   const state = statusLabels[turn.state] || "需要处理";
   const metrics = useMemo(() => turnMetrics(turn), [turn]);
   const last = turn.activity.at(-1);
+  const unresolved = turn.activity.filter(
+    (a) => a.status === "unknown" && !a.replacement && !a.resolution,
+  );
+  const modelOnly = unresolved.length > 0 && unresolved.every((a) => a.kind === "model");
   const focus =
     turn.state === "generating" || turn.state === "awaiting_approval"
       ? last
@@ -456,7 +461,12 @@ const TurnView = memo(function TurnView({
               <p>{contextStopReason(turn.reason_code, turn.reason)}</p>
             )}
             {turn.state === "unknown" && (
-              <p>结果还不能确认。原执行记录已保留，不自动重放副作用。</p>
+              <p>
+                {modelOnly
+                  ? "本地已停止等待。模型服务尚未确认结果，可能已计费。"
+                  : `请核对${unresolved.map((a) => a.name || a.kind).join("、") || "原操作"}的实际结果。不会自动重试。`}
+                {turn.ended ? "本轮已结束，未决记录已保留。" : ""}
+              </p>
             )}
             <div className="run-actions">
               {turn.state === "limited" && (
@@ -480,7 +490,7 @@ const TurnView = memo(function TurnView({
                   onClick={() => {
                     if (
                       window.confirm(
-                        "结束当前任务并保留已有作用和 UNKNOWN 记录？",
+                        "结束本轮并解除本地占用？未确认的结果会保留，已执行的操作不会撤销，也不会自动重发。",
                       )
                     )
                       void action("end", { acknowledge: true });
@@ -636,6 +646,11 @@ export default function ConversationPage({
   const [hasEarlier, setHasEarlier] = useState<boolean | null>(null);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const latest = state.snapshot?.view.turns.at(-1);
+  const pendingCount = inputs.entries.filter(
+    (item) => item.status === "pending" && item.action === "queue",
+  ).length;
+  const needsResolution = latest && !latest.ended &&
+    (latest.state === "unknown" || latest.state === "awaiting_approval" || latest.can_end);
   const runBusy = Boolean(
     state.snapshot?.busy || latest?.state === "generating",
   );
@@ -1161,6 +1176,7 @@ export default function ConversationPage({
       setLoadingEarlier(false);
     }
   }
+  const { ask: askBranch, dialog: branchDialog } = useActionDialog(state.selected);
   const restart = useCallback(
     async (messageID: string, mode: string) => {
       const snapshot = current().snapshot;
@@ -1181,13 +1197,13 @@ export default function ConversationPage({
           return;
         }
       }
-      const prompt = window.prompt(
-        mode === "rerun"
-          ? "编辑后在新分支执行；工作区文件不会回滚。"
-          : "从这条回复创建分支，输入下一条要求。",
-        mode === "rerun" ? raw : "",
-      );
-      if (prompt === null) return;
+      const prompt = await askBranch({
+        title: mode === "rerun" ? "编辑后创建分支" : "从这条回复创建分支",
+        description: "保留原会话，工作区文件不会回滚。填写的消息将在新分支执行。",
+        initial: mode === "rerun" ? raw : "",
+        confirm: "创建分支",
+      });
+      if (prompt === null || current().selected !== snapshot.view.conversation.id) return;
       setMutating(true);
       let branchID = "";
       try {
@@ -1247,7 +1263,7 @@ export default function ConversationPage({
         setMutating(false);
       }
     },
-    [onOpenChat, earlier],
+    [onOpenChat, earlier, askBranch],
   );
   const modelOptions = Object.entries(state.environment?.models || {})
     .filter(([, model]) => model.provider_enabled !== false && !model.missing)
@@ -1301,6 +1317,7 @@ export default function ConversationPage({
   const workspaceName = workspace?.split(/[\\/]/).pop() || "工作区";
   return (
     <>
+      {branchDialog}
       {header(
         <div className="conversation-toolbar">
           {latest && (
@@ -1520,11 +1537,21 @@ export default function ConversationPage({
                     回到最新消息
                   </button>
                 )}
-                {inputs.entries.filter(
+                {(inputs.paused || inputs.entries.some(
                   (item) =>
                     ["pending","expired","target_ended"].includes(item.status),
-                ).length > 0 && (
+                )) && (
                   <div className="queue-list">
+                    {inputs.paused && (
+                      <p className="form-hint" role="status">
+                        队列已暂停 · {pendingCount} 条待发。
+                        {needsResolution
+                          ? "请先处理或结束上一轮任务。"
+                          : pendingCount
+                            ? "恢复后只发送尚未处理的消息。"
+                            : runBusy ? "当前任务仍在执行。" : "可以直接发送新消息，排队消息仍会暂停。"}
+                      </p>
+                    )}
                     {inputs.entries
                       .filter(
                         (item) =>
@@ -1570,6 +1597,7 @@ export default function ConversationPage({
                         </div>
                       ))}
                     <button
+                      disabled={Boolean(mutating || (inputs.paused && needsResolution))}
                       onClick={() =>
                         inputAction(inputs.paused ? "resume" : "pause")
                       }

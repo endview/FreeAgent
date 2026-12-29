@@ -404,7 +404,7 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 				}
 				return ""
 			}(),
-			"workspace": config.Workspace, "environment": server.tasks.EnvironmentID(), "server_version": buildinfo.Version,
+			"workspace": config.Workspace, "environment": server.tasks.EnvironmentID(), "server_version": buildinfo.Version, "server_commit": buildinfo.Commit,
 			"mailbox_paired": !public && server.tasks.MailboxPaired(),
 			"models":         models, "auto": config.Auto.Enabled, "default_model": config.DefaultModel,
 			"providers":        config.Providers,

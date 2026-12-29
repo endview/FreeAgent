@@ -211,6 +211,7 @@ export interface ReasoningModelInfo {
   checked_at: string;
 }
 export interface Environment {
+  server_commit?: string;
   mailbox_paired?: boolean;
   server_version?: string;
   enabled_tools?: Record<string, boolean>;

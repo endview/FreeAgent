@@ -28,6 +28,10 @@ func TestPublicSearchRealBrowser(t *testing.T) {
 	runPublicBrowser(t, "browser-public-search.cjs", nil, nil)
 }
 
+func TestWebRecoveryAndDraftsRealBrowser(t *testing.T) {
+	runPublicBrowser(t, "browser-web-recovery.cjs", harness.EchoModel{}, nil)
+}
+
 func TestPublicCoreCreationRealBrowser(t *testing.T) {
 	t.Setenv(postgres.ServiceFileEnv, "") // Named instances require their own managed PostgreSQL.
 	var m *instancehost.Manager
@@ -151,7 +155,7 @@ func runPublicBrowser(t *testing.T, script string, model harness.ModelClient, co
 	if script == "browser-public-approval.cjs" {
 		command.Env = append(command.Env, "FREEAGENT_PUBLIC_APPROVAL_CHAT="+f.ui.create(t))
 	}
-	if script == "browser-public-group.cjs" {
+	if script == "browser-public-group.cjs" || script == "browser-public-search.cjs" {
 		command.Env = append(command.Env, "FREEAGENT_TEST_LOCAL_ORIGIN="+f.ui.http.URL, "FREEAGENT_TEST_LOCAL_KEY="+f.ui.server.token)
 	}
 	if output, err := command.CombinedOutput(); err != nil {
