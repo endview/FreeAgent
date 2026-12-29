@@ -580,6 +580,25 @@ func (store *Store) createRunWithTool(ctx context.Context, conversationID, reque
 		result.ID, conversationID, requestKey, prompt, result.ConfigJSON, result.CreatedAt, result.UpdatedAt); err != nil {
 		return Run{}, false, err
 	}
+	if !maintenance {
+		entry := "local"
+		switch remote, ok := PublicEntryFrom(ctx); {
+		case input.ExtensionTrigger != nil || input.Mailbox != nil:
+			entry = "unspecified"
+		case ok:
+			entry = remote.Entrance
+			if entry != LocalPassword && entry != NetworkPassword {
+				entry = "unspecified"
+			}
+		default:
+			if origin := channelOriginFromJSON(configJSON); origin != nil && origin.InputMessageID > 0 {
+				entry = origin.Source
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES($1,$2)`, "run/entry/"+result.ID, string(mustJSON(entry))); err != nil {
+			return Run{}, false, err
+		}
+	}
 	if input.ExtensionTrigger != nil {
 		trigger := input.ExtensionTrigger
 		r, err := tx.ExecContext(ctx, `UPDATE fa.meta SET value=(document||jsonb_build_object('run_id',$1::text))::text WHERE key=$2 AND document->>'state'='queued' AND COALESCE(document->>'run_id','')=''`, result.ID, wakePrefix+trigger.Opportunity)

@@ -171,6 +171,23 @@ func TestProjectContextPasswordEntrances(t *testing.T) {
 							want = "public_text"
 						}
 						raw := send(t, "GET", "remote/context?conversation_id="+chat, nil, 200)
+						entrance := harness.NetworkPassword
+						if entry.local {
+							entrance = harness.LocalPassword
+						}
+						page, err := ui.tasks.ManageConversations(t.Context(), harness.ManagementQuery{View: "active", Entry: entrance, SpaceID: area.id, Limit: 30})
+						if err != nil {
+							t.Fatal(err)
+						}
+						found := false
+						for _, item := range page.Items {
+							if item.ID == chat && item.LatestEntry == entrance {
+								found = true
+							}
+						}
+						if !found {
+							t.Errorf("latest entry not visible in filter %s", entrance)
+						}
 						if json.Unmarshal(raw, &state) != nil || state.Scope != want {
 							t.Errorf("context scope %q want %q", state.Scope, want)
 						}
