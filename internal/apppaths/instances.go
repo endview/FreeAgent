@@ -125,6 +125,26 @@ func FindInstance(name string) (Instance, error) {
 	return Instance{}, fmt.Errorf("instances: unknown instance %q", name)
 }
 
+// CheckRestoreTarget is a read-only preflight, not a substitute for the
+// locked registration check on every writable open.
+func CheckRestoreTarget(coreID, target string) error {
+	dir, err := fileops.CanonicalPath(target)
+	if err != nil {
+		return err
+	}
+	items, err := Instances()
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		sameDir := pathKey(item.DataDir) == pathKey(dir)
+		if (item.CoreID == coreID) != sameDir {
+			return errors.New("instances: restore identity conflicts with a registered Core; use backup-verify or stop the original instance, archive its directory and restore to its original path")
+		}
+	}
+	return nil
+}
+
 // RegisterInstance serializes validation and publication across processes.
 // All writable Store entry points call this before execution recovery.
 func RegisterInstance(item Instance) (Instance, error) {

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/endview/freeagent/internal/apppaths"
 	"github.com/endview/freeagent/internal/postgres"
 )
 
@@ -126,7 +127,17 @@ func (store *Store) backupSnapshot(ctx context.Context, target string, check fun
 	return publishDirectory(stage, target)
 }
 
-func Restore(ctx context.Context, source, target string) (returnErr error) {
+// Restore materializes an offline snapshot. Use RestoreInstance for an
+// installation intended to run under this host's instance index.
+func Restore(ctx context.Context, source, target string) error {
+	return restoreSnapshot(ctx, source, target, false)
+}
+
+func RestoreInstance(ctx context.Context, source, target string) error {
+	return restoreSnapshot(ctx, source, target, true)
+}
+
+func restoreSnapshot(ctx context.Context, source, target string, forUse bool) (returnErr error) {
 	source, err := canonicalDir(source)
 	if err != nil {
 		return err
@@ -148,6 +159,11 @@ func Restore(ctx context.Context, source, target string) (returnErr error) {
 	var identity backupIdentity
 	if json.Unmarshal(identityRaw, &identity) != nil || !memoryID(identity.CoreID) || identity.Schema < 1 || identity.Schema > StoreSchemaVersion {
 		return ErrStoreFormat
+	}
+	if forUse {
+		if err := apppaths.CheckRestoreTarget(identity.CoreID, target); err != nil {
+			return err
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 		return err
@@ -253,6 +269,11 @@ func Restore(ctx context.Context, source, target string) (returnErr error) {
 	}
 	if err := release(); err != nil {
 		return err
+	}
+	if forUse {
+		if err := apppaths.CheckRestoreTarget(identity.CoreID, target); err != nil {
+			return err
+		}
 	}
 	return publishDirectory(stage, target)
 }

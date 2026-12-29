@@ -210,14 +210,29 @@ func TestAffectWeaveActualHostContinuityConfirmationAndPairRestore(t *testing.T)
 		t.Fatal(err)
 	}
 	restored := filepath.Join(t.TempDir(), "restored")
-	if err = RestoreExtensionPair(t.Context(), backup, restored, pkg); err != nil {
+	if err = RestoreExtensionPair(t.Context(), backup, restored, pkg); err == nil || !strings.Contains(err.Error(), "restore identity") {
+		t.Fatal("a second registered directory must be rejected before restoring", err)
+	}
+	if _, err = os.Stat(restored); !os.IsNotExist(err) {
+		t.Fatal("conflict published a partial restore")
+	}
+	restored = core.Store.DataDir()
+	archive := restored + ".offline"
+	rel, err := filepath.Rel(restored, pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(restored, archive); err != nil {
+		t.Fatal(err)
+	}
+	if err = RestoreExtensionPair(t.Context(), backup, restored, filepath.Join(archive, rel)); err != nil {
 		t.Fatal(err)
 	}
 	config, err := LoadConfig(restored)
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := openRestoredTestStore(t, t.Context(), restored)
+	store, err := OpenStore(t.Context(), restored)
 	if err != nil {
 		t.Fatal(err)
 	}

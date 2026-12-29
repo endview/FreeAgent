@@ -1394,7 +1394,7 @@ func runBackupCommand(ctx context.Context, command string, args []string, stdout
 		if *source == "" || *dataDir == "" || *dataDir == defaultDataDir() {
 			return usageErr("restore: --source and an explicit new --data-dir are required")
 		}
-		if err := harness.Restore(ctx, *source, *dataDir); err != nil {
+		if err := harness.RestoreInstance(ctx, *source, *dataDir); err != nil {
 			return err
 		}
 	case "backup-verify":
