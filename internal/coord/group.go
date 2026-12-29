@@ -58,21 +58,27 @@ type GroupView struct {
 	Paused           bool              `json:"paused,omitempty"`
 }
 
+type SearchCounts struct {
+	Completed int `json:"completed"`
+	Failed    int `json:"failed"`
+	Saved     int `json:"saved"`
+}
 type GroupPost struct {
-	Streams    map[string]string `json:"streams,omitempty"`
-	Progress   map[string]string `json:"progress,omitempty"`
-	Recipients []Recipient       `json:"recipients,omitempty"`
-	Author     *Assistant        `json:"assistant,omitempty"`
-	Parent     string            `json:"parent,omitempty"`
-	Material   *MaterialRef      `json:"material,omitempty"`
-	UseTools   bool              `json:"use_tools,omitempty"`
-	UsedTools  []string          `json:"used_tools,omitempty"`
-	ID         string            `json:"id"`
-	Owner      string            `json:"owner"`
-	Sequence   int64             `json:"sequence"`
-	Kind       string            `json:"kind"`
-	Text       string            `json:"text"`
-	Targets    []string          `json:"targets,omitempty"`
+	Search     map[string]SearchCounts `json:"search,omitempty"`
+	Streams    map[string]string       `json:"streams,omitempty"`
+	Progress   map[string]string       `json:"progress,omitempty"`
+	Recipients []Recipient             `json:"recipients,omitempty"`
+	Author     *Assistant              `json:"assistant,omitempty"`
+	Parent     string                  `json:"parent,omitempty"`
+	Material   *MaterialRef            `json:"material,omitempty"`
+	UseTools   bool                    `json:"use_tools,omitempty"`
+	UsedTools  []string                `json:"used_tools,omitempty"`
+	ID         string                  `json:"id"`
+	Owner      string                  `json:"owner"`
+	Sequence   int64                   `json:"sequence"`
+	Kind       string                  `json:"kind"`
+	Text       string                  `json:"text"`
+	Targets    []string                `json:"targets,omitempty"`
 }
 
 type GroupHistory struct {

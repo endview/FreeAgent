@@ -196,7 +196,7 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 			q.NamesRevision, q.AvatarRevision = change.NamesRevision, change.AvatarRevision
 			q.GroupID, q.Revision, q.Assistants, q.Confirmed = change.GroupID, change.Revision, *change.Assistants, true
 		}
-	case "/api/group-room/assistant-stop":
+	case "/api/group-room/assistant-stop", "/api/group-room/assistant-search":
 		if r.Method == "POST" {
 			var stop struct {
 				Group    string `json:"group_id"`
@@ -208,6 +208,9 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 				return true
 			}
 			op = "assistant.stop"
+			if path == "/api/group-room/assistant-search" {
+				op = "assistant.search"
+			}
 			q.GroupID, q.Revision, q.RequestID, q.MemberID = stop.Group, stop.Revision, stop.Parent, stop.Seat
 		}
 	case "/api/group-room":

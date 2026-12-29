@@ -7,8 +7,18 @@ import (
 	"strings"
 )
 
-// SearchReceipt lives only for one explicitly authorized discussion turn.
-type SearchReceipt struct{ Used bool }
+// A receipt belongs to a single explicitly authorized discussion turn.
+type SearchReceipt struct {
+	Used       bool
+	Progress   SearchProgress
+	Checkpoint func(SearchProgress) error
+}
+
+type SearchProgress struct {
+	Completed int      `json:"completed"`
+	Failed    int      `json:"failed"`
+	Excerpts  []string `json:"excerpts,omitempty"`
+}
 
 type Options struct {
 	Search   *SearchReceipt `json:"-"`

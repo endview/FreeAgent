@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/endview/freeagent/internal/coord"
+	"github.com/endview/freeagent/internal/roomcli"
 )
 
 // GroupRoomRequest is deliberately not a coordination or attach command.
@@ -82,7 +83,7 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 		prefix = "group.web."
 	}
 	switch op {
-	case "get", "posts", "send", "configure", "pause", "materials", "material", "rename", "avatar", "assistants", "assistant.stop", "defaults":
+	case "get", "posts", "send", "configure", "pause", "materials", "material", "rename", "avatar", "assistants", "assistant.stop", "assistant.search", "defaults":
 	default:
 		return nil, ErrPermissionDenied
 	}
@@ -97,6 +98,21 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 	}
 	c := coord.Command{Action: prefix + op, Target: q.GroupID, Revision: q.Revision}
 	switch op {
+	case "assistant.search":
+		var j reviewJob
+		key := reviewJob{Group: q.GroupID, Parent: q.RequestID, Seat: q.MemberID}.key()
+		if metaRead(ctx, tasks.core.Store.db, key, &j) != nil || j.Group != q.GroupID || j.Seat != q.MemberID || j.Parent != q.RequestID || j.Revision != q.Revision || j.Kind != roomcli.Antigravity || remote && !j.Public || j.Search == nil || j.State == "revoked" || j.State == "stopped" || j.State == "blocked" {
+			return nil, ErrPermissionDenied
+		}
+		var g coord.GroupView
+		if e := client.Coordinate(ctx, coord.Command{Action: prefix + "get"}, &g); e != nil {
+			return nil, e
+		}
+		a, ok := coord.Seat(g.Assistants, j.Seat)
+		if g.State != "ready" || g.Owner != tasks.CoreID() || g.GroupID != j.Group || g.Paused || g.Revision != j.Revision || !ok || a.Paused || a.Kind != j.Kind || a.Options.SearchOff || remote && !a.Web {
+			return nil, ErrPermissionDenied
+		}
+		return j.Search, nil
 	case "assistants":
 		c.Enabled = q.Web
 		result, err := tasks.saveAssistants(ctx, client, c, q)

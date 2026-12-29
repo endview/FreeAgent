@@ -29,19 +29,22 @@ const (
 )
 
 var (
-	ErrMissing     = errors.New("未找到官方命令行程序")
-	ErrPath        = errors.New("无法验证安装路径，Windows 需使用原生 .exe")
-	ErrStart       = errors.New("程序无法启动，请检查安装及运行账号权限")
-	ErrTree        = errors.New("无法托管进程树，不允许启动助手")
-	ErrVersion     = errors.New("无法识别命令行版本")
-	ErrClaudeAuth  = errors.New("需为 Core 运行账号配置 ANTHROPIC_API_KEY，精简模式不使用订阅登录")
-	ErrAgyAuth     = errors.New("需为 Core 运行账号配置 GEMINI_API_KEY")
-	ErrSandbox     = errors.New("Antigravity 需要 Linux 和可用的 bubblewrap 沙箱")
-	ErrLogin       = errors.New("请在运行 Core 的账号下配置官方凭据")
-	ErrUnsafe      = errors.New("当前版本或环境不满足隔离要求")
-	ErrProtocol    = errors.New("助手未返回有效的最终回答")
-	ErrChanged     = errors.New("连接已变化，请在本机重新授权")
-	versionPattern = regexp.MustCompile(`\b\d+\.\d+\.\d+[-.a-zA-Z0-9]*`)
+	ErrMissing           = errors.New("未找到官方命令行程序")
+	ErrPath              = errors.New("无法验证安装路径，Windows 需使用原生 .exe")
+	ErrStart             = errors.New("程序无法启动，请检查安装及运行账号权限")
+	ErrTree              = errors.New("无法托管进程树，不允许启动助手")
+	ErrVersion           = errors.New("无法识别命令行版本")
+	ErrClaudeAuth        = errors.New("需为 Core 运行账号配置 ANTHROPIC_API_KEY，精简模式不使用订阅登录")
+	ErrAgyAuth           = errors.New("需为 Core 运行账号配置 GEMINI_API_KEY")
+	ErrSandbox           = errors.New("Antigravity 需要 Linux 和可用的 bubblewrap 沙箱")
+	ErrLogin             = errors.New("请在运行 Core 的账号下配置官方凭据")
+	ErrUnsafe            = errors.New("当前版本或环境不满足隔离要求")
+	ErrProtocol          = errors.New("助手未返回有效的最终回答")
+	ErrSearchFailed      = errors.New("网页搜索失败，助手未返回最终回答")
+	ErrSearchInterrupted = errors.New("搜索中断，助手未返回最终回答")
+	ErrCheckpoint        = errors.New("保存搜索进度失败")
+	ErrChanged           = errors.New("连接已变化，请在本机重新授权")
+	versionPattern       = regexp.MustCompile(`\b\d+\.\d+\.\d+[-.a-zA-Z0-9]*`)
 )
 
 type Status struct {
@@ -132,6 +135,8 @@ func resolve(kind string) (profile, func(), error) {
 }
 
 type wire struct {
+	searchHome     string
+	steps          *searchSteps
 	options        Options
 	models         *[]ModelChoice
 	delta          func(string)

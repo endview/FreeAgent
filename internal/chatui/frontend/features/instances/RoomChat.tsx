@@ -40,6 +40,7 @@ import { RoomMembers, type MemberInfo } from "./RoomMembers";
 import { MemberMark } from "./Avatar";
 import { providers, reviewState, type Assistant } from "./RoomAssistants";
 import { RoomWork } from "./RoomWork";
+import { SearchProgress, type SearchCounts } from "./SearchProgress";
 import { SaveRoomDocument, documentName } from "./SaveRoomDocument";
 import { BookOpen, FilePlus2 } from "lucide-react";
 import { roomMentions } from "@/lib/presentation/room-mentions.mjs";
@@ -64,6 +65,7 @@ function referenceHosts(text: string) {
 }
 
 type Post = {
+  search?: Record<string, SearchCounts>;
   assistant?: Assistant;
   parent?: string;
   recipients?: { id: string; share?: boolean }[];
@@ -689,12 +691,22 @@ export function RoomChat({
                       )}
                       {p.recipients?.map((r) => {
                         const state = p.progress?.[r.id];
-                        if (!state || state === "sent") return null;
+                        const progress = p.search?.[r.id];
+                        if (!state || (state === "sent" && !progress))
+                          return null;
                         return (
                           <div className="assistant-progress" key={r.id}>
                             <span>
                               {label(r.id)} · {reviewState[state] ?? "状态未知"}
                             </span>
+                            {progress && (
+                              <SearchProgress
+                                group={group}
+                                parent={p.id}
+                                seat={r.id}
+                                counts={progress}
+                              />
+                            )}
                             {p.streams?.[r.id] && (
                               <p className="whitespace-pre-wrap break-words">
                                 {p.streams[r.id]}
@@ -718,10 +730,11 @@ export function RoomChat({
                               </button>
                             ) : (
                               state !== "posting" &&
+                              state !== "sent" &&
                               available.includes(r.id) &&
                               !draft &&
                               !source &&
-                              !targets.length && (
+                              !direct.length && (
                                 <button
                                   type="button"
                                   onClick={() => retryAssistant(p, r.id)}

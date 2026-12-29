@@ -301,6 +301,28 @@ const { chromium } = require("playwright");
     );
     if (shot)
       await page.screenshot({ path: path.join(shot, "group-mobile.png") });
+    // Deterministic presentation fixture for a partially interrupted CLI.
+    const historyURL="**/api/group-room/posts?**";
+    const notesURL="**/api/group-room/assistant-search";
+    await page.route(historyURL,async route=>{
+      const response=await route.fetch(),data=await response.json();
+      const post=data.posts.find(p=>p.recipients?.length);
+      const seat=post.recipients[0].id;
+      post.progress={[seat]:"interrupted"};
+      post.search={[seat]:{completed:25,failed:1,saved:25}};
+      await route.fulfill({response,json:data});
+    });
+    await page.route(notesURL,route=>route.fulfill({json:{completed:25,failed:1,excerpts:Array.from({length:25},(_,i)=>"示例来源 "+(i+1))}}));
+    await page.getByRole("button",{name:/查看摘录/}).click({timeout:10000});
+    await page.getByRole("dialog").getByText(/已保存 25 条/).waitFor();
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    if(shot)await page.screenshot({path:path.join(shot,"room-search-recovery.png")});
+    const savedNotes=page.waitForEvent("download");
+    await button(page.getByRole("dialog"),"下载摘录").click();
+    assert.match((await savedNotes).suggestedFilename(),/搜索摘录\.txt$/);
+    await page.keyboard.press("Escape");
+    await page.unroute(notesURL);
+    await page.unroute(historyURL);
     await button(page, "暂停讨论").click();
     await button(page, "恢复讨论").waitFor();
     assert(await page.getByLabel("房间发言").isDisabled());

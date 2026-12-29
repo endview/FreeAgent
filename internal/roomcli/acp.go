@@ -26,8 +26,14 @@ func (p profile) runSandbox(ctx context.Context, bwrap, prompt string, text *str
 		args = append(args, "--ro-bind-try", path, path)
 	}
 	method := "gemini-api-key"
+	home := p.googleHome
+	if home == "" && p.options.Search != nil {
+		home = p.dir
+	}
+	if home != "" {
+		args = append(args, "--bind", home, "/profile", "--setenv", "HOME", "/profile", "--setenv", "GEMINI_HOME", "/profile")
+	}
 	if p.googleHome != "" {
-		args = append(args, "--bind", p.googleHome, "/profile", "--setenv", "HOME", "/profile", "--setenv", "GEMINI_HOME", "/profile")
 		// Reuse only an already authenticated profile. Never launch OAuth from a review.
 		method = ""
 	}
@@ -43,6 +49,7 @@ func (p profile) runSandbox(ctx context.Context, bwrap, prompt string, text *str
 			return p.google.loginPrompt(ctx, w)
 		}
 		var err error
+		w.searchHome = home
 		*text, err = w.acp(prompt, "/work", "antigravity", method)
 		return err
 	})
@@ -90,15 +97,22 @@ func (w *wire) acp(prompt, cwd, agent, method string) (string, error) {
 	if prompt == "" {
 		return "", nil
 	}
+	if w.options.Search != nil {
+		w.steps = newSearchSteps(w.searchHome, session.SessionID)
+	}
 	if e := w.send(3, "session/prompt", object{"sessionId": session.SessionID, "prompt": []object{{"type": "text", "text": w.instructions() + "\n" + prompt}}}); e != nil {
 		return "", e
 	}
 	w.onInterrupt(func() { _ = w.send(0, "session/cancel", object{"sessionId": session.SessionID}) })
 	var b strings.Builder
-	searchIDs := map[string]bool{}
+	searches := make(map[string]*acpSearchCall)
+	defer func() { w.collectSteps() }()
 	for {
 		msg, e := w.read()
 		if e != nil {
+			if e == ErrProtocol && len(searches) > 0 {
+				return "", w.searchStop()
+			}
 			return "", e
 		}
 		if msg.Method == "session/update" {
@@ -107,7 +121,8 @@ func (w *wire) acp(prompt, cwd, agent, method string) (string, error) {
 				Update    struct {
 					SessionUpdate                         string
 					ToolCallID, Kind, Title, Status, Name string
-					Content                               struct{ Type, Text string }
+					Content                               json.RawMessage
+					RawOutput                             json.RawMessage
 				}
 			}
 			if json.Unmarshal(msg.Params, &v) != nil || v.SessionID != session.SessionID {
@@ -116,49 +131,26 @@ func (w *wire) acp(prompt, cwd, agent, method string) (string, error) {
 			switch v.Update.SessionUpdate {
 			case "tool_call", "tool_call_update":
 				u := v.Update
-				if w.options.Search == nil || u.ToolCallID == "" {
-					return "", ErrUnsafe
-				}
-				if u.SessionUpdate == "tool_call" {
-					if u.Kind != "search" || searchIDs[u.ToolCallID] {
-						return "", ErrUnsafe
-					}
-					searchIDs[u.ToolCallID] = true
-				}
-				if !searchIDs[u.ToolCallID] || u.Kind != "" && u.Kind != "search" {
-					return "", ErrUnsafe
-				}
-				name := strings.ToLower(strings.TrimSpace(u.Name))
-				if name == "" && u.SessionUpdate == "tool_call" {
-					name = strings.ToLower(strings.TrimSpace(u.Title))
-				}
-				switch name {
-				case "search_web", "web_search", "web search", "search web", "google_search", "google search", "websearch":
-				case "":
-					if u.SessionUpdate == "tool_call" {
-						return "", ErrUnsafe
-					}
-				default:
-					return "", ErrUnsafe
-				}
-				if u.Status == "completed" {
-					w.options.Search.Used = true
-					delete(searchIDs, u.ToolCallID)
-				}
-				if u.Status == "failed" {
-					delete(searchIDs, u.ToolCallID)
+				if err := w.updateSearch(searches, u.SessionUpdate == "tool_call", u.ToolCallID, u.Kind, u.Name, u.Title, u.Status, u.Content, u.RawOutput); err != nil {
+					return "", err
 				}
 			case "agent_message_chunk":
-				if v.Update.Content.Type == "text" {
+				if text := acpText(v.Update.Content, false); text != "" {
 					if w.delta != nil {
-						w.delta(v.Update.Content.Text)
+						w.delta(text)
 					}
-					b.WriteString(v.Update.Content.Text)
+					b.WriteString(text)
 				}
 			}
 		} else if msg.Method == "" {
 			var end struct{ StopReason string }
-			if string(msg.ID) != "3" || json.Unmarshal(msg.Result, &end) != nil || end.StopReason != "end_turn" || b.Len() == 0 {
+			if string(msg.ID) != "3" || json.Unmarshal(msg.Result, &end) != nil {
+				return "", ErrProtocol
+			}
+			if end.StopReason != "end_turn" || strings.TrimSpace(b.String()) == "" {
+				if len(searches) > 0 {
+					return "", w.searchStop()
+				}
 				return "", ErrProtocol
 			}
 			return b.String(), nil

@@ -144,9 +144,10 @@ type assistantPin struct {
 	Login             string
 }
 type reviewJob struct {
-	Searched                  bool           `json:"searched,omitempty"`
-	Entrance                  string         `json:"entrance,omitempty"`
-	Limit                     PermissionMode `json:"limit,omitempty"`
+	Search                    *roomcli.SearchProgress `json:"search,omitempty"`
+	Searched                  bool                    `json:"searched,omitempty"`
+	Entrance                  string                  `json:"entrance,omitempty"`
+	Limit                     PermissionMode          `json:"limit,omitempty"`
 	Group, Parent, Seat, Kind string
 	Hash                      string
 	Revision                  int64
@@ -228,7 +229,7 @@ func (t *TaskService) invalidateReviews(ctx context.Context, group string, revis
 	defer rt.Unlock()
 	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	rows, e := store.db.QueryContext(bounded, `UPDATE fa.meta SET value=jsonb_set(document-'answer','{state}','"revoked"')::text
+	rows, e := store.db.QueryContext(bounded, `UPDATE fa.meta SET value=jsonb_set(document-'answer'-'search','{state}','"revoked"')::text
  WHERE starts_with(key,$1) AND (document->>'Revision')::bigint<$2 AND document->>'state' IN ('queued','running','posting') RETURNING key`, reviewPrefix+group+"/", revision)
 	if e != nil {
 		return
@@ -343,18 +344,31 @@ func (t *TaskService) reviewProgress(ctx context.Context, group string, h *coord
 	if len(keys) == 0 {
 		return nil
 	}
-	rows, e := t.core.Store.db.QueryContext(ctx, "SELECT key,document->>'state' FROM fa.meta WHERE key=ANY($1::text[])", keys)
+	_, public := PublicEntryFrom(ctx)
+	rows, e := t.core.Store.db.QueryContext(ctx, `SELECT key,document->>'state',
+	CASE WHEN document ? 'search' AND document->>'Revision'=$2::text AND (NOT $3 OR document->>'Public'='true')
+	THEN jsonb_build_object('completed',document->'search'->'completed','failed',document->'search'->'failed','saved',jsonb_array_length(coalesce(document->'search'->'excerpts','[]'::jsonb))) ELSE '{}'::jsonb END
+	FROM fa.meta WHERE key=ANY($1::text[])`, keys, fmt.Sprint(h.Revision), public)
 	if e != nil {
 		return e
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var key, state string
-		if e = rows.Scan(&key, &state); e != nil {
+		var raw []byte
+		if e = rows.Scan(&key, &state, &raw); e != nil {
 			return e
 		}
 		item := byKey[key]
 		h.Posts[item.index].Progress[item.seat] = state
+		var counts coord.SearchCounts
+		if json.Unmarshal(raw, &counts) == nil && counts.Completed+counts.Failed > 0 && state != "revoked" && state != "stopped" {
+			p := &h.Posts[item.index]
+			if p.Search == nil {
+				p.Search = map[string]coord.SearchCounts{}
+			}
+			p.Search[item.seat] = counts
+		}
 		if state == "running" {
 			rt := &t.core.Store.assist
 			rt.Lock()
@@ -390,7 +404,7 @@ func (t *TaskService) stopAssistant(ctx context.Context, client *mailbox.Client,
 		return nil, ErrPermissionDenied
 	}
 	if j.State == "running" || j.State == "queued" {
-		e := t.core.Store.db.QueryRowContext(ctx, `UPDATE fa.meta SET value=jsonb_set(document,'{state}','"stopped"')::text WHERE key=$1 AND document->>'state' IN ('queued','running') RETURNING document->>'state'`, j.key()).Scan(&j.State)
+		e := t.core.Store.db.QueryRowContext(ctx, `UPDATE fa.meta SET value=jsonb_set(document-'search','{state}','"stopped"')::text WHERE key=$1 AND document->>'state' IN ('queued','running') RETURNING document->>'state'`, j.key()).Scan(&j.State)
 		if e != nil {
 			return nil, ErrApprovalChanged
 		}
@@ -413,7 +427,7 @@ func (t *TaskService) assistantWorker(ctx context.Context) {
 	defer wg.Wait()
 	db := t.core.Store.db
 	// Never replay an interrupted billable process after an Owner restart.
-	if _, err := db.ExecContext(ctx, `UPDATE fa.meta SET value=jsonb_set(value::jsonb,'{state}','"unknown"')::text WHERE starts_with(key,$1) AND document->>'state'='running'`, reviewPrefix); err != nil {
+	if _, err := db.ExecContext(ctx, `UPDATE fa.meta SET value=jsonb_set(document,'{state}',CASE WHEN document ? 'search' THEN '"interrupted"'::jsonb ELSE '"unknown"'::jsonb END)::text WHERE starts_with(key,$1) AND document->>'state'='running'`, reviewPrefix); err != nil {
 		return
 	}
 	for ctx.Err() == nil {
@@ -541,6 +555,16 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 			drv.Options = driverOptions(opts)
 			if input.NativeSearch && !opts.SearchOff {
 				drv.Options.Search = &roomcli.SearchReceipt{}
+				if j.Kind == roomcli.Antigravity {
+					drv.Options.Search.Checkpoint = func(progress roomcli.SearchProgress) error {
+						j.Search = &progress
+						if !transition("running") {
+							return roomcli.ErrCheckpoint
+						}
+						return nil
+					}
+					prompt += "\n如个别搜索失败，使用已有结果完成回答并标明缺口；不要重复搜索同一问题。"
+				}
 				prompt = "可按需使用助手原生网页搜索，优先核实最新信息。只在实际检索后引用来源链接和日期。未联网时不要声称已检索。不可执行其他工具。\n" + prompt
 			}
 			rt := &t.core.Store.assist
@@ -569,6 +593,17 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 		cancel()
 		if e != nil {
 			switch {
+			case errors.Is(e, roomcli.ErrSearchFailed):
+				transition("native_search_failed")
+			case errors.Is(e, roomcli.ErrSearchInterrupted):
+				transition("interrupted")
+			case errors.Is(e, roomcli.ErrCheckpoint):
+				transition("checkpoint_failed")
+			case j.Kind == roomcli.Antigravity && errors.Is(e, roomcli.ErrProtocol):
+				transition("acp_error")
+			case j.Kind == roomcli.Antigravity && errors.Is(e, roomcli.ErrUnsafe):
+				j.Search = nil
+				transition("blocked")
 			case errors.Is(e, roomcli.ErrLogin):
 				transition("login_required")
 			case errors.Is(e, context.DeadlineExceeded):
@@ -603,6 +638,7 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 		transition("sent")
 	} else if mailbox.Is(err, "stale_revision") || mailbox.Is(err, "forbidden") || mailbox.Is(err, "conflict") || mailbox.Is(err, "queue_full") {
 		j.Answer = ""
+		j.Search = nil
 		transition("revoked")
 	}
 }

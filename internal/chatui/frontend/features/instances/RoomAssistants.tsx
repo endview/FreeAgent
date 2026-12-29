@@ -648,6 +648,11 @@ export function RoomAssistants({
 }
 
 export const reviewState: Record<string, string> = {
+  interrupted: "搜索中断，未生成最终回答",
+  native_search_failed: "原生搜索失败，未生成最终回答",
+  acp_error: "助手响应格式异常，未取得最终回答",
+  checkpoint_failed: "保存搜索进度失败",
+  blocked: "已阻止未授权的工具调用",
   login_required: "登录已失效，请在外部助手设置中重新登录",
   search_failed: "检索失败，请检查搜索连接或取消检索重试",
   queued: "排队中",
