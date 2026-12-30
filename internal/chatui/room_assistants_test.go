@@ -289,6 +289,41 @@ func TestRoomAdministratorFirstAssistant(t *testing.T) {
 	if save(true) == 200 {
 		t.Fatal("stale replay")
 	}
+	renewPath := path + "/reauthorize"
+	req := map[string]any{"group_id": group, "revision": g.Revision, "seat": g.Assistants[0].ID}
+	renew := func(method string, want int) harness.AssistantRenewResult {
+		t.Helper()
+		raw, _ := json.Marshal(req)
+		w := f.request(t, method, renewPath, strings.NewReader(string(raw)), headers)
+		if w.Code != want || strings.Contains(w.Body.String(), "Fingerprint") {
+			t.Fatal("renew", w.Code)
+		}
+		var result harness.AssistantRenewResult
+		if want == 200 && json.Unmarshal(w.Body.Bytes(), &result) != nil {
+			t.Fatal("bad response")
+		}
+		return result
+	}
+	if w := f.request(t, "POST", "/api/group-room/assistants/reauthorize", strings.NewReader("{}"), headers); w.Code != 404 {
+		t.Fatal("public local route", w.Code)
+	}
+	p := renew("POST", 200)
+	installReviewFixtures(t)
+	req["confirmed"], req["preview"] = true, p.Preview
+	renew("PUT", 409)
+	delete(req, "confirmed")
+	delete(req, "preview")
+	p = renew("POST", 200)
+	if !p.Changed || p.Preview == "" {
+		t.Fatal("missing binary change")
+	}
+	req["confirmed"], req["preview"] = true, p.Preview
+	renew("PUT", 200)
+	w = f.request(t, "GET", "/api/group-room", nil, nil)
+	var after coord.GroupView
+	if json.Unmarshal(w.Body.Bytes(), &after) != nil || len(after.Assistants) != 1 || after.Assistants[0] != g.Assistants[0] || after.Revision != g.Revision {
+		t.Fatal("changed roster")
+	}
 }
 
 func TestAssistantRoomTwoCLIsAndPublicBoundary(t *testing.T) {
@@ -505,9 +540,27 @@ func TestAssistantPersonalBindings(t *testing.T) {
 		t.Fatal("missing", expected)
 	}
 	send("first", "sent")
+	installReviewFixtures(t)
+	send("upgraded", "authorization_changed")
+	q := harness.AssistantRenewRequest{Group: group, Seat: seats[0].ID, Revision: g.Revision}
+	p, err := tasks.RenewAssistant(ctx, "owner-page", q)
+	if err != nil || !p.Changed || p.Preview == "" || p.Login != "claude" {
+		t.Fatal("missing preview", err)
+	}
+	q.Confirmed, q.Preview = true, p.Preview
+	if _, err = tasks.RenewAssistant(ctx, "other-page", q); err == nil {
+		t.Fatal("cross-page confirmation")
+	}
+	if _, err = tasks.RenewAssistant(ctx, "owner-page", q); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tasks.RenewAssistant(ctx, "owner-page", q); err == nil {
+		t.Fatal("replay")
+	}
+	send("renewed", "sent")
 	manage("claude", "disconnect", "")
 	signIn("claude")
-	send("stale", "unavailable")
+	send("stale", "authorization_changed")
 	manage("claude", "disconnect", "")
 	manage("codex", "disconnect", "")
 }

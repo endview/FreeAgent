@@ -41,6 +41,7 @@ import { RoomMembers, type MemberInfo } from "./RoomMembers";
 import { MemberMark } from "./Avatar";
 import { providers, reviewState, type Assistant } from "./RoomAssistants";
 import { RoomWork } from "./RoomWork";
+import { RenewAssistant } from "./RenewAssistant";
 import { SearchProgress, type SearchCounts } from "./SearchProgress";
 import { SaveRoomDocument, documentName } from "./SaveRoomDocument";
 import { BookOpen, FilePlus2 } from "lucide-react";
@@ -721,6 +722,9 @@ export function RoomChat({
                                 counts={progress}
                               />
                             )}
+                            {["authorization_changed", "unavailable"].includes(
+                              state,
+                            ) && <RenewAssistant group={group} seat={r.id} />}
                             {["queued", "running"].includes(state) ? (
                               <button
                                 type="button"

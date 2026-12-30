@@ -25,6 +25,7 @@ import { loadNavigation } from "@/lib/store/runtime";
 import type { RoomGroup } from "./DiscussionPage";
 import { MemberMark, professional } from "./Avatar";
 import { RoomAccount } from "./RoomAccount";
+import { RenewAssistant } from "./RenewAssistant";
 import {
   MemberOptions,
   maxReminderSeconds,
@@ -561,6 +562,13 @@ export function RoomAssistants({
                       )}
                       {a && (
                         <div className="assistant-options">
+                          {a.id && (
+                            <RenewAssistant
+                              group={base}
+                              seat={a.id}
+                              disabled={!!busy || !!authorizing || !!login}
+                            />
+                          )}
                           <input
                             aria-label={providers[kind] + " 昵称"}
                             value={a.name}
@@ -672,7 +680,8 @@ export const reviewState: Record<string, string> = {
   sent: "已回复",
   expired: "排队超时",
   timeout: "已因超时结束",
-  unavailable: "请检查本机连接",
+  authorization_changed: "助手程序或登录身份已变化，请重新授权",
+  unavailable: "助手连接不可用",
   revoked: "授权已变更或回帖被拒",
   stopped: "已停止",
 };

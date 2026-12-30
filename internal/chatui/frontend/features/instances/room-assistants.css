@@ -211,6 +211,34 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+.assistant-renew-dialog[data-slot="dialog-content"] {
+  max-width: min(416px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
+}
+.assistant-renew-dialog [data-slot="dialog-title"] {
+  padding-inline-end: 24px;
+}
+.assistant-renewal {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.assistant-renewal strong {
+  color: var(--warning);
+  font-weight: 600;
+}
+.assistant-renewal dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+.assistant-renewal dt {
+  color: var(--muted-foreground);
+}
+.assistant-renewal dd {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
 .assistant-overdue {
   display: inline-flex;
   align-items: center;

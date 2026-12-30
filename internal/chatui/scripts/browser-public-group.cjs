@@ -374,6 +374,23 @@ const { chromium } = require("playwright");
       }
     }
     await warning.waitFor({ state: "hidden", timeout: 10000 });
+    simulatedState = "authorization_changed";
+    const authRow = messages.locator(".assistant-progress").filter({hasText:"请重新授权"});
+    await button(authRow,"重新授权").click({timeout:10000});
+    const renewDialog = page.getByRole("dialog", {name:/重新授权/});
+    await button(renewDialog,"确认重新授权").waitFor({timeout:10000});
+    assert(await renewDialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    if (shot) await page.screenshot({path:path.join(shot,"room-reauthorize-mobile.png"),animations:"disabled"});
+    await button(renewDialog,"确认重新授权").click();
+    await authRow.getByText("授权已更新").waitFor({timeout:10000});
+    await page.setViewportSize({width:1280,height:900});
+    await button(authRow,"重新授权").click();
+    await button(renewDialog,"确认重新授权").waitFor();
+    if (shot) await page.screenshot({path:path.join(shot,"room-reauthorize-desktop.png"),animations:"disabled"});
+    await button(renewDialog,"取消").click();
+    await page.setViewportSize({width:375,height:812});
+    simulatedState = "repeated_output";
+    await messages.getByText(/检测到连续重复输出/).waitFor({timeout:10000});
     await page.route(notesURL,route=>route.fulfill({json:{completed:25,failed:1,excerpts:Array.from({length:25},(_,i)=>"示例来源 "+(i+1))}}));
     await page.getByRole("button",{name:/查看摘录/}).click({timeout:10000});
     await page.getByRole("dialog").getByText(/已保存 25 条/).waitFor();

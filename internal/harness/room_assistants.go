@@ -25,7 +25,8 @@ type assistantStream struct {
 	idleWarningAt time.Time
 }
 type assistantRuntime struct {
-	streams map[string]*assistantStream
+	renewals map[string]assistantRenewal
+	streams  map[string]*assistantStream
 	sync.Mutex
 	driver   assistantDriver
 	google   *roomcli.Google
@@ -142,6 +143,7 @@ const reviewPrefix = "coordination/assistant-job/"
 func profileKey(group, id string) string { return "coordination/assistant-profile/" + group + "/" + id }
 
 type assistantPin struct {
+	Version           string `json:"Version,omitempty"`
 	WebAccount        bool
 	Kind, Fingerprint string
 	Google            bool
@@ -211,7 +213,7 @@ func (t *TaskService) saveAssistants(ctx context.Context, client *mailbox.Client
 				return nil, roomcli.ErrUnsafe
 			}
 			a.ID = "ext-" + newID()
-			if err = metaWrite(ctx, t.core.Store.db, profileKey(q.GroupID, a.ID), assistantPin{Kind: a.Kind, Fingerprint: status.Fingerprint, Google: google, Login: login, WebAccount: admin && a.Web && login != ""}); err != nil {
+			if err = metaWrite(ctx, t.core.Store.db, profileKey(q.GroupID, a.ID), assistantPin{Kind: a.Kind, Version: status.Version, Fingerprint: status.Fingerprint, Google: google, Login: login, WebAccount: admin && a.Web && login != ""}); err != nil {
 				return nil, err
 			}
 		}
@@ -265,6 +267,7 @@ func (t *TaskService) sendReview(ctx context.Context, client *mailbox.Client, c 
 		return nil, ErrPermissionDenied
 	}
 	var jobs []reviewJob
+	pins := make(map[string]string)
 	digest := coord.ReviewHash(c)
 	for _, r := range c.Recipients {
 		a, ok := coord.Seat(group.Assistants, r.ID)
@@ -275,6 +278,7 @@ func (t *TaskService) sendReview(ctx context.Context, client *mailbox.Client, c 
 		if metaRead(ctx, t.core.Store.db, profileKey(c.Target, a.ID), &pin) != nil || pin.Kind != a.Kind || remote && pin.Login != "" && !pin.WebAccount {
 			return nil, ErrPermissionDenied
 		}
+		pins[a.ID] = pin.Fingerprint
 		j := reviewJob{Group: c.Target, Parent: "group-post-" + c.ID, Seat: a.ID, Kind: a.Kind, Public: remote, Revision: c.Revision, Hash: digest, State: "queued", Created: time.Now().Unix()}
 		if entry, ok := PublicEntryFrom(ctx); ok {
 			j.Entrance = entry.Entrance
@@ -293,6 +297,10 @@ func (t *TaskService) sendReview(ctx context.Context, client *mailbox.Client, c 
 	}
 	defer tx.Rollback()
 	for _, j := range jobs {
+		var fingerprint string
+		if err := tx.QueryRowContext(ctx, "SELECT document->>'Fingerprint' FROM fa.meta WHERE key=$1 FOR SHARE", profileKey(j.Group, j.Seat)).Scan(&fingerprint); err != nil || fingerprint != pins[j.Seat] {
+			return nil, ErrApprovalChanged
+		}
 		raw, _ := json.Marshal(j)
 		if _, e = tx.ExecContext(ctx, "INSERT INTO fa.meta(key,value) VALUES ($1,$2) ON CONFLICT DO NOTHING", j.key(), string(raw)); e != nil {
 			return nil, e
@@ -626,6 +634,8 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 		}
 		if e != nil {
 			switch {
+			case errors.Is(e, roomcli.ErrChanged):
+				transition("authorization_changed")
 			case errors.Is(e, roomcli.ErrIdle):
 				transition("idle_timeout")
 			case errors.Is(e, roomcli.ErrRepeat):

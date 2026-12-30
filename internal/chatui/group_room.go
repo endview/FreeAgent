@@ -136,6 +136,35 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 			s.writeJSON(w, 200, state)
 		}
 		return true
+	case "/api/group-room/assistants/reauthorize":
+		var change harness.AssistantRenewRequest
+		if r.Method != "POST" && r.Method != "PUT" {
+			http.NotFound(w, r)
+			return true
+		}
+		if !s.readBody(w, r, &change) {
+			return true
+		}
+		if change.Confirmed != (r.Method == "PUT") {
+			s.writeError(w, 400, "input", "请先核对助手版本。")
+			return true
+		}
+		result, err := s.tasks.RenewAssistant(r.Context(), clientID, change)
+		switch {
+		case err == nil:
+			s.writeJSON(w, 200, result)
+		case errors.Is(err, harness.ErrPermissionDenied):
+			s.writeError(w, 403, "group_access", "请在建房 Core 以管理员身份操作。")
+		case errors.Is(err, roomcli.ErrAccountBusy), errors.Is(err, roomcli.ErrGoogleBusy):
+			s.writeError(w, 409, "busy", "助手正在处理任务或登录，请稍后重试。")
+		case errors.Is(err, harness.ErrApprovalChanged), errors.Is(err, roomcli.ErrChanged):
+			s.writeError(w, 409, "group_changed", "授权预览已失效或程序发生变化，请重新检测。")
+		case errors.Is(err, roomcli.ErrLogin), errors.Is(err, roomcli.ErrGoogleMissing):
+			s.writeError(w, 409, "assistant_login", "原登录不可用，请先检查助手账号。")
+		default:
+			s.writeError(w, 409, "assistant", "无法验证助手程序或登录状态，原授权未更新。")
+		}
+		return true
 	case "/api/group-room/assistants":
 		if r.Method == "POST" {
 			var probe struct {

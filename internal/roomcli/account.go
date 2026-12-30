@@ -160,23 +160,33 @@ func (p *profile) useAccount(home, id string) {
 	}
 }
 func (a *Account) attach(p *profile, digest string) error {
+	version, id, err := a.binding()
+	if err != nil {
+		return err
+	}
+	if version != digest {
+		return ErrChanged
+	}
+	p.useAccount(filepath.Join(a.directory(), "home"), id)
+	return nil
+}
+func (a *Account) binding() (string, string, error) {
 	dir := a.directory()
 	if !a.exists() {
-		return ErrLogin
+		return "", "", ErrLogin
 	}
 	if !accountDir(a.Root) || !accountDir(dir) || !accountDir(filepath.Join(dir, "home")) {
-		return ErrProfile
+		return "", "", ErrProfile
 	}
 	s, e := os.ReadFile(filepath.Join(dir, "binding"))
 	if e != nil {
-		return ErrProfile
+		return "", "", ErrProfile
 	}
 	version, id, ok := strings.Cut(string(s), ":")
-	if !ok || len(id) != 48 || version != digest {
-		return ErrChanged
+	if !ok || len(id) != 48 || version == "" {
+		return "", "", ErrChanged
 	}
-	p.useAccount(filepath.Join(dir, "home"), id)
-	return nil
+	return version, id, nil
 }
 
 func (a *Account) login(ctx context.Context, att *attempt) error {
