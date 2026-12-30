@@ -117,6 +117,8 @@ func publicRoute(path, method string) (string, bool) {
 		"/api/group-room":                              "GET",
 		"/api/group-room/replies":                      "PUT",
 		"/api/group-room/assistant-search":             "POST",
+		"/api/group-room/assistant-organize":           "POST",
+		"/api/group-room/answer":                       "POST",
 		"/api/group-room/defaults":                     "PUT",
 		"/api/group-room/work":                         "POST",
 		"/api/group-room/admin/assistants":             "POST PUT",

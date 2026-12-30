@@ -311,7 +311,7 @@ func (w *wire) codex(prompt string, check func(string) error) (string, error) {
 				}
 			case "agentMessage":
 				if p.Method == "item/completed" && (v.Item.Phase == "" || v.Item.Phase == "final_answer") {
-					if err := checkAnswer(v.Item.Text); err != nil {
+					if err := inspectAnswer(v.Item.Text, w.output.collect); err != nil {
 						return "", err
 					}
 					text = v.Item.Text

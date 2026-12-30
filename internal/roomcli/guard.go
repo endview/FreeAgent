@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -72,11 +73,16 @@ func (w *wire) emit(text string) error {
 
 // Keep a bounded suffix across arbitrarily split UTF-8 / JSON stream events.
 type outputGuard struct {
-	tail []byte
-	link int
+	tail    []byte
+	link    int
+	collect func(string, string)
+	body    strings.Builder
 }
 
 func (g *outputGuard) add(text string) error {
+	if g.collect != nil {
+		g.body.WriteString(text)
+	}
 	for i := 0; i < len(text); i++ {
 		if len(g.tail) == repeatWindow {
 			g.tail = g.tail[:copy(g.tail, g.tail[repeatWindow/2:])]
@@ -90,6 +96,7 @@ func (g *outputGuard) add(text string) error {
 		case g.link != 0:
 			g.link++
 			if g.link > maxLinkBytes {
+				g.interrupted(g.link, len(text)-i-1)
 				return ErrLongLink
 			}
 		case c == '/':
@@ -99,8 +106,11 @@ func (g *outputGuard) add(text string) error {
 				g.link = 7
 			}
 		}
-		if n%256 == 0 && repeatedSuffix(g.tail) {
-			return ErrRepeat
+		if n%256 == 0 {
+			if size := repeatedSuffix(g.tail); size > 0 {
+				g.interrupted(size, len(text)-i-1)
+				return ErrRepeat
+			}
 		}
 	}
 	return nil
@@ -108,10 +118,11 @@ func (g *outputGuard) add(text string) error {
 
 // Prefix function on the reversed suffix: only flag an exact loop of at
 // least six cycles spanning 1 KiB. Do not match common phrases across gaps.
-func repeatedSuffix(text []byte) bool {
+func repeatedSuffix(text []byte) int {
 	if len(text) < 1024 {
-		return false
+		return 0
 	}
+	match := 0
 	var prefix [repeatWindow]int
 	last := len(text) - 1
 	for i := 1; i <= last; i++ {
@@ -125,18 +136,38 @@ func repeatedSuffix(text []byte) bool {
 		prefix[i] = j
 		size := i + 1
 		if size >= 1024 && size >= 6*(size-j) {
-			return true
+			match = size
 		}
 	}
-	return false
+	return match
 }
 
-func checkAnswer(answer string) error {
-	var g outputGuard
+// Capture only visible text. Exclude the entire matching suffix, including
+// the start of a URL if the repetition began halfway through the link.
+func (g *outputGuard) interrupted(size, remaining int) {
+	if g.collect == nil {
+		return
+	}
+	text := g.body.String()
+	end := len(text) - remaining
+	start := end - max(size, g.link)
+	for start > 0 && !utf8.RuneStart(text[start]) {
+		start--
+	}
+	stop := min(start+512, end)
+	for stop > start && stop < len(text) && !utf8.RuneStart(text[stop]) {
+		stop--
+	}
+	g.collect(strings.ToValidUTF8(text[:start], ""), strings.ToValidUTF8(text[start:stop], ""))
+}
+func checkAnswer(answer string) error { return inspectAnswer(answer, nil) }
+func inspectAnswer(answer string, collect func(string, string)) error {
+	g := outputGuard{collect: collect}
 	if e := g.add(answer); e != nil {
 		return e
 	}
-	if repeatedSuffix(g.tail) {
+	if size := repeatedSuffix(g.tail); size > 0 {
+		g.interrupted(size, 0)
 		return ErrRepeat
 	}
 	return nil

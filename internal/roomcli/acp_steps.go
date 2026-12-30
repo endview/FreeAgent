@@ -55,7 +55,7 @@ func (w *wire) readSteps() {
 		return
 	}
 	for _, entry := range entries {
-		if s.missing == 0 || len(r.Progress.Excerpts) >= 32 {
+		if s.missing == 0 {
 			return
 		}
 		n := entry.Name()

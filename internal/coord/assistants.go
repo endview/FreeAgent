@@ -189,6 +189,12 @@ func assistantCommand(ctx context.Context, tx *sql.Tx, core string, c Command, r
 		}
 		return v, nil, nil
 	}
+	if len(c.Answer) > 0 {
+		if c.Text != "" || len(c.Answer) > MaxAnswerBytes || len(c.Answer) <= 16<<10 {
+			return nil, nil, fail("invalid_message")
+		}
+		c.Text = string(c.Answer)
+	}
 	if strings.TrimSpace(c.Text) == "" {
 		return nil, nil, fail("invalid_message")
 	}

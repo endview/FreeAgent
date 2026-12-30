@@ -428,7 +428,7 @@ func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mai
 				if binding.Text == "" {
 					binding.Text = "本次未取得回复。"
 				}
-				if len(binding.Text) > coord.MaxMaterialBytes || p.Document == nil && len(binding.Text) > 16<<10 {
+				if !r.Group && (len(binding.Text) > coord.MaxMaterialBytes || p.Document == nil && len(binding.Text) > 16<<10) {
 					binding.Text = truncateUTF8Bytes(binding.Text, (16<<10)-32) + "\n[回复已截断]"
 				}
 				for _, target := range append(append([]string{}, r.Members...), room.Owner) {
@@ -448,8 +448,13 @@ func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mai
 				}
 			}
 			var response json.RawMessage
-			if err = client.Coordinate(ctx, coord.Command{Action: "post.append", ID: "reply-" + contentHash([]byte(tasks.CoreID()+post.ID)), Target: room.ID, Parent: post.ID, Text: binding.Text, Targets: binding.Targets, Revision: p.RoomRevision, UsedTools: binding.UsedTools}, &response); err != nil {
-				if (p.UseTools || p.Document != nil) && (mailbox.Is(err, "forbidden") || mailbox.Is(err, "stale_revision")) {
+			reply := coord.Command{Action: "post.append", ID: "reply-" + contentHash([]byte(tasks.CoreID()+post.ID)), Target: room.ID, Parent: post.ID, Text: binding.Text, Targets: binding.Targets, Revision: p.RoomRevision, UsedTools: binding.UsedTools}
+			if r.Group && len(reply.Text) > 16<<10 {
+				reply.Answer = []byte(reply.Text)
+				reply.Text = ""
+			}
+			if err = client.Coordinate(ctx, reply, &response); err != nil {
+				if (p.UseTools || p.Document != nil || len(reply.Answer) > 0) && (mailbox.Is(err, "forbidden") || mailbox.Is(err, "stale_revision") || mailbox.Is(err, "too_large")) {
 					if e := advance(post.Sequence); e != nil {
 						return e
 					}

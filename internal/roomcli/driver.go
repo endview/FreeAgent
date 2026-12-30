@@ -57,6 +57,7 @@ type Status struct {
 	Fingerprint string        `json:"-"`
 }
 type Driver struct {
+	Interrupted func(string, string)
 	// IdleWarningAt reports the next warning time, or zero when the call ends.
 	IdleWarningAt func(time.Time)
 	Options       Options
@@ -66,6 +67,7 @@ type Driver struct {
 	Account       *Account
 }
 type profile struct {
+	interrupted     func(string, string)
 	activity        func()
 	options         Options
 	models          *[]ModelChoice
@@ -190,6 +192,7 @@ func (p profile) process(ctx context.Context, args []string, interact func(*wire
 	w := &wire{in: in, out: scanner, dir: p.dir, pid: cmd.Process.Pid}
 	w.options, w.models, w.delta = p.options, p.models, p.delta
 	w.activity = p.activity
+	w.output.collect = p.interrupted
 	if p.kind == Codex {
 		for _, entry := range p.env {
 			if home, ok := strings.CutPrefix(entry, "CODEX_HOME="); ok {
@@ -358,7 +361,7 @@ func (d Driver) Run(ctx context.Context, kind, fingerprint, prompt string) (stri
 	if err != nil {
 		return "", err
 	}
-	if err := checkAnswer(answer); err != nil {
+	if err := inspectAnswer(answer, d.Interrupted); err != nil {
 		return "", err
 	}
 	return answer, nil
@@ -367,6 +370,7 @@ func (d Driver) Run(ctx context.Context, kind, fingerprint, prompt string) (stri
 func (d Driver) run(ctx context.Context, progress func(), kind, fingerprint, prompt string) (string, error) {
 	p, cleanup, e := resolve(kind)
 	p.activity = progress
+	p.interrupted = d.Interrupted
 	p.google = d.Google
 	p.options, p.delta = d.Options, d.Delta
 	if e != nil {

@@ -573,6 +573,9 @@ func (c *Client) call(ctx context.Context, path string, input, output any) error
 	request.Header.Set("X-FreeAgent-Protocol", Version)
 	if path == "/coordination" {
 		request.Header.Set("X-FreeAgent-Coord-Protocol", "freeagent-coordination-v1")
+		if len(raw) > 512<<10 {
+			request.Header.Set("X-FreeAgent-Long-Reply", "1")
+		}
 	}
 	response, err := c.http.Do(request)
 	if err != nil {

@@ -19,6 +19,35 @@ func TestGroupReminderBounds(t *testing.T) {
 	}
 }
 
+func TestGroupCoreLongAnswer(t *testing.T) {
+	s := fixture(t)
+	ctx := t.Context()
+	gid := s.Mailbox.CoordID
+	if _, err := s.Command(ctx, "A", Command{Action: "group.configure", Target: gid, Members: []string{"B"}, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	parent := command(t, s, "A", Command{Action: "group.send", Target: gid, ID: "question", Revision: 1, Text: "question", Targets: []string{"B"}})
+	body := strings.Repeat("中文报告\n", 5000) + "尾部"
+	write := Command{Action: "post.append", ID: "long-answer", Parent: parent.ID, Target: s.groupRoomID(), Revision: 1, Answer: []byte(body)}
+	for i := 0; i < 2; i++ {
+		if _, err := s.Command(ctx, "B", write); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := Command{Action: "group.web.answer", ID: write.ID, Target: gid, Revision: 1}
+	if _, err := s.Command(ctx, "C", read); !mailbox.Is(err, "forbidden") {
+		t.Fatal("nonmember access", err)
+	}
+	write.Answer = []byte(strings.Replace(body, "尾部", "不同", 1))
+	if _, err := s.Command(ctx, "B", write); !mailbox.Is(err, "conflict") {
+		t.Fatal("changed reply", err)
+	}
+	full, err := s.Command(ctx, "A", read)
+	if err != nil || full.(AnswerPart).Text != body {
+		t.Fatal("wrong body", err)
+	}
+}
+
 func TestGroupReplyDefaults(t *testing.T) {
 	s := fixture(t)
 	ctx := t.Context()

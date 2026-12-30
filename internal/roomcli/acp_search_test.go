@@ -139,4 +139,39 @@ func TestACPStatusOnlySearch(t *testing.T) {
 	if got := strings.Join(w.options.Search.Progress.Excerpts, ""); got != "source text" {
 		t.Fatal("wrong status-only excerpt")
 	}
+	for i := 3; i <= 69; i++ {
+		extra := filepath.Join(home, s.dir, fmt.Sprint(i))
+		if e := os.MkdirAll(extra, 0700); e != nil {
+			t.Fatal(e)
+		}
+		if e := os.WriteFile(filepath.Join(extra, "output.txt"), []byte(fmt.Sprintf("The search for q returned the following summary: result %d", i)), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	s.missing = 67
+	w.readSteps()
+	if len(w.options.Search.Progress.Excerpts) != 68 || s.missing != 0 {
+		t.Fatal("lost status-only search summaries")
+	}
+}
+
+func TestACPRecoveryPreservesResults(t *testing.T) {
+	for _, n := range []int{52, 68, 256} {
+		var updates []string
+		for i := 0; i < n; i++ {
+			id := fmt.Sprintf("lookup-%d", i)
+			updates = append(updates, strings.Replace(acpSearch, "one", id, 1), strings.Replace(acpResult, "one", id, 1))
+		}
+		updates = append(updates, `{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"hidden"}}`, `{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"已完成的部分。"}}`)
+		for i := 0; i < 8; i++ {
+			updates = append(updates, fmt.Sprintf(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":%q}}`, strings.Repeat("循环", 40)))
+		}
+		w := nativeWire(acpFeed(updates...), true)
+		var draft, fragment string
+		w.output.collect = func(a, b string) { draft, fragment = a, b }
+		_, e := w.acp("test", "/work", "antigravity", "")
+		if e != ErrRepeat || draft != "已完成的部分。" || !strings.HasPrefix(fragment, "循环") || len(fragment) > 512 || len(w.options.Search.Progress.Excerpts) != n {
+			t.Fatalf("n=%d draft=%q fragment=%d excerpts=%d err=%v", n, draft, len(fragment), len(w.options.Search.Progress.Excerpts), e)
+		}
+	}
 }

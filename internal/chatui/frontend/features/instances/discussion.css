@@ -554,9 +554,47 @@
   display: flex;
   margin: 0 auto 8px;
 }
+.room-answer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.room-answer-actions button {
+  color: var(--primary);
+  min-height: 40px;
+}
 .room-sources-dialog {
   max-height: 86dvh;
   overflow-y: auto;
+}
+.room-recovery[data-slot="dialog-content"] {
+  display: flex;
+  flex-direction: column;
+  max-width: min(576px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
+}
+.room-recovery-content {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.room-recovery-content > * + * {
+  margin-top: 12px;
+}
+.room-recovery-content .room-source-body {
+  max-height: none;
+  font: inherit;
+}
+.room-recovery-content summary {
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.room-recovery [data-slot="dialog-footer"] {
+  flex: none;
 }
 .room-source-list {
   min-width: 0;

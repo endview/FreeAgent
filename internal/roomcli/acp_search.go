@@ -127,7 +127,7 @@ func (w *wire) updateSearch(calls map[string]*acpSearchCall, start bool, id, kin
 			w.steps.missing++
 			w.readSteps()
 		}
-		if c.text != "" && len(r.Progress.Excerpts) < 32 {
+		if c.text != "" {
 			r.Progress.Excerpts = append(r.Progress.Excerpts, c.text)
 		}
 	case "failed":

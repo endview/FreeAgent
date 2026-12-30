@@ -15,6 +15,8 @@ type SearchReceipt struct {
 }
 
 type SearchProgress struct {
+	Partial   string   `json:"partial,omitempty"`
+	Sample    string   `json:"sample,omitempty"`
 	Completed int      `json:"completed"`
 	Failed    int      `json:"failed"`
 	Excerpts  []string `json:"excerpts,omitempty"`

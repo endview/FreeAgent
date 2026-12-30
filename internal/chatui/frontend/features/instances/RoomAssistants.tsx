@@ -663,6 +663,7 @@ export function RoomAssistants({
 }
 
 export const reviewState: Record<string, string> = {
+  reply_too_large: "回复超出传输限制，未发布",
   idle_timeout: "长时间无响应，已停止",
   repeated_output: "检测到连续重复输出，已停止",
   oversized_link: "检测到超长链接，已停止",

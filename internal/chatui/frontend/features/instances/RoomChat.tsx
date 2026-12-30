@@ -33,7 +33,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Message } from "@/features/messages/Message";
+import { RoomAnswer } from "./RoomAnswer";
 import { Result } from "@/features/settings/shared";
 import { api, APIError } from "@/lib/api/client";
 import type { RoomGroup } from "./DiscussionPage";
@@ -67,6 +67,7 @@ function referenceHosts(text: string) {
 }
 
 type Post = {
+  answer_bytes?: number;
   search?: Record<string, SearchCounts>;
   assistant?: Assistant;
   parent?: string;
@@ -130,6 +131,9 @@ export function RoomChat({
     [error, setError] = useState(""),
     [readError, setReadError] = useState("");
   const [jump, setJump] = useState(false);
+  const [expanded, setExpanded] = useState<Record<string, string | undefined>>(
+    {},
+  );
   const [pinned, setPinned] = useState(true);
   const [wide, setWide] = useState(
     () => matchMedia("(min-width: 1180px)").matches,
@@ -595,6 +599,9 @@ export function RoomChat({
             <ol className="room-transcript" aria-label="房间消息">
               {posts.map((p) => {
                 const me = p.kind !== "agent" && p.owner === group.self;
+                const key = [group.group_id, group.revision, p.id].join(":");
+                const full = group.paused ? undefined : expanded[key];
+                const body = p.answer_bytes ? full : p.text;
                 return (
                   <li key={p.id} className={me ? "room-me" : "room-them"}>
                     {!me && (
@@ -614,23 +621,23 @@ export function RoomChat({
                     )}
                     <div className="room-turn">
                       <div className="room-byline">
-                        {p.kind === "agent" && p.text && (
+                        {p.kind === "agent" && body && (
                           <SaveRoomDocument
                             group={group}
-                            post={p}
+                            post={{ ...p, text: body }}
                             author={p.assistant?.name || label(p.owner)}
                             refresh={async () => {
                               await read();
                             }}
                           />
                         )}
-                        {p.text && (
+                        {body && (
                           <RoomWork
                             group={group}
                             author={
                               p.assistant?.name || (me ? "我" : label(p.owner))
                             }
-                            text={p.text}
+                            text={body}
                             space={group.reply_space}
                             openChat={openChat}
                           />
@@ -668,7 +675,15 @@ export function RoomChat({
                       {p.text && (
                         <div className="room-message-body">
                           {p.kind === "agent" ? (
-                            <Message text={p.text} />
+                            <RoomAnswer
+                              group={group}
+                              post={p}
+                              full={full}
+                              change={(v) => {
+                                follow.current = false;
+                                setExpanded((prev) => ({ ...prev, [key]: v }));
+                              }}
+                            />
                           ) : (
                             <p>{p.text}</p>
                           )}
@@ -716,6 +731,13 @@ export function RoomChat({
                             )}
                             {progress && (
                               <SearchProgress
+                                key={key}
+                                state={state}
+                                name={label(r.id)}
+                                refresh={async () => {
+                                  follow.current = true;
+                                  await read();
+                                }}
                                 group={group}
                                 parent={p.id}
                                 seat={r.id}

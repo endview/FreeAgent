@@ -59,28 +59,31 @@ type GroupView struct {
 }
 
 type SearchCounts struct {
-	Completed int `json:"completed"`
-	Failed    int `json:"failed"`
-	Saved     int `json:"saved"`
+	Partial   bool `json:"partial,omitempty"`
+	Sample    bool `json:"sample,omitempty"`
+	Completed int  `json:"completed"`
+	Failed    int  `json:"failed"`
+	Saved     int  `json:"saved"`
 }
 type GroupPost struct {
-	Waiting    map[string]bool         `json:"waiting,omitempty"`
-	Overdue    map[string]bool         `json:"overdue,omitempty"`
-	Search     map[string]SearchCounts `json:"search,omitempty"`
-	Streams    map[string]string       `json:"streams,omitempty"`
-	Progress   map[string]string       `json:"progress,omitempty"`
-	Recipients []Recipient             `json:"recipients,omitempty"`
-	Author     *Assistant              `json:"assistant,omitempty"`
-	Parent     string                  `json:"parent,omitempty"`
-	Material   *MaterialRef            `json:"material,omitempty"`
-	UseTools   bool                    `json:"use_tools,omitempty"`
-	UsedTools  []string                `json:"used_tools,omitempty"`
-	ID         string                  `json:"id"`
-	Owner      string                  `json:"owner"`
-	Sequence   int64                   `json:"sequence"`
-	Kind       string                  `json:"kind"`
-	Text       string                  `json:"text"`
-	Targets    []string                `json:"targets,omitempty"`
+	AnswerBytes int                     `json:"answer_bytes,omitempty"`
+	Waiting     map[string]bool         `json:"waiting,omitempty"`
+	Overdue     map[string]bool         `json:"overdue,omitempty"`
+	Search      map[string]SearchCounts `json:"search,omitempty"`
+	Streams     map[string]string       `json:"streams,omitempty"`
+	Progress    map[string]string       `json:"progress,omitempty"`
+	Recipients  []Recipient             `json:"recipients,omitempty"`
+	Author      *Assistant              `json:"assistant,omitempty"`
+	Parent      string                  `json:"parent,omitempty"`
+	Material    *MaterialRef            `json:"material,omitempty"`
+	UseTools    bool                    `json:"use_tools,omitempty"`
+	UsedTools   []string                `json:"used_tools,omitempty"`
+	ID          string                  `json:"id"`
+	Owner       string                  `json:"owner"`
+	Sequence    int64                   `json:"sequence"`
+	Kind        string                  `json:"kind"`
+	Text        string                  `json:"text"`
+	Targets     []string                `json:"targets,omitempty"`
 }
 
 type GroupHistory struct {
@@ -116,6 +119,7 @@ func groupHistory(ctx context.Context, tx *sql.Tx, r Record, before int64) (Grou
 		}
 		p.Text, p.Targets, p.Kind = body.Text, body.Targets, body.Kind
 		p.Parent = body.Parent
+		p.AnswerBytes = body.AnswerBytes
 		p.Recipients, p.Author = body.Recipients, body.Author
 		p.Material, p.UseTools, p.UsedTools = body.Material, body.UseTools, body.UsedTools
 		v.Posts = append(v.Posts, p)
@@ -239,6 +243,12 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 			return v, nil, err
 		}
 		return s.groupCommand(ctx, tx, core, Command{Action: "group.get"})
+	case "answer":
+		if !exists || room.Paused {
+			return nil, nil, fail("forbidden")
+		}
+		part, e := readAnswer(ctx, tx, r, c)
+		return part, nil, e
 	case "assistant.check", "assistant.reply", "assistant.library":
 		return assistantCommand(ctx, tx, core, c, r, room, web, op)
 	case "get", "configure":
@@ -436,7 +446,7 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 		if !validID(c.ID) || len(c.ID) > 80 || (strings.TrimSpace(c.Text) == "" && c.Upload == nil && c.MaterialID == "") {
 			return v, nil, fail("invalid_message")
 		}
-		post := Post{UseTools: c.UseRoomTools}
+		post := Post{UseTools: c.UseRoomTools, RoomRevision: r.Revision}
 		if c.Library && (!c.UseRoomTools || len(c.Targets) == 0) {
 			return v, nil, fail("forbidden")
 		}
@@ -446,22 +456,18 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 				return v, nil, fail("invalid_material")
 			}
 			post.Document = doc
-			post.RoomRevision = r.Revision
 		}
 		if op == "assistant.send" {
 			if core != r.Owner || !validRecipients(room, c, web) {
 				return v, nil, fail("forbidden")
 			}
-			post.Recipients, post.PublicOrigin, post.RoomRevision = c.Recipients, web, r.Revision
+			post.Recipients, post.PublicOrigin = c.Recipients, web
 			post.ReviewHash = ReviewHash(c)
 		} else if len(c.Recipients) > 0 {
 			return v, nil, fail("forbidden")
 		}
-		if post.UseTools {
-			if len(c.Targets) == 0 {
-				return v, nil, fail("invalid_message")
-			}
-			post.RoomRevision = r.Revision
+		if post.UseTools && len(c.Targets) == 0 {
+			return v, nil, fail("invalid_message")
 		}
 		post.Material, err = s.materialForPost(ctx, tx, roomID, core, c)
 		if err != nil {

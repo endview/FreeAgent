@@ -225,6 +225,28 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 			q.NamesRevision, q.AvatarRevision = change.NamesRevision, change.AvatarRevision
 			q.GroupID, q.Revision, q.Assistants, q.Confirmed = change.GroupID, change.Revision, *change.Assistants, true
 		}
+	case "/api/group-room/assistant-organize", "/api/group-room/answer":
+		if r.Method != "POST" {
+			http.NotFound(w, r)
+			return true
+		}
+		var request struct {
+			Group     string `json:"group_id"`
+			Revision  int64  `json:"revision"`
+			Post      string `json:"post"`
+			Seat      string `json:"seat,omitempty"`
+			Key       string `json:"request_id,omitempty"`
+			Confirmed bool   `json:"confirmed,omitempty"`
+		}
+		if !s.readBody(w, r, &request) {
+			return true
+		}
+		op = "answer"
+		q.GroupID, q.Revision, q.RequestID = request.Group, request.Revision, request.Post
+		if path == "/api/group-room/assistant-organize" {
+			op = "assistant.organize"
+			q.RequestID, q.SourcePost, q.MemberID, q.Confirmed = request.Key, request.Post, request.Seat, request.Confirmed
+		}
 	case "/api/group-room/assistant-stop", "/api/group-room/assistant-search":
 		if r.Method == "POST" {
 			var stop struct {
