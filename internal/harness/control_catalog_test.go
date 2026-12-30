@@ -37,7 +37,15 @@ func TestControlCatalogCoversPersistentConfigFields(t *testing.T) {
 	for _, entry := range ControlOperationCatalog() {
 		seen[entry.ResourceFamily] = true
 	}
+	// Local password access uses a dedicated administrator decision, not a
+	// model-proposable policy. Check the resource used by that decision.
+	localWeb := (FullAccessReview{Entrance: LocalPassword}).entryResource()
+	if localWeb != "config.local_web" || localWeb == (FullAccessReview{Entrance: NetworkPassword}).entryResource() {
+		t.Fatal("local and public Web permissions must have separate revision resources")
+	}
+	seen[localWeb] = true
 	fieldFamilies := map[string]string{
+		"local_web":  "config.local_web",
 		"delivery":   "config.delivery",
 		"web_search": "config.web_search",
 		"models":     "config.models", "default_model": "config.models", "default_selection": "config.models",
