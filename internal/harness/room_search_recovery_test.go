@@ -13,7 +13,8 @@ import (
 	"time"
 )
 
-func TestRoomSearchRecovery(t *testing.T) {
+func roomReviewFixture(t *testing.T, timeout int) (*TaskService, reviewJob) {
+	t.Helper()
 	ctx := t.Context()
 	a := mailboxCore(t, EchoModel{})
 	dir := filepath.Join(t.TempDir(), "room")
@@ -24,7 +25,7 @@ func TestRoomSearchRecovery(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer box.Close()
+	t.Cleanup(func() { box.Close() })
 	if e = coord.Install(ctx, dir); e != nil {
 		t.Fatal(e)
 	}
@@ -33,7 +34,7 @@ func TestRoomSearchRecovery(t *testing.T) {
 	mux.Handle("/coordination", shared)
 	mux.Handle("/", box)
 	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	if e = os.WriteFile(filepath.Join(dir, "mailbox-discovery.json"), mustJSON(mailbox.Discovery{CoordID: box.CoordID, Origin: srv.URL}), 0600); e != nil {
 		t.Fatal(e)
 	}
@@ -41,6 +42,7 @@ func TestRoomSearchRecovery(t *testing.T) {
 		t.Fatal(e)
 	}
 	seat := coord.Assistant{ID: "ext-" + strings.Repeat("b", 32), Name: "Antigravity", Kind: "agy", Web: true}
+	seat.Options.Timeout = timeout
 	if _, e = shared.Command(ctx, a.CoreID(), coord.Command{Action: "group.assistants", Target: box.CoordID, Assistants: []coord.Assistant{seat}, Enabled: true}); e != nil {
 		t.Fatal(e)
 	}
@@ -49,11 +51,19 @@ func TestRoomSearchRecovery(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	j := reviewJob{Group: box.CoordID, Parent: row.(coord.Record).ID, Seat: seat.ID, Revision: 1, State: "running", Kind: "agy", Hash: coord.ReviewHash(c), Created: time.Now().Unix(), Search: &roomcli.SearchProgress{Completed: 25, Failed: 1}}
+	return a, reviewJob{Group: box.CoordID, Parent: row.(coord.Record).ID, Seat: seat.ID, Revision: 1, State: "queued", Kind: "agy", Hash: coord.ReviewHash(c), Created: time.Now().Unix()}
+}
+
+func TestRoomSearchRecovery(t *testing.T) {
+	ctx := t.Context()
+	a, j := roomReviewFixture(t, 0)
+	j.State = "running"
+	j.RemindAtMS = time.Now().Add(-time.Minute).UnixMilli()
+	j.Search = &roomcli.SearchProgress{Completed: 25, Failed: 1}
 	for i := 0; i < 25; i++ {
 		j.Search.Excerpts = append(j.Search.Excerpts, "test-only evidence")
 	}
-	if e = metaWrite(ctx, a.core.Store.db, j.key(), j); e != nil {
+	if e := metaWrite(ctx, a.core.Store.db, j.key(), j); e != nil {
 		t.Fatal(e)
 	}
 	stop, e := a.StartMailbox(ctx)
@@ -72,7 +82,7 @@ func TestRoomSearchRecovery(t *testing.T) {
 			t.Fatal("leaked search text or replayed turn")
 		}
 		p := h.Posts[0]
-		if p.Progress[j.Seat] == "interrupted" && p.Search[j.Seat].Saved == 25 {
+		if p.Progress[j.Seat] == "interrupted" && !p.Overdue[j.Seat] && p.Search[j.Seat].Saved == 25 {
 			break
 		}
 		if time.Now().After(deadline) {

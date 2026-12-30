@@ -9,6 +9,16 @@ import (
 	"github.com/endview/freeagent/internal/mailbox"
 )
 
+func TestGroupReminderBounds(t *testing.T) {
+	a := Assistant{ID: "ext-11111111111111111111111111111111", Kind: "codex", Name: "Codex"}
+	for seconds, want := range map[int]bool{-1: false, 0: true, 29: false, 30: true, 600: true, 3600: true, 3601: false} {
+		a.Options.Timeout = seconds
+		if validAssistants(Room{}, []Assistant{a}) != want {
+			t.Errorf("unexpected validation for %ds", seconds)
+		}
+	}
+}
+
 func TestGroupReplyDefaults(t *testing.T) {
 	s := fixture(t)
 	ctx := t.Context()

@@ -22,7 +22,7 @@ func (w *wire) claudeReply() (string, error) {
 			Failed                bool `json:"is_error"`
 			Event                 struct {
 				Type  string
-				Delta struct{ Type, Text string }
+				Delta struct{ Type, Text, Thinking string }
 			}
 		}
 		if result != "" || json.Unmarshal(w.out.Bytes(), &reply) != nil {
@@ -44,10 +44,17 @@ func (w *wire) claudeReply() (string, error) {
 						if w.options.Search == nil || b.Name != "WebSearch" && b.Name != "web_search" || b.ID == "" {
 							return "", ErrUnsafe
 						}
-						searchIDs[b.ID] = true
+						if _, seen := searchIDs[b.ID]; !seen {
+							searchIDs[b.ID] = true
+							w.progress()
+						}
 					case "tool_result", "web_search_tool_result":
-						if w.options.Search != nil && searchIDs[b.For] && !b.Failed {
-							w.options.Search.Used = true
+						if w.options.Search != nil && searchIDs[b.For] {
+							searchIDs[b.For] = false
+							w.progress()
+							if !b.Failed {
+								w.options.Search.Used = true
+							}
 						}
 					}
 				}
@@ -61,10 +68,17 @@ func (w *wire) claudeReply() (string, error) {
 				return "", ErrProtocol
 			}
 			result = reply.Result
-		} else if w.delta == nil && w.options.Search == nil {
+		} else if w.delta == nil && w.options.Search == nil && w.idle == nil {
 			return "", ErrProtocol
-		} else if w.delta != nil && reply.Type == "stream_event" && reply.Event.Type == "content_block_delta" && reply.Event.Delta.Type == "text_delta" {
-			w.delta(reply.Event.Delta.Text)
+		} else if reply.Type == "stream_event" && reply.Event.Type == "content_block_delta" {
+			d := reply.Event.Delta
+			if d.Type == "text_delta" {
+				if e := w.emit(d.Text); e != nil {
+					return "", e
+				}
+			} else if d.Type == "thinking_delta" && strings.TrimSpace(d.Thinking) != "" {
+				w.progress()
+			}
 		}
 	}
 	if w.out.Err() != nil || result == "" {
@@ -234,6 +248,7 @@ func (w *wire) codex(prompt string, check func(string) error) (string, error) {
 	}
 	w.onInterrupt(func() { _ = w.send(6, "turn/interrupt", object{"threadId": start.Thread.ID, "turnId": opened.Turn.ID}) })
 	var text string
+	searchEvents := map[string]bool{}
 	for {
 		p, e := w.read()
 		if e != nil {
@@ -253,16 +268,22 @@ func (w *wire) codex(prompt string, check func(string) error) (string, error) {
 					return "", ErrLogin
 				}
 			}
-		case "item/agentMessage/delta":
+		case "item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta":
 			var d struct{ ThreadID, TurnID, Delta string }
-			if w.delta != nil && json.Unmarshal(p.Params, &d) == nil && d.ThreadID == start.Thread.ID && d.TurnID == opened.Turn.ID {
-				w.delta(d.Delta)
+			if json.Unmarshal(p.Params, &d) == nil && d.ThreadID == start.Thread.ID && d.TurnID == opened.Turn.ID {
+				if p.Method == "item/agentMessage/delta" {
+					if e := w.emit(d.Delta); e != nil {
+						return "", e
+					}
+				} else if strings.TrimSpace(d.Delta) != "" {
+					w.progress()
+				}
 			}
 		case "turn/completed", "item/completed", "item/started":
 			var v struct {
 				ThreadID, TurnID string
 				Turn             struct{ ID, Status string }
-				Item             struct{ Type, Phase, Text string }
+				Item             struct{ ID, Type, Phase, Text string }
 			}
 			if json.Unmarshal(p.Params, &v) != nil || v.ThreadID != start.Thread.ID {
 				return "", ErrProtocol
@@ -281,11 +302,18 @@ func (w *wire) codex(prompt string, check func(string) error) (string, error) {
 				if w.options.Search == nil {
 					return "", ErrUnsafe
 				}
+				if key := p.Method + ":" + v.Item.ID; !searchEvents[key] {
+					searchEvents[key] = true
+					w.progress()
+				}
 				if p.Method == "item/completed" {
 					w.options.Search.Used = true
 				}
 			case "agentMessage":
 				if p.Method == "item/completed" && (v.Item.Phase == "" || v.Item.Phase == "final_answer") {
+					if err := checkAnswer(v.Item.Text); err != nil {
+						return "", err
+					}
 					text = v.Item.Text
 				}
 			case "reasoning", "userMessage", "plan", "contextCompaction":

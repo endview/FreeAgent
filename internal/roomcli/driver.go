@@ -64,6 +64,7 @@ type Driver struct {
 	Account  *Account
 }
 type profile struct {
+	idle            *time.Timer
 	options         Options
 	models          *[]ModelChoice
 	delta           func(string)
@@ -135,6 +136,8 @@ func resolve(kind string) (profile, func(), error) {
 }
 
 type wire struct {
+	idle           *time.Timer
+	output         outputGuard
 	searchHome     string
 	steps          *searchSteps
 	options        Options
@@ -184,6 +187,7 @@ func (p profile) process(ctx context.Context, args []string, interact func(*wire
 	scanner.Buffer(nil, 2<<20)
 	w := &wire{in: in, out: scanner, dir: p.dir, pid: cmd.Process.Pid}
 	w.options, w.models, w.delta = p.options, p.models, p.delta
+	w.idle = p.idle
 	if p.kind == Codex {
 		for _, entry := range p.env {
 			if home, ok := strings.CutPrefix(entry, "CODEX_HOME="); ok {
@@ -343,7 +347,24 @@ func (d Driver) Run(ctx context.Context, kind, fingerprint, prompt string) (stri
 	if prompt == "" || fingerprint == "" || !d.Options.Valid(kind) {
 		return "", ErrUnsafe
 	}
+	ctx, idle, stop := watchActivity(ctx)
+	defer stop()
+	answer, err := d.run(ctx, idle, kind, fingerprint, prompt)
+	if context.Cause(ctx) == ErrIdle {
+		return "", ErrIdle
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := checkAnswer(answer); err != nil {
+		return "", err
+	}
+	return answer, nil
+}
+
+func (d Driver) run(ctx context.Context, idle *time.Timer, kind, fingerprint, prompt string) (string, error) {
 	p, cleanup, e := resolve(kind)
+	p.idle = idle
 	p.google = d.Google
 	p.options, p.delta = d.Options, d.Delta
 	if e != nil {
@@ -441,7 +462,7 @@ func (p profile) invoke(ctx context.Context, digest, version, expected, prompt s
 			args = append(args, "--allowedTools", "WebSearch")
 		}
 		args = p.options.claudeFlags(args)
-		if p.delta != nil || p.options.Search != nil {
+		if p.delta != nil || p.options.Search != nil || p.idle != nil {
 			args[3] = "stream-json"
 			args = append(args, "--verbose", "--include-partial-messages")
 		}

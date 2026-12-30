@@ -148,6 +148,15 @@ const { chromium } = require("playwright");
       await button(picker,"加入").click();
       const option=picker.locator("section").filter({hasText:name});
       if(name==="Codex CLI"){
+        const advanced = option.getByText("上下文与高级设置", { exact: true });
+        await advanced.click();
+        const reminder = option.getByLabel("超时提醒（秒）");
+        assert.equal(await reminder.inputValue(), "3600");
+        await reminder.fill("3601");
+        assert(await button(picker, "确认修改").isDisabled());
+        await reminder.fill("3600");
+        assert(await button(picker, "确认修改").isEnabled());
+        await advanced.click();
         await option.getByRole("combobox",{name:"Codex 模型",exact:true}).click();
         await desk.getByRole("option",{name:"gpt-test",exact:true}).click();
         await option.getByRole("combobox",{name:"Codex 思考强度",exact:true}).click();
@@ -301,17 +310,54 @@ const { chromium } = require("playwright");
     );
     if (shot)
       await page.screenshot({ path: path.join(shot, "group-mobile.png") });
-    // Deterministic presentation fixture for a partially interrupted CLI.
+    // Show a running reminder, then an actual interruption on the same post.
     const historyURL="**/api/group-room/posts?**";
     const notesURL="**/api/group-room/assistant-search";
+    let simulatedState = "running";
     await page.route(historyURL,async route=>{
       const response=await route.fetch(),data=await response.json();
       const post=data.posts.find(p=>p.recipients?.length);
       const seat=post.recipients[0].id;
-      post.progress={[seat]:"interrupted"};
+      post.progress = { [seat]: simulatedState };
+      if (simulatedState === "running") {
+        post.overdue = { [seat]: true };
+        post.streams = { [seat]: "正在核对来源：\nhttps://example.org/" + "source".repeat(200) };
+      }
       post.search={[seat]:{completed:25,failed:1,saved:25}};
       await route.fulfill({response,json:data});
     });
+    const warning = messages.getByRole("status").filter({ hasText: "已超时，仍在运行" });
+    await warning.waitFor({ timeout: 10000 });
+    const progress = messages.locator(".assistant-progress").filter({ has: page.locator(".assistant-overdue") });
+    const stopButton = button(progress, "停止");
+    assert(await stopButton.isEnabled());
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      await warning.scrollIntoViewIfNeeded();
+      assert(await progress.locator(".assistant-stream").evaluate(el =>
+        el.scrollWidth <= el.clientWidth + 1 && ["start", "left"].includes(getComputedStyle(el).textAlign)));
+      assert(await page.locator(".room-scroll").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      const stopBounds = await stopButton.boundingBox();
+      assert(stopBounds && stopBounds.x >= 0 && stopBounds.x + stopBounds.width <= width);
+      if (shot) await page.screenshot({ path: path.join(shot, "room-overdue-" + width + ".png"), animations: "disabled" });
+    }
+    for (const [state, label] of [
+      ["idle_timeout", "连续 180 秒无有效进展，已停止"],
+      ["oversized_link", "检测到超长链接，已停止"],
+      ["repeated_output", "检测到连续重复输出，已停止"],
+    ]) {
+      simulatedState = state;
+      const row = messages.locator(".assistant-progress").filter({ hasText: label });
+      await row.waitFor({ timeout: 10000 });
+      assert.equal(await button(row, "停止").count(), 0);
+      assert(await button(row, "重新询问").isVisible());
+      assert(await row.getByRole("button", { name: /查看摘录/ }).isVisible());
+      if (shot && state === "repeated_output") {
+        await row.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(shot, "room-guard.png"), animations: "disabled" });
+      }
+    }
+    await warning.waitFor({ state: "hidden", timeout: 10000 });
     await page.route(notesURL,route=>route.fulfill({json:{completed:25,failed:1,excerpts:Array.from({length:25},(_,i)=>"示例来源 "+(i+1))}}));
     await page.getByRole("button",{name:/查看摘录/}).click({timeout:10000});
     await page.getByRole("dialog").getByText(/已保存 25 条/).waitFor();
@@ -321,6 +367,8 @@ const { chromium } = require("playwright");
     await button(page.getByRole("dialog"),"下载摘录").click();
     assert.match((await savedNotes).suggestedFilename(),/搜索摘录\.txt$/);
     await page.keyboard.press("Escape");
+    simulatedState = "interrupted";
+    await messages.getByText(/搜索中断，未生成最终回答/).waitFor({ timeout: 10000 });
     await page.unroute(notesURL);
     await page.unroute(historyURL);
     await button(page, "暂停讨论").click();

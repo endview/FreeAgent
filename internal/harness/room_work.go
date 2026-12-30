@@ -203,14 +203,8 @@ func (w *roomWorkClient) Generate(ctx context.Context, r ModelRequest, emit func
 		drv.Options.Work = true
 		d = drv
 	}
-	seconds := w.seat.Options.Timeout
-	if seconds == 0 {
-		seconds = 600
-	}
-	bounded, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
-	defer cancel()
 	prompt := workInstructions + w.seat.Options.Role + "\n工具清单：" + string(mustJSON(r.Tools)) + "\n本次任务：" + string(mustJSON(r.Messages[1:]))
-	text, e := d.Run(bounded, w.seat.Kind, w.pin.Fingerprint, prompt)
+	text, e := d.Run(ctx, w.seat.Kind, w.pin.Fingerprint, prompt)
 	if e != nil {
 		return ModelResponse{}, e
 	}

@@ -211,6 +211,24 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+.assistant-overdue {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--warning);
+  background: var(--warning-bg);
+  overflow-wrap: anywhere;
+}
+.assistant-stream {
+  flex-basis: 100%;
+  min-width: 0;
+  max-width: 100%;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .assistant-progress button {
   display: inline-flex;
   align-items: center;

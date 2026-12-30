@@ -25,7 +25,12 @@ import { loadNavigation } from "@/lib/store/runtime";
 import type { RoomGroup } from "./DiscussionPage";
 import { MemberMark, professional } from "./Avatar";
 import { RoomAccount } from "./RoomAccount";
-import { MemberOptions, type Options, type ModelChoice } from "./MemberOptions";
+import {
+  MemberOptions,
+  maxReminderSeconds,
+  type Options,
+  type ModelChoice,
+} from "./MemberOptions";
 import "./room-assistants.css";
 
 export const providers = {
@@ -365,7 +370,7 @@ export function RoomAssistants({
                                     id: "",
                                     avatar: icons[kind],
                                     web: remote,
-                                    options: { history: 50, timeout: 600 },
+                                    options: { history: 50 },
                                   },
                                 ])
                               }
@@ -624,8 +629,10 @@ export function RoomAssistants({
                   draft.some(
                     (a) =>
                       !a.name.trim() ||
-                      (a.options?.timeout ?? 600) < 30 ||
-                      (a.options?.timeout ?? 600) > 600 ||
+                      (a.options?.timeout !== undefined &&
+                        (!Number.isInteger(a.options.timeout) ||
+                          a.options.timeout < 30 ||
+                          a.options.timeout > maxReminderSeconds)) ||
                       (a.options?.history ?? 0) > 50 ||
                       (a.options?.history ?? 0) < 0,
                   )
@@ -648,6 +655,9 @@ export function RoomAssistants({
 }
 
 export const reviewState: Record<string, string> = {
+  idle_timeout: "连续 180 秒无有效进展，已停止",
+  repeated_output: "检测到连续重复输出，已停止",
+  oversized_link: "检测到超长链接，已停止",
   interrupted: "搜索中断，未生成最终回答",
   native_search_failed: "原生搜索失败，未生成最终回答",
   acp_error: "助手响应格式异常，未取得最终回答",
@@ -661,7 +671,7 @@ export const reviewState: Record<string, string> = {
   posting: "正在回帖",
   sent: "已回复",
   expired: "排队超时",
-  timeout: "已超时",
+  timeout: "已因超时结束",
   unavailable: "请检查本机连接",
   revoked: "授权已变更或回帖被拒",
   stopped: "已停止",

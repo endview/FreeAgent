@@ -134,10 +134,14 @@ func (w *wire) acp(prompt, cwd, agent, method string) (string, error) {
 				if err := w.updateSearch(searches, u.SessionUpdate == "tool_call", u.ToolCallID, u.Kind, u.Name, u.Title, u.Status, u.Content, u.RawOutput); err != nil {
 					return "", err
 				}
+			case "agent_thought_chunk":
+				if strings.TrimSpace(acpText(v.Update.Content, false)) != "" {
+					w.progress()
+				}
 			case "agent_message_chunk":
 				if text := acpText(v.Update.Content, false); text != "" {
-					if w.delta != nil {
-						w.delta(text)
+					if e := w.emit(text); e != nil {
+						return "", e
 					}
 					b.WriteString(text)
 				}

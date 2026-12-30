@@ -64,6 +64,7 @@ type SearchCounts struct {
 	Saved     int `json:"saved"`
 }
 type GroupPost struct {
+	Overdue    map[string]bool         `json:"overdue,omitempty"`
 	Search     map[string]SearchCounts `json:"search,omitempty"`
 	Streams    map[string]string       `json:"streams,omitempty"`
 	Progress   map[string]string       `json:"progress,omitempty"`

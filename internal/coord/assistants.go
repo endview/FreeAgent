@@ -24,17 +24,18 @@ type Assistant struct {
 	Paused    bool          `json:"paused,omitempty"`
 }
 type MemberOptions struct {
-	Work      bool   `json:"work,omitempty"`
-	Model     string `json:"model,omitempty"`
-	Effort    string `json:"effort,omitempty"`
-	Mode      string `json:"mode,omitempty"`
-	Tier      string `json:"tier,omitempty"`
-	Budget    int    `json:"budget_usd,omitempty"`
-	Fallback  string `json:"fallback,omitempty"`
-	Role      string `json:"role,omitempty"`
-	Timeout   int    `json:"timeout,omitempty"`
-	History   int    `json:"history,omitempty"`
-	SearchOff bool   `json:"search_off,omitempty"`
+	Work     bool   `json:"work,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Effort   string `json:"effort,omitempty"`
+	Mode     string `json:"mode,omitempty"`
+	Tier     string `json:"tier,omitempty"`
+	Budget   int    `json:"budget_usd,omitempty"`
+	Fallback string `json:"fallback,omitempty"`
+	Role     string `json:"role,omitempty"`
+	// Keep the existing wire key. This is a reminder interval, not a deadline.
+	Timeout   int  `json:"timeout,omitempty"`
+	History   int  `json:"history,omitempty"`
+	SearchOff bool `json:"search_off,omitempty"`
 }
 type Recipient struct {
 	Library      bool   `json:"library,omitempty"`
@@ -60,7 +61,7 @@ func validAssistants(room Room, seats []Assistant) bool {
 	}
 	for i, a := range seats {
 		o := a.Options
-		if o.History < 0 || o.History > 50 || o.Timeout != 0 && (o.Timeout < 30 || o.Timeout > 600) || len(o.Role) > 1024 || len(o.Model) > 128 || len(o.Effort) > 128 || len(o.Mode) > 32 || len(o.Tier) > 32 || len(o.Fallback) > 128 {
+		if o.History < 0 || o.History > 50 || o.Timeout != 0 && (o.Timeout < 30 || o.Timeout > 3600) || len(o.Role) > 1024 || len(o.Model) > 128 || len(o.Effort) > 128 || len(o.Mode) > 32 || len(o.Tier) > 32 || len(o.Fallback) > 128 {
 			return false
 		}
 		if a.Kind != "codex" && a.Kind != "claude" && a.Kind != "agy" {

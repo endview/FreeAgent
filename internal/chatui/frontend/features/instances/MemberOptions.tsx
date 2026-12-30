@@ -15,6 +15,7 @@ export type Options = {
   work?: boolean;
 };
 export type ModelChoice = { id: string; name: string; efforts?: string[] };
+export const maxReminderSeconds = 3600;
 
 export function MemberOptions({
   a,
@@ -111,12 +112,12 @@ export function MemberOptions({
             />
           </label>
           <label>
-            超时（秒）
+            超时提醒（秒）
             <input
               type="number"
               min={30}
-              max={600}
-              value={o.timeout ?? 600}
+              max={maxReminderSeconds}
+              value={o.timeout ?? maxReminderSeconds}
               onChange={(e) => change({ timeout: Number(e.target.value) })}
             />
           </label>

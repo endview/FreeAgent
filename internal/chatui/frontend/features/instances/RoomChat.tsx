@@ -9,6 +9,7 @@ import {
   Workflow,
   Globe,
   ChevronDown,
+  Clock,
   ArrowDown,
   ArrowUp,
   AtSign,
@@ -70,6 +71,7 @@ type Post = {
   parent?: string;
   recipients?: { id: string; share?: boolean }[];
   progress?: Record<string, string>;
+  overdue?: Record<string, boolean>;
   streams?: Record<string, string>;
   id: string;
   owner: string;
@@ -696,9 +698,17 @@ export function RoomChat({
                           return null;
                         return (
                           <div className="assistant-progress" key={r.id}>
-                            <span>
-                              {label(r.id)} · {reviewState[state] ?? "状态未知"}
-                            </span>
+                            {state === "running" && p.overdue?.[r.id] ? (
+                              <span className="assistant-overdue" role="status">
+                                <Clock size={14} aria-hidden="true" />
+                                {label(r.id)} · 已超时，仍在运行
+                              </span>
+                            ) : (
+                              <span>
+                                {label(r.id)} ·{" "}
+                                {reviewState[state] ?? "状态未知"}
+                              </span>
+                            )}
                             {progress && (
                               <SearchProgress
                                 group={group}
@@ -706,11 +716,6 @@ export function RoomChat({
                                 seat={r.id}
                                 counts={progress}
                               />
-                            )}
-                            {p.streams?.[r.id] && (
-                              <p className="whitespace-pre-wrap break-words">
-                                {p.streams[r.id]}
-                              </p>
                             )}
                             {["queued", "running"].includes(state) ? (
                               <button
@@ -742,6 +747,11 @@ export function RoomChat({
                                   重新询问
                                 </button>
                               )
+                            )}
+                            {p.streams?.[r.id] && (
+                              <p className="assistant-stream">
+                                {p.streams[r.id]}
+                              </p>
                             )}
                           </div>
                         );

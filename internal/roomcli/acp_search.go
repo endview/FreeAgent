@@ -100,6 +100,9 @@ func (w *wire) updateSearch(calls map[string]*acpSearchCall, start bool, id, kin
 	if c.finished {
 		return nil
 	}
+	if start {
+		w.progress()
+	}
 	if status != "failed" {
 		text := acpText(content, true)
 		if text == "" && len(output) > 0 {
@@ -109,7 +112,11 @@ func (w *wire) updateSearch(calls map[string]*acpSearchCall, start bool, id, kin
 			}
 		}
 		if text != "" {
-			c.text = searchExcerpt(strings.ReplaceAll(text, "\x00", ""))
+			excerpt := searchExcerpt(strings.ReplaceAll(text, "\x00", ""))
+			if excerpt != "" && excerpt != c.text {
+				w.progress()
+			}
+			c.text = excerpt
 		}
 	}
 	switch status {
@@ -131,6 +138,7 @@ func (w *wire) updateSearch(calls map[string]*acpSearchCall, start bool, id, kin
 		return ErrProtocol
 	}
 	c.finished = true
+	w.progress()
 	c.text = ""
 	if r.Checkpoint != nil && r.Checkpoint(r.Progress) != nil {
 		return ErrCheckpoint
