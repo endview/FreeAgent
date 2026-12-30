@@ -54,6 +54,7 @@ func TestCommandGUIAndAttachedClientShareServiceAndHandoff(t *testing.T) {
 	}
 	program, _ := os.Executable()
 	config := harness.DefaultConfig(work)
+	config.Execution.PermissionMode = harness.PermissionFull
 	config.Models = map[string]harness.ModelConfig{"fixture": {Provider: "echo"}}
 	config.DefaultModel = "fixture"
 	config.Commands.Enabled = true

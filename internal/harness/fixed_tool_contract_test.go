@@ -159,6 +159,7 @@ func fixedToolFixture(t *testing.T, entry string, mode PermissionMode) (*Service
 			grantTelegramFixture(t, tasks, TelegramAccessChange{Target: target, Kind: "group", Enabled: true, Members: []string{"telegram:user:7"}})
 		}
 	}
+	core.Config.Execution.PermissionMode = PermissionFull
 	tasks := NewTaskService(core)
 	chat := ""
 	var origin *ChannelRunOrigin

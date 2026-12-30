@@ -121,6 +121,7 @@ func TestPatchUsesSharedAskAndWorkspaceApproval(t *testing.T) {
 				return ModelResponse{Content: "confirmed result"}, nil
 			}))
 			tasks := NewTaskService(service)
+			service.Config.Execution.PermissionMode = PermissionWorkspace
 			chat := conversation(t, service)
 			if err := tasks.SelectPermission(t.Context(), chat, mode, false); err != nil {
 				t.Fatal(err)

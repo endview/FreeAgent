@@ -39,6 +39,7 @@ type ExtensionTrigger struct {
 	AuthorizedBy string `json:"authorized_by"`
 }
 type WakeOpportunity struct {
+	Ticket          *QueueTicket  `json:"ticket,omitempty"`
 	TargetInput     string        `json:"target_input"`
 	Target          ChannelTarget `json:"target"`
 	DeliveryState   string        `json:"delivery_state,omitempty"`
@@ -367,6 +368,9 @@ func (tasks *TaskService) EvaluateWake(ctx context.Context, id string) (result R
 	if o.State != "queued" {
 		return RunResult{Duplicate: true}, nil
 	}
+	if o.Ticket.expired(time.Now()) {
+		return result, tasks.endQueuedWake(ctx, o.ID, "skipped", "queue expired")
+	}
 	if due, e := time.Parse(time.RFC3339Nano, o.NotBefore); e != nil || time.Now().Before(due) {
 		return RunResult{Duplicate: true}, nil
 	}
@@ -602,6 +606,8 @@ func (tasks *TaskService) queueWake(ctx context.Context, o *WakeOpportunity) err
 }
 
 type scheduledOwner struct {
+	window   context.Context
+	notify   func()
 	mu       sync.Mutex
 	id       string
 	tasks    *TaskService
@@ -611,7 +617,7 @@ type scheduledOwner struct {
 	active   bool
 }
 
-func (tasks *TaskService) SetScheduledGenerationOwner(ctx context.Context, dispatch ChannelDispatch) {
+func (tasks *TaskService) SetScheduledGenerationOwner(ctx context.Context, dispatch ChannelDispatch, notify ...func()) {
 	store := tasks.core.Store
 	store.scheduledMu.Lock()
 	defer store.scheduledMu.Unlock()
@@ -619,6 +625,9 @@ func (tasks *TaskService) SetScheduledGenerationOwner(ctx context.Context, dispa
 		return
 	}
 	store.scheduled = &scheduledOwner{id: newID(), tasks: tasks, ctx: ctx, dispatch: dispatch}
+	if len(notify) > 0 {
+		store.scheduled.notify = notify[0]
+	}
 	store.scheduled.configure()
 }
 func (s *scheduledOwner) configure() {
@@ -632,12 +641,14 @@ func (s *scheduledOwner) configure() {
 	if s.cancel != nil {
 		s.cancel()
 		s.cancel = nil
+		s.window = nil
 		s.active = false
 	}
 	if !enabled || s.ctx.Err() != nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
+	s.window = ctx
 	s.cancel = cancel
 	s.active = true
 	go func() {
@@ -693,17 +704,7 @@ func (s *scheduledOwner) tick(ctx context.Context, now time.Time) error {
 			if len(refs) == 0 {
 				continue
 			}
-			o, created, err := s.tasks.ScheduleWake(ctx, r, local.Format("2006-01-02")+"/"+slot, refs, now, false)
-			if err == nil && created && s.dispatch != nil {
-				opID := o.ID
-				_ = s.dispatch(r.ConversationID, func(c context.Context) (RunResult, error) {
-					execCtx, cancel := context.WithCancel(c)
-					defer cancel()
-					stop := context.AfterFunc(ctx, cancel)
-					defer stop()
-					return s.tasks.EvaluateWake(execCtx, opID)
-				})
-			}
+			_, _, _ = s.tasks.ScheduleWake(ctx, r, local.Format("2006-01-02")+"/"+slot, refs, now, false)
 		}
 	}
 	records, err := s.tasks.pendingWakes(ctx)
@@ -714,10 +715,24 @@ func (s *scheduledOwner) tick(ctx context.Context, now time.Time) error {
 		if o.State != "queued" && o.State != "generated" {
 			continue
 		}
+		if due, e := time.Parse(time.RFC3339Nano, o.NotBefore); e != nil || now.Before(due) {
+			continue
+		}
 		if err := s.tasks.wakeAuthorized(ctx, o, now); err != nil {
 			o.State = "cancelled"
 			o.Reason = "opportunity expired or invalid"
 			_ = s.tasks.persistWake(ctx, o)
+			continue
+		}
+		if o.State == "generated" {
+			_ = s.tasks.queueWake(ctx, &o)
+			continue
+		}
+		if s.notify != nil {
+			if err := s.enqueueWake(ctx, o, now); err != nil {
+				return err
+			}
+			s.notify()
 			continue
 		}
 		if s.dispatch != nil {

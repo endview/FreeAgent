@@ -54,7 +54,7 @@ func (tasks *TaskService) prepareCoordinationWrite(ctx context.Context, w coord.
 	}
 	checked.files.Close()
 	permission, err := tasks.SpacePermission(ctx, settings.SpaceID)
-	if err != nil || permission.Mode == PermissionNone {
+	if err != nil || tasks.Config().effectiveSpaceMode(permission.Mode) == PermissionNone {
 		return nil, PreparedTool{}, "", ErrPermissionDenied
 	}
 	profile, err := buildExecutionProfile(tasks.Config(), permission)

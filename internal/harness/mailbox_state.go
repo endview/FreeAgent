@@ -57,6 +57,7 @@ type MailboxResult struct {
 	Truncated  bool              `json:"truncated,omitempty"`
 }
 type MailboxOutgoing struct {
+	PlanID         string         `json:"plan_id,omitempty"`
 	RequestKey     string         `json:"request_key"`
 	ConversationID string         `json:"conversation_id"`
 	Target         string         `json:"target"`

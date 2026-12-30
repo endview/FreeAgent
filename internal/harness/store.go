@@ -29,19 +29,20 @@ var (
 	ErrPinnedLimit   = errors.New("harness: pinned conversation limit reached")
 )
 
-const (
-	storeSchemaVersion = 2
-)
+// StoreSchemaVersion is the format written by a new or fully upgraded Core.
+const StoreSchemaVersion = 3
 
 type Store struct {
 	coreID              string
 	mailboxWorkerMu     sync.Mutex
 	mailboxWorkerActive bool
+	assist              assistantRuntime
 	mailboxLifecycleMu  sync.Mutex
 	mailboxParent       context.Context
 	mailboxStop         func()
 	mailboxRuns         sync.Map // Run ID -> permanent local binding key; ordinary Runs never query it.
 	mailboxSessions     sync.Map
+	memberReviews       sync.Map // parent ID -> live local executor for cancellation
 	adminGuard          atomic.Pointer[administratorGuard]
 	scheduledMu         sync.Mutex
 	scheduled           *scheduledOwner
@@ -63,8 +64,6 @@ type Store struct {
 	owner               processFileLock
 	mu                  sync.Mutex
 	runMu               executionGate
-	modelMu             sync.Mutex
-	modelSlots          chan struct{}
 	closed              bool
 	summaryVerified     map[string]string
 	contextCalibrations map[string]contextCalibration
@@ -200,6 +199,10 @@ func (store *Store) CreateConversation(ctx context.Context, title, workspace str
 }
 
 func (store *Store) CreateConversationInSpace(ctx context.Context, spaceID, title, workspace string) (Conversation, error) {
+	return store.createMemberConversation(ctx, spaceID, title, workspace, "")
+}
+
+func (store *Store) createMemberConversation(ctx context.Context, spaceID, title, workspace, member string) (Conversation, error) {
 	if title == "" || workspace == "" {
 		return Conversation{}, errors.New("harness: title and workspace are required")
 	}
@@ -220,6 +223,11 @@ func (store *Store) CreateConversationInSpace(ctx context.Context, spaceID, titl
 	var defaultID string
 	if err := initializeSpaceCapabilitiesTx(ctx, tx, result.ID, spaceID); err != nil {
 		return Conversation{}, err
+	}
+	if member != "" {
+		if err := metaWrite(ctx, tx, memberLink+result.ID, member); err != nil {
+			return Conversation{}, err
+		}
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT default_conversation_id FROM fa.spaces WHERE id=$1`, spaceID).Scan(&defaultID); err != nil {
 		return Conversation{}, err
@@ -514,6 +522,13 @@ func (store *Store) createRunWithTool(ctx context.Context, conversationID, reque
 		return Run{}, false, ErrActiveRun
 	}
 	var deferred *PendingInput
+	if input.InputRequestID == "" {
+		if saved, e := loadInput(ctx, tx, conversationID, requestKey); e == nil && saved.Ticket != nil {
+			return Run{}, false, ErrRequestKey
+		} else if e != nil && !errors.Is(e, sql.ErrNoRows) {
+			return Run{}, false, e
+		}
+	}
 	if input.InputRequestID != "" {
 		item, e := loadInput(ctx, tx, conversationID, input.InputRequestID)
 		if e != nil {
@@ -521,6 +536,16 @@ func (store *Store) createRunWithTool(ctx context.Context, conversationID, reque
 		}
 		if item.Action != "queue" || item.Status != "pending" || item.Key != requestKey {
 			return Run{}, false, ErrRequestKey
+		}
+		if item.Ticket.expired(time.Now()) {
+			return Run{}, false, ErrForegroundExpired
+		}
+		var paused bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM fa.meta WHERE key=$1 AND value='true')`, "input-paused/"+conversationID).Scan(&paused); err != nil {
+			return Run{}, false, err
+		}
+		if paused {
+			return Run{}, false, ErrQueuePaused
 		}
 		var first string
 		if e := tx.QueryRowContext(ctx, `SELECT (document #>> '{key}') FROM fa.meta WHERE key LIKE $1 AND (document #>> '{action}')='queue' AND (document #>> '{status}')='pending' ORDER BY CAST((document #>> '{message_id}') AS INTEGER) LIMIT 1`, inputPrefix(conversationID)+"%").Scan(&first); e != nil {
@@ -551,9 +576,28 @@ func (store *Store) createRunWithTool(ctx context.Context, conversationID, reque
 		frozen.Channel.InputMessageID, frozen.Channel.HistoryThrough = next, next
 		result.ConfigJSON = string(mustJSON(frozen))
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO fa.runs(`+runColumns+`) VALUES($1,$2,$3,$4,$5,'running','',0,0,'',$6,$7,'')`,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO fa.run_rows(`+runColumns+`) VALUES($1,$2,$3,$4,$5,'running','',0,0,'',$6,$7,'')`,
 		result.ID, conversationID, requestKey, prompt, result.ConfigJSON, result.CreatedAt, result.UpdatedAt); err != nil {
 		return Run{}, false, err
+	}
+	if !maintenance {
+		entry := "local"
+		switch remote, ok := PublicEntryFrom(ctx); {
+		case input.ExtensionTrigger != nil || input.Mailbox != nil:
+			entry = "unspecified"
+		case ok:
+			entry = remote.Entrance
+			if entry != LocalPassword && entry != NetworkPassword {
+				entry = "unspecified"
+			}
+		default:
+			if origin := channelOriginFromJSON(configJSON); origin != nil && origin.InputMessageID > 0 {
+				entry = origin.Source
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES($1,$2)`, "run/entry/"+result.ID, string(mustJSON(entry))); err != nil {
+			return Run{}, false, err
+		}
 	}
 	if input.ExtensionTrigger != nil {
 		trigger := input.ExtensionTrigger
@@ -614,7 +658,7 @@ func (store *Store) createRunWithTool(ctx context.Context, conversationID, reque
 		if err := insertMessage(ctx, tx, result, ModelMessage{Role: "assistant", ToolCalls: []ToolCall{*call}}); err != nil {
 			return Run{}, false, err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO fa.attempts(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'tool',$3,'pending',$4,'')`, newID(), result.ID, call.ID, string(mustJSON(call))); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO fa.attempt_rows(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'tool',$3,'pending',$4,'')`, newID(), result.ID, call.ID, string(mustJSON(call))); err != nil {
 			return Run{}, false, err
 		}
 	}
@@ -816,7 +860,7 @@ func (store *Store) startWorkflow(ctx context.Context, run Run, extensionID, wor
 			return Attempt{}, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO fa.attempts(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'workflow',$3,'dispatched',$4,'')`,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO fa.attempt_rows(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'workflow',$3,'dispatched',$4,'')`,
 		attempt.ID, run.ID, attempt.CallID, string(request)); err != nil {
 		return Attempt{}, err
 	}
@@ -1201,7 +1245,7 @@ func (store *Store) startGuardedModel(ctx context.Context, run Run, request stri
 			return Attempt{}, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO fa.attempts(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'model','','dispatched',$3,'')`, attempt.ID, run.ID, request); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO fa.attempt_rows(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'model','','dispatched',$3,'')`, attempt.ID, run.ID, request); err != nil {
 		return Attempt{}, err
 	}
 	if modelRequest.Recovery != nil {
@@ -1252,7 +1296,7 @@ func (store *Store) saveGuardedModel(ctx context.Context, run Run, attempt Attem
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO fa.attempts(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'tool',$3,'pending',$4,'')`, newID(), run.ID, call.ID, string(raw)); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO fa.attempt_rows(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'tool',$3,'pending',$4,'')`, newID(), run.ID, call.ID, string(raw)); err != nil {
 				return err
 			}
 		}
@@ -1377,7 +1421,7 @@ func (store *Store) startTool(ctx context.Context, run Run, call ToolCall) (Atte
 	}
 	attempt := Attempt{ID: newID(), RunID: run.ID, Kind: "tool", CallID: call.ID,
 		Status: "pending", RequestJSON: string(raw)}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO fa.attempts(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'tool',$3,'pending',$4,'')`,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO fa.attempt_rows(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'tool',$3,'pending',$4,'')`,
 		attempt.ID, run.ID, call.ID, string(raw)); err != nil {
 		return Attempt{}, err
 	}

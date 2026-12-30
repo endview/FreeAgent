@@ -1116,10 +1116,11 @@ function AccessGrant({
             label="该空间权限"
             value={mode}
             options={[
+              ["inherit", "继承 Core"],
               ["none", "仅聊天"],
-              ["ask", "每次询问"],
-              ["workspace", "工作区"],
-              ["full", "Full access"],
+              ["ask", "修改前确认"],
+              ["workspace", "工作区可写"],
+              ["full", "完全访问"],
             ]}
             onChange={setMode}
           />
@@ -1127,7 +1128,9 @@ function AccessGrant({
         <Button
           variant="outline"
           onClick={async () => {
-            if (!window.confirm(`设置此 Telegram 空间权限为 ${mode}？`)) return;
+            if (!window.confirm(mode === "inherit"
+              ? "此 Telegram 空间将跟随 Core 上限变化，包括完全访问。人员权限仍单独生效。确认继承？"
+              : `设置此 Telegram 空间权限为 ${mode}？`)) return;
             try {
               await api("spaces", {
                 kind: "space.set_permission",

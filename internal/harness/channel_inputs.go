@@ -11,19 +11,24 @@ import (
 )
 
 func (s *channelSession) launchInput(ctx context.Context, e channelEvent, input ChannelReceived) error {
+	capacity := false
 	queue := func(run Run, action string) error {
 		command := InputCommand{Action: action, RunID: run.ID, RequestKey: input.origin.RequestKey, Prompt: input.text, Attachments: input.attachments}
 		if action == "queue" {
 			command.RunID = ""
+			command.capacity = capacity
 		}
 		item, err := s.tasks.acceptInput(WithAttachmentIdentity(ctx, "channel:"+e.Person), input.ConversationID, command, RunOptions{channel: input.origin, personID: e.Person})
 		if err != nil {
-			if errors.Is(err, ErrInputQueueFull) {
+			if errors.Is(err, ErrInputQueueFull) || errors.Is(err, ErrForegroundQueueFull) {
 				return errors.Join(errChannelInputRejected, ErrInputQueueFull)
 			}
 			return s.plain(ctx, e, "输入未采用，原文仍保留："+safeError(err))
 		}
 		text := "已排队，将在当前任务正常完成后处理。"
+		if capacity {
+			text = "已排队，正在等待空闲执行位。"
+		}
 		if action == "steer" {
 			text = "收到补充，接下来会处理。"
 			if run.Status == "stopped" || run.Status == "unknown" || run.Status == "limited" {
@@ -73,6 +78,7 @@ func (s *channelSession) launchInput(ctx context.Context, e channelEvent, input 
 	s.mu.Unlock()
 	if dispatch != nil {
 		if err := dispatch(input.ConversationID, call); errors.Is(err, ErrActiveRun) {
+			capacity = errors.Is(err, ErrForegroundFull)
 			return queue(Run{}, "queue")
 		} else {
 			return err
@@ -80,6 +86,7 @@ func (s *channelSession) launchInput(ctx context.Context, e channelEvent, input 
 	}
 	result, err := call(ctx)
 	if errors.Is(err, ErrActiveRun) {
+		capacity = errors.Is(err, ErrForegroundFull)
 		return queue(Run{}, "queue")
 	}
 	if result.Run.ID != "" {

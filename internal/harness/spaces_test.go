@@ -192,6 +192,7 @@ func TestNoneCanChatAndSpacePermissionAppliesToEveryConversation(t *testing.T) {
 
 func TestSpaceAndPersonPermissionsAllCombinations(t *testing.T) {
 	service, _, _ := noneHarness(t, EchoModel{})
+	service.Config.Execution.PermissionMode = PermissionFull
 	tasks := NewTaskService(service)
 	chat := conversation(t, service)
 	person := "telegram:user:12345"
@@ -290,6 +291,7 @@ func TestNoneResponsesDoesNotOfferNativeSearch(t *testing.T) {
 
 func TestAllPermissionPairsGateActualFileEffects(t *testing.T) {
 	service, _, work := noneHarness(t, EchoModel{})
+	service.Config.Execution.PermissionMode = PermissionFull
 	tasks := NewTaskService(service)
 	levels := []PermissionMode{PermissionNone, PermissionAsk, PermissionWorkspace, PermissionFull}
 	for i, space := range levels {

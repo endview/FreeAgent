@@ -12,6 +12,11 @@ import (
 // TestMain points the default keys file at a temporary directory so no Chat
 // UI test can read or write the user's real keys.
 func TestMain(m *testing.M) {
+	name := filepath.Base(os.Args[0])
+	switch name {
+	case "codex", "codex.exe", "claude", "claude.exe":
+		os.Exit(assistantFixture(name[:len(name)-len(filepath.Ext(name))]))
+	}
 	dir, err := os.MkdirTemp("", "freeagent-chatui-keys-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

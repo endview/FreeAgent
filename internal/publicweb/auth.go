@@ -115,6 +115,9 @@ func NewAuth(ctx context.Context, data string, policy func() harness.PublicWebCo
 func (a *Auth) Close()                { a.cancel(); <-a.done }
 func (a *Auth) Done() <-chan struct{} { return a.ctx.Done() }
 func (a *Auth) eventLocked(source, reason string) {
+	if len(a.origin) >= 7 && a.origin[:7] == "http://" {
+		reason = "local_password:" + reason
+	}
 	a.events = append(a.events, Event{At: a.now().UTC().Format(time.RFC3339Nano), Source: source, Reason: reason})
 	if len(a.events) > 256 {
 		a.events = a.events[len(a.events)-256:]

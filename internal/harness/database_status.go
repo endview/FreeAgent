@@ -27,8 +27,8 @@ func (tasks *TaskService) DatabaseStatus(ctx context.Context) (DatabaseStatus, e
 	if err != nil {
 		return DatabaseStatus{}, err
 	}
-	s := DatabaseStatus{Backend: "PostgreSQL", Managed: c.Managed, CoreID: c.CoreID, Schema: storeSchemaVersion}
-	if err := store.db.QueryRowContext(ctx, `SELECT current_setting('server_version'),pg_database_size(current_database())`).Scan(&s.Version, &s.Bytes); err != nil {
+	s := DatabaseStatus{Backend: "PostgreSQL", Managed: c.Managed, CoreID: c.CoreID}
+	if err := store.db.QueryRowContext(ctx, `SELECT current_setting('server_version'),pg_database_size(current_database()),value::integer FROM fa.meta WHERE key='schema/version'`).Scan(&s.Version, &s.Bytes, &s.Schema); err != nil {
 		return s, err
 	}
 	stats := store.db.Stats()

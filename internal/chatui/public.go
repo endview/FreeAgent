@@ -113,15 +113,26 @@ func publicRoute(path, method string) (string, bool) {
 		return "", false
 	}
 	allowed := map[string]string{
-		"/api/instances":                "GET POST",
-		"/api/group-room":               "GET",
-		"/api/group-room/posts":         "GET POST",
-		"/api/group-room/materials":     "GET",
-		"/api/group-room/pause":         "POST",
-		"/api/group-room/member-name":   "PUT",
-		"/api/group-room/member-avatar": "PUT",
-		"/api/conversation-management":  "GET POST",
-		"/api/connect":                  "POST", "/api/client/detach": "POST", "/api/environment": "GET", "/api/events": "GET", "/api/chats": "GET POST", "/api/spaces": "GET POST", "/api/permissions": "GET",
+		"/api/instances":                               "GET POST",
+		"/api/group-room":                              "GET",
+		"/api/group-room/replies":                      "PUT",
+		"/api/group-room/assistant-search":             "POST",
+		"/api/group-room/assistant-organize":           "POST",
+		"/api/group-room/answer":                       "POST",
+		"/api/group-room/defaults":                     "PUT",
+		"/api/group-room/work":                         "POST",
+		"/api/group-room/admin/assistants":             "POST PUT",
+		"/api/group-room/admin/assistants/reauthorize": "POST PUT",
+		"/api/group-room/admin/assistants/account":     "POST",
+		"/api/group-room/admin/assistants/google":      "POST",
+		"/api/group-room/posts":                        "GET POST",
+		"/api/group-room/assistant-stop":               "POST",
+		"/api/group-room/materials":                    "GET",
+		"/api/group-room/pause":                        "POST",
+		"/api/group-room/member-name":                  "PUT",
+		"/api/group-room/member-avatar":                "PUT",
+		"/api/conversation-management":                 "GET POST",
+		"/api/connect":                                 "POST", "/api/client/detach": "POST", "/api/environment": "GET", "/api/events": "GET", "/api/chats": "GET POST", "/api/spaces": "GET POST", "/api/permissions": "GET",
 		"/api/public-settings":       "GET PUT",
 		"/api/permissions/selection": "PUT", "/api/permissions/files": "PUT", "/api/permissions/profile": "PUT", "/api/commands": "GET PUT", "/api/commands/rules": "PUT",
 		"/api/settings": "GET", "/api/settings/permissions": "PATCH", "/api/settings/file-access": "PATCH", "/api/settings/tools": "PATCH", "/api/settings/command-run": "PATCH", "/api/settings/context": "PATCH", "/api/runtime-tools": "GET",
@@ -218,8 +229,27 @@ func (p *PublicServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.denied(w, 403)
 		return
 	}
-	source := ip.Unmap().String()
+	p.serveSession(w, r, c, ip.Unmap().String(), p.origin, false)
+}
+
+func (p *PublicServer) serveSession(w http.ResponseWriter, r *http.Request, c harness.PublicWebConfig, source, origin string, loopback bool) {
 	token := cookieValue(r, publicweb.SessionCookie)
+	detection := cookieValue(r, publicweb.DetectionCookie)
+	if loopback {
+		token = r.Header.Get(webSession)
+		detection = r.Header.Get(webChallenge)
+	}
+	setCookie := func(name, value string, seconds int) {
+		if !loopback {
+			setPublicCookie(w, name, value, seconds)
+			return
+		}
+		header := webSession
+		if name == publicweb.DetectionCookie {
+			header = webChallenge
+		}
+		w.Header().Set(header, value)
+	}
 	s := p.auth.Lookup(token, source, r.UserAgent(), r.Header.Get("X-FreeAgent-Activity") == "1" && r.URL.Path != "/api/events")
 	if !p.auth.Allowed(source, s != nil) {
 		p.denied(w, 403)
@@ -233,20 +263,21 @@ func (p *PublicServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.FileServerFS(Assets()).ServeHTTP(w, r)
 		return
 	}
-	if r.Method != "GET" && r.Header.Get("Origin") != p.origin {
+	if r.Method != "GET" && r.Header.Get("Origin") != origin {
 		p.denied(w, 403)
 		return
 	}
 	if r.URL.Path == "/api/public/session" && r.Method == "GET" {
 		if s == nil {
 			var detect string
+			var err error
 			if c.Security.CookieCheck {
 				detect, err = p.auth.Challenge(source)
 				if err != nil {
 					p.denied(w, 403)
 					return
 				}
-				setPublicCookie(w, publicweb.DetectionCookie, detect, 120)
+				setCookie(publicweb.DetectionCookie, detect, 120)
 			}
 			p.local.writeJSON(w, 200, map[string]any{"public": true, "authenticated": false, "cookie_check": c.Security.CookieCheck})
 			return
@@ -265,13 +296,13 @@ func (p *PublicServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		secret := []byte(body.Password)
 		body.Password = ""
 		defer clear(secret)
-		value, session, err := p.auth.Login(r.Context(), source, r.UserAgent(), cookieValue(r, publicweb.DetectionCookie), body.Username, secret)
-		setPublicCookie(w, publicweb.DetectionCookie, "", -1)
+		value, session, err := p.auth.Login(r.Context(), source, r.UserAgent(), detection, body.Username, secret)
+		setCookie(publicweb.DetectionCookie, "", -1)
 		if err != nil {
 			p.local.writeError(w, 401, "login_failed", "登录失败，请重新打开登录表单后重试。")
 			return
 		}
-		setPublicCookie(w, publicweb.SessionCookie, value, c.AbsoluteHours*3600)
+		setCookie(publicweb.SessionCookie, value, c.AbsoluteHours*3600)
 		p.local.writeJSON(w, 200, map[string]any{"authenticated": true, "csrf": session.CSRF})
 		return
 	}
@@ -284,7 +315,7 @@ func (p *PublicServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/public/logout" && r.Method == "POST" {
-		setPublicCookie(w, publicweb.SessionCookie, "", -1)
+		setCookie(publicweb.SessionCookie, "", -1)
 		p.local.writeJSON(w, 200, map[string]bool{"logged_out": true})
 		p.auth.Logout(token)
 		return
@@ -309,7 +340,7 @@ func (p *PublicServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p.local.adminDecisionFailure(w, err)
 			return
 		}
-		setPublicCookie(w, publicweb.SessionCookie, "", -1)
+		setCookie(publicweb.SessionCookie, "", -1)
 		p.local.writeJSON(w, 200, map[string]bool{"saved": true, "reauthenticate": true})
 		return
 	}
@@ -325,7 +356,7 @@ func (p *PublicServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if body.ID == s.ID {
-			setPublicCookie(w, publicweb.SessionCookie, "", -1)
+			setCookie(publicweb.SessionCookie, "", -1)
 		}
 		p.local.writeJSON(w, 200, map[string]bool{"revoked": true, "reauthenticate": body.ID == s.ID})
 		return
@@ -359,7 +390,7 @@ func (p *PublicServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p.local.writeError(w, 400, "password", err.Error())
 			return
 		}
-		setPublicCookie(w, publicweb.SessionCookie, "", -1)
+		setCookie(publicweb.SessionCookie, "", -1)
 		p.local.writeJSON(w, 200, map[string]bool{"saved": true, "reauthenticate": true})
 		return
 	}
@@ -385,6 +416,9 @@ func (p *PublicServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		parent = harness.WithPublicAdministrator(parent, "public:"+s.ID, source, s.AccountID, func(recent bool) (func(), error) {
 			return p.auth.BeginDecision(s, source, recent)
 		})
+		if loopback {
+			parent = harness.WithLoopbackWebUI(parent)
+		}
 		return harness.WithAttachmentIdentity(parent, "public:"+s.ID)
 	}
 	ctx = context.WithValue(bind(ctx), publicRequestKey{}, publicRequest{s, source})
@@ -396,6 +430,8 @@ func (p *PublicServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Header = r.Header.Clone()
 	r.Header.Del("X-FreeAgent-Key")
 	r.Header.Del("X-FreeAgent-Attach")
+	r.Header.Del(webSession)
+	r.Header.Del(webChallenge)
 	if r.URL.Path == "/api/events" || strings.HasPrefix(r.URL.Path, "/api/attachments") {
 		if !s.AcquireRead() {
 			p.local.writeError(w, 429, "busy", "此会话的并发传输已达上限。")
@@ -517,7 +553,13 @@ func (server *Server) publicSettingsAPI(w http.ResponseWriter, r *http.Request) 
 		active := p != nil && p.socket != nil && p.socket.Active()
 		server.mu.Unlock()
 		restart := config.Enabled && (!active || p == nil || config.Origin != p.started.Origin || config.Socket != p.started.Socket || config.SocketGroup != p.started.SocketGroup)
-		server.writeJSON(w, 200, map[string]any{"config": config, "expected_revisions": settingsRevision(revisions, "config.public_web"), "credential_ready": publicweb.CredentialReady(server.tasks.DataDir()), "listener_active": active, "restart_required": restart})
+		entry, remote := harness.PublicEntryFrom(r.Context())
+		source := entry.Entrance
+		if !remote {
+			source = "owner"
+		}
+		server.writeJSON(w, 200, map[string]any{"config": config, "expected_revisions": settingsRevision(revisions, "config.public_web"), "credential_ready": publicweb.CredentialReady(server.tasks.DataDir()), "listener_active": active, "restart_required": restart,
+			"entrance": source, "local_limit": snapshot.LocalWebPolicy().MaxPermission, "local_origin": server.origin})
 		return true
 	}
 	if (r.URL.Path == "/api/public-password" || r.URL.Path == "/api/admin-account") && r.Method == "POST" {
@@ -551,6 +593,9 @@ func (server *Server) publicSettingsAPI(w http.ResponseWriter, r *http.Request) 
 		p := server.public
 		server.mu.Unlock()
 		var err error
+		if p == nil {
+			p = server.webLogin
+		}
 		if p != nil {
 			err = p.auth.UpdateLocalAccount(update)
 		} else {
@@ -574,6 +619,9 @@ func (server *Server) publicSettingsAPI(w http.ResponseWriter, r *http.Request) 
 	server.mu.Lock()
 	p := server.public
 	server.mu.Unlock()
+	if p == nil {
+		p = server.webLogin
+	}
 	if p == nil {
 		server.writeJSON(w, 200, map[string]any{"active": false, "events": []any{}})
 		return true

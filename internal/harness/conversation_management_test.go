@@ -426,7 +426,7 @@ func TestConversationPurgePreservesUnresolvedEvenWithoutBranch(t *testing.T) {
 	}
 	call := ToolCall{ID: "call", Name: "write_file", Arguments: json.RawMessage(`{"path":"a.txt","content":"x"}`)}
 	a := Attempt{ID: newID(), RunID: result.Run.ID, Kind: "tool", CallID: call.ID, Status: "unknown", RequestJSON: string(mustJSON(call)), ResponseJSON: `{"Content":"unknown"}`}
-	if _, err = core.Store.db.ExecContext(t.Context(), `INSERT INTO fa.attempts(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,$3,$4,$5,$6,$7)`, a.ID, a.RunID, a.Kind, a.CallID, a.Status, a.RequestJSON, a.ResponseJSON); err != nil {
+	if _, err = core.Store.db.ExecContext(t.Context(), `INSERT INTO fa.attempt_rows(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,$3,$4,$5,$6,$7)`, a.ID, a.RunID, a.Kind, a.CallID, a.Status, a.RequestJSON, a.ResponseJSON); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := core.Store.db.BeginTx(t.Context(), nil)

@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "baseline": {
+    "commit": "024a3905c6673e6d89afbbf2809cb291fb2c52a5",
+    "file": "FreeAgent-v9.1.0-dev.10-linux-amd64-portable.tar.gz",
+    "sha256": "6608b9b8b817601cc13f922c4a875b3b0d59e287b29c73ce24b0df6089e41493"
+  },
+  "candidate": null,
+  "seed": 1213,
+  "repetitions": 3,
+  "sample_seconds": 5,
+  "heartbeat_seconds": 30,
+  "limits": {
+    "max_concurrent": null,
+    "min_available_bytes": null,
+    "min_disk_bytes": null,
+    "max_probe_percent": null,
+    "deadline_utc": null
+  },
+  "cases": {
+    "B01": {
+      "seconds": 600
+    },
+    "B02": {
+      "idle_seconds": 900
+    },
+    "B03": {
+      "agents": [
+        1,
+        10,
+        50,
+        100
+      ],
+      "seconds": 300
+    },
+    "B04": {
+      "tasks": [
+        1,
+        4,
+        8,
+        16
+      ]
+    },
+    "B05": {
+      "branches": [
+        2,
+        4
+      ]
+    },
+    "B06": {
+      "cores": [
+        1,
+        2,
+        3,
+        5
+      ]
+    },
+    "B07": {
+      "mentions": [
+        1,
+        2,
+        4
+      ]
+    },
+    "B08": {
+      "messages": [
+        1000,
+        10000,
+        100000
+      ],
+      "files": [
+        1000,
+        10000
+      ]
+    },
+    "B09": {
+      "faults": [
+        "disconnect",
+        "cancel",
+        "disable",
+        "restart"
+      ]
+    },
+    "B10": {
+      "seconds": [
+        1800,
+        28800,
+        86400
+      ]
+    }
+  },
+  "required": [
+    "B01",
+    "B02",
+    "B03",
+    "B04",
+    "B05",
+    "B06:2",
+    "B07",
+    "B09"
+  ]
+}

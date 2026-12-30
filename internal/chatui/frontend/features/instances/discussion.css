@@ -457,6 +457,34 @@
 }
 .room-toolbar {
   gap: 4px;
+  flex-wrap: wrap;
+}
+.room-toolbar .member-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+.room-toolbar .recipient-text {
+  max-width: 130px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.room-toolbar button[aria-label="点名成员"] {
+  min-width: 0;
+  max-width: 100%;
+}
+.room-toolbar button[aria-label="点名成员"]:has(.member-mark) {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.room-toolbar button[aria-label="助手原生搜索"][aria-pressed="true"] {
+  background: transparent;
+  color: var(--primary);
+}
+.room-toolbar .member-mark svg {
+  width: 14px;
+  height: 14px;
 }
 .room-toolbar button {
   min-height: 36px;
@@ -526,9 +554,47 @@
   display: flex;
   margin: 0 auto 8px;
 }
+.room-answer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.room-answer-actions button {
+  color: var(--primary);
+  min-height: 40px;
+}
 .room-sources-dialog {
   max-height: 86dvh;
   overflow-y: auto;
+}
+.room-recovery[data-slot="dialog-content"] {
+  display: flex;
+  flex-direction: column;
+  max-width: min(576px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
+}
+.room-recovery-content {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.room-recovery-content > * + * {
+  margin-top: 12px;
+}
+.room-recovery-content .room-source-body {
+  max-height: none;
+  font: inherit;
+}
+.room-recovery-content summary {
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.room-recovery [data-slot="dialog-footer"] {
+  flex: none;
 }
 .room-source-list {
   min-width: 0;
@@ -612,7 +678,7 @@
   .room-toolbar button {
     padding-inline: 7px;
   }
-  .room-toolbar button:not(.room-send) span {
+  .room-toolbar button:not(.room-send) span:not(.member-mark) {
     display: none;
   }
   .room-toolbar .room-send {

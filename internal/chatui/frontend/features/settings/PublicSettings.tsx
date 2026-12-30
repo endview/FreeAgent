@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ClipboardList } from "lucide-react";
 import { api, remote, setCSRF } from "@/lib/api/client";
 import { clearDrafts, clearFormDraft } from "@/lib/drafts";
-import { resetRuntime } from "@/lib/store/runtime";
+import { loadEnvironment, report, resetRuntime } from "@/lib/store/runtime";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/Choice";
 import {
@@ -46,6 +46,9 @@ interface Config extends Record<string, unknown> {
   security: Security;
 }
 interface PublicInfo {
+  entrance: "local_password" | "network" | "owner";
+  local_limit: string;
+  local_origin: string;
   expected_revisions: Record<string, number>;
   config: Config;
   credential_ready: boolean;
@@ -132,10 +135,28 @@ function Editor({
   return (
     <>
       <p className="settings-intro">
-        启用前需要 HTTPS 反向代理和管理员密码。
+        当前入口：
+        {info.entrance === "local_password"
+          ? "本机密码"
+          : info.entrance === "network"
+            ? "网络 HTTPS"
+            : "本机管理"}
+        {" · "}本机权限上限：{info.local_limit}
       </p>
+      <div className="form-grid">
+        <Field label="服务器本机">
+          <input readOnly value={info.local_origin} />
+        </Field>
+        <Field label="网络地址">
+          <input
+            readOnly
+            value={info.config.enabled ? info.config.origin : "未启用"}
+          />
+        </Field>
+      </div>
       <p className="form-hint">
-        监听：{info.listener_active ? "已启用" : "未启用"} · 密码：
+        网络接口：{info.listener_active ? "已监听，外部可达性待核对" : "未启用"}{" "}
+        · 密码：
         {info.credential_ready ? "已设置" : "尚未设置"}
         {info.restart_required ? " · 需要重启 Owner" : ""}
       </p>
@@ -145,7 +166,10 @@ function Editor({
           event.preventDefault();
           if (
             !window.confirm(
-              "保存以下公网设置？降低权限立即生效，认证变化可能要求重新登录；首次启用和监听变化需要在本机重启 Owner。",
+              (form.max_permission !== info.config.max_permission
+                ? `公网最高权限：${info.config.max_permission} → ${form.max_permission}。影响所有空间的公网请求，不会改变空间权限或提升已有任务的权限。\n`
+                : "") +
+                "保存公网设置？降低权限立即生效，认证变化可能要求重新登录。",
             )
           )
             return;
@@ -168,6 +192,7 @@ function Editor({
               expected_revisions: next.expected_revisions,
             });
             clearFormDraft("public-settings");
+            void loadEnvironment().catch(report);
             setResult(
               next.restart_required
                 ? "设置已保存，请在服务器本机重启 Owner 以启用新监听。"
@@ -181,6 +206,7 @@ function Editor({
             <input
               type="checkbox"
               checked={form.enabled}
+              disabled={remote && !info.config.enabled}
               onChange={(event) =>
                 change({ ...form, enabled: event.target.checked })
               }
@@ -190,6 +216,7 @@ function Editor({
           <Field label="HTTPS 地址">
             <input
               type="url"
+              disabled={remote}
               required={form.enabled}
               value={form.origin}
               onChange={(event) =>
@@ -223,16 +250,16 @@ function Editor({
           </details>
           <Field
             label="公网最高权限"
-            hint="空间与原发起人的权限仍然生效，提高上限需要服务器本机确认。"
+            hint="公网请求取 Core 上限、空间权限与此上限中的最低值。"
           >
             <Choice
               label="公网最高权限"
               value={form.max_permission}
               options={[
                 ["none", "仅聊天"],
-                ["ask", "每次询问"],
-                ["workspace", "工作区"],
-                ["full", "Full access"],
+                ["ask", "修改前确认"],
+                ["workspace", "工作区可写"],
+                ["full", "完全访问"],
               ]}
               onChange={(max_permission) => change({ ...form, max_permission })}
             />

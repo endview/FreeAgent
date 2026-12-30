@@ -44,6 +44,11 @@ jobs:
         working-directory: internal/chatui
       - run: git diff --exit-code -- internal/chatui/dist
       - run: go mod verify
+      - name: Cache PostgreSQL build inputs
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: output/pg-cache
+          key: freeagent-pg-${{ runner.os }}-${{ hashFiles('scripts/prepare-postgres.py', 'scripts/postgres-native-licenses.json') }}
       - name: Prepare Windows PostgreSQL
         if: runner.os == 'Windows'
         run: python scripts/prepare-postgres.py --target windows-amd64 --cache output/pg-cache --out output/postgresql
@@ -65,11 +70,13 @@ jobs:
           archive=$(find bin/repeat-a -maxdepth 1 -name '*.tar.gz')
           digest=$(sha256sum "$archive" | cut -d' ' -f1)
           python scripts/test-linux-portable.py --archive "$archive" --sha256 "$digest" --root /tmp/freeagent-release-check
+          sudo /usr/bin/python3 -B scripts/test-linux-installer.py --archive "$archive" --sha256 "$digest"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: portable-${{ matrix.target }}
           path: |
             bin/repeat-a/*.zip
             bin/repeat-a/*.tar.gz
+            bin/repeat-a/install.sh
             bin/repeat-a/*SUMS.txt
           if-no-files-found: error

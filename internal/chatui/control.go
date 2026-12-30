@@ -68,6 +68,11 @@ func (server *Server) applyDirectControl(ctx context.Context, generation, conver
 	if err != nil {
 		return harness.ControlResult{}, err
 	}
+	var review *harness.FullAccessReview
+	if full, ok := arguments.(harness.FullAccessReview); ok {
+		review = &full
+		arguments = harness.SpaceControlArguments{SpaceID: full.SpaceID, Mode: harness.PermissionFull}
+	}
 	raw, err := json.Marshal(arguments)
 	if err != nil {
 		return harness.ControlResult{}, err
@@ -78,7 +83,7 @@ func (server *Server) applyDirectControl(ctx context.Context, generation, conver
 	}
 	operation, err := control.PlanControlChange(ctx, harness.ControlPlanRequest{
 		Kind: kind, Arguments: raw, Authorization: harness.ControlUserDirect, ConversationID: conversationID,
-		ExpectedRevisions: expected,
+		ExpectedRevisions: expected, FullAccess: review,
 	})
 	if err != nil {
 		return harness.ControlResult{}, err

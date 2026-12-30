@@ -93,6 +93,8 @@ type journal struct {
 type Manager struct {
 	CoreID  string
 	Backend Backend
+	// Optional trusted default on the primary Owner. Never supplied by HTTP.
+	AdminWorkspaceRoot string
 	// Authority returns the current host administrator binding, never a password.
 	Authority func() (string, string, error)
 }
@@ -187,7 +189,7 @@ func (m *Manager) Snapshot(ctx context.Context, a Actor) (Snapshot, error) {
 	}
 	result := Snapshot{Enabled: j.Settings.CoreID == m.CoreID && j.Settings.WorkspaceRoot != "", Local: !a.Public, Revision: j.Settings.Revision, Instances: []View{}, Requests: []Request{}}
 	if a.Public && !j.Settings.PublicEnabled {
-		result.Enabled = false
+		result.Enabled = m.firstAdminRequest(j.Settings, a)
 	}
 	result.Supported = true
 	if err := m.enrollmentSnapshot(path, j, a, rows, &result); err != nil {
@@ -349,6 +351,11 @@ func (m *Manager) boxTarget(op, name string) (Mailbox, error) {
 	return b, nil
 }
 
+func (m *Manager) firstAdminRequest(s Settings, a Actor) bool {
+	return a.Public && a.AccountID != "" && a.Epoch != "" && m.AdminWorkspaceRoot != "" &&
+		s.Revision == 0 && s.CoreID == "" && s.WorkspaceRoot == ""
+}
+
 func (m *Manager) Preview(ctx context.Context, c Command, a Actor) (Request, error) {
 	if a.Public && c.Operation == "disable" {
 		return Request{}, fail("local_only", "停用只限本机管理员")
@@ -364,6 +371,24 @@ func (m *Manager) Preview(ctx context.Context, c Command, a Actor) (Request, err
 		return Request{}, err
 	}
 	defer release()
+	if c.Operation == "create" && m.firstAdminRequest(j.Settings, a) {
+		root, e := fileops.CanonicalPath(m.AdminWorkspaceRoot)
+		if e != nil || root != filepath.Clean(m.AdminWorkspaceRoot) || !filepath.IsAbs(root) || validateWorkspace(root) != nil {
+			return Request{}, fail("workspace", "默认工作区根目录不可用，请检查目录位置和权限")
+		}
+		rows, e := m.Backend.List(ctx)
+		if e != nil || !slices.ContainsFunc(rows, func(v View) bool { return !v.Named && v.CoreID == m.CoreID }) {
+			return Request{}, fail("target", "请从默认 Core 发起创建申请")
+		}
+		if e := os.MkdirAll(root, 0700); e != nil {
+			return Request{}, fail("workspace", "默认工作区根目录不可写")
+		}
+		id, e := fileops.DirectoryIdentity(root)
+		if e != nil {
+			return Request{}, e
+		}
+		j.Settings = Settings{CoreID: m.CoreID, WorkspaceRoot: root, WorkspaceID: id, Revision: 1, PublicEnabled: true}
+	}
 	if j.Settings.WorkspaceRoot == "" || a.Public && !j.Settings.PublicEnabled {
 		return Request{}, fail("disabled", "请先在本机启用主机管理")
 	}
@@ -502,11 +527,14 @@ func (m *Manager) Decide(ctx context.Context, c Command, a Actor) (Request, erro
 		if !r.Public || a.AccountID == "" || a.Epoch == "" || r.AccountID != a.AccountID || r.Epoch != a.Epoch {
 			return Request{}, fail("not_found", "管理请求不存在")
 		}
-		if c.Action != "submit" && (c.Action != "approve" || r.Operation != "create") {
-			return Request{}, fail("local_only", "只有创建申请可以在公网确认；其他决定请在本机办理")
+		if c.Action != "submit" && (c.Action != "approve" || !slices.Contains([]string{"create", "start", "stop"}, r.Operation)) {
+			return Request{}, fail("local_only", "仅支持确认自己的创建、启动和停止请求")
+		}
+		if c.Operation != "" && c.Operation != r.Operation || c.Target != "" && c.Target != r.Target {
+			return Request{}, fail("stale_revision", "操作与原请求不一致")
 		}
 		if c.Action == "approve" && r.Status == "preview" {
-			return Request{}, fail("not_submitted", "请先提交原创建申请")
+			return Request{}, fail("not_submitted", "请先提交原申请")
 		}
 	}
 	if r.Hash != c.Hash || r.Revision != c.Revision {

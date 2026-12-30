@@ -254,7 +254,7 @@ func applyPlanEdit(ctx context.Context, tx *sql.Tx, core *Service, record *colla
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE fa.runs SET prompt=$1,config_json=$2,updated_at=$3 WHERE id=$4`, prompt, snapshot, nowText(), child.RunID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE fa.run_rows SET prompt=$1,config_json=$2,updated_at=$3 WHERE id=$4`, prompt, snapshot, nowText(), child.RunID); err != nil {
 			return err
 		}
 		body, _ := json.Marshal(ModelMessage{Role: "user", Content: prompt})
@@ -300,6 +300,7 @@ func assignmentSnapshot(core *Service, spec ChildSpec, role RoleProfile, parentI
 	}
 	service := NewService(core.Store, config, Adapters{Model: core.Model, Tools: tools, Keys: core.Keys})
 	service.childBudget = &role.Budget
+	service.member = role.Member
 	service.controlToolsDisabled = true
 	service.commandManagementDisabled = true
 	if agentID == "" {

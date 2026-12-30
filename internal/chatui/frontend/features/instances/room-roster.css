@@ -1,0 +1,189 @@
+.group-pane {
+  container-type: inline-size;
+}
+.seat-heading,
+.seat-kind,
+.seat dl div,
+.seat-prefs label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.seat-heading {
+  flex-wrap: wrap;
+}
+.seat-heading h2,
+.seat-heading h3 {
+  margin-right: auto;
+  min-width: 0;
+  font-weight: 600;
+}
+.seat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.seat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--subtle);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+}
+.seat[data-default="true"] {
+  border-color: color-mix(in srgb, var(--primary) 60%, var(--border));
+  background: color-mix(in srgb, var(--accent) 46%, var(--subtle));
+}
+.seat .seat-heading {
+  min-height: 40px;
+  flex-wrap: nowrap;
+}
+.seat h3,
+.seat dd {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.seat h3 {
+  font-size: 17px;
+}
+.seat .seat-settings {
+  width: 36px;
+  min-width: 36px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  border-color: transparent;
+}
+.seat .seat-settings:hover {
+  background: var(--secondary);
+}
+.seat-photo {
+  display: grid;
+  place-items: center;
+  margin: 12px 0;
+}
+.seat-photo :is(.portrait-button, .member-mark) {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+}
+.seat-photo .member-mark svg {
+  width: 40px;
+  height: 40px;
+}
+.seat-photo .portrait-button > svg {
+  opacity: 1;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--subtle);
+  padding: 4px;
+  background: var(--secondary);
+  border-radius: 50%;
+}
+.seat-kind {
+  justify-content: center;
+}
+.seat-kind,
+.seat dl {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.seat dl {
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  margin: 16px 0;
+}
+.seat dt {
+  flex: none;
+}
+.seat dd {
+  margin-left: auto;
+  color: var(--foreground);
+  font-weight: 500;
+}
+.seat > button {
+  margin-top: auto;
+}
+.seat > button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.seat-prefs label {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.seat-prefs svg {
+  color: var(--muted-foreground);
+}
+.seat-prefs input[role="switch"] {
+  appearance: none;
+  width: 38px;
+  height: 22px;
+  margin-left: auto;
+  border-radius: 20px;
+  background: var(--input);
+  cursor: pointer;
+  padding: 3px;
+}
+.seat-prefs input:checked {
+  background: var(--primary);
+}
+.seat-prefs input:after {
+  display: block;
+  content: "";
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--background);
+}
+.seat-prefs input:checked:after {
+  margin-left: auto;
+}
+@container (max-width:850px) {
+  .seat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width:520px) {
+  .seat-grid {
+    gap: 8px;
+  }
+  .seat {
+    padding: 8px;
+  }
+  .seat h3 {
+    font-size: 14px;
+  }
+  .seat .seat-heading {
+    gap: 2px;
+  }
+  .seat .seat-settings {
+    min-width: 28px;
+    width: 28px;
+  }
+  .seat-kind,
+  .seat dl {
+    font-size: 12px;
+  }
+  .seat-photo :is(.portrait-button, .member-mark) {
+    width: 68px;
+    height: 68px;
+  }
+  .seat-heading h2 {
+    width: 100%;
+  }
+  .seat > button {
+    padding-inline: 4px;
+  }
+}
+@container (max-width:284px) {
+  .seat-grid {
+    grid-template-columns: 1fr;
+  }
+}

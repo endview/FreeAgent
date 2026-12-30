@@ -242,7 +242,7 @@ func TestExperienceUnknownEvidenceAndAnalysisSourceIsolation(t *testing.T) {
 	if _, err := tasks.SaveMemory(t.Context(), chat, MemoryMutation{RequestKey: "pin-unselected", Action: "pin", Scope: ref.Scope, EntryID: ref.EntryID, ExpectedRevision: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.Store.db.ExecContext(t.Context(), `INSERT INTO fa.attempts(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'tool','fixture-effect','unknown',$3,$4)`, newID(), source.Run.ID, string(mustJSON(ToolCall{ID: "fixture-effect", Name: "command_run", Arguments: json.RawMessage(`{"command":"synthetic only"}`)})), string(mustJSON(ToolResult{Content: "effect remains UNKNOWN"}))); err != nil {
+	if _, err := core.Store.db.ExecContext(t.Context(), `INSERT INTO fa.attempt_rows(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'tool','fixture-effect','unknown',$3,$4)`, newID(), source.Run.ID, string(mustJSON(ToolCall{ID: "fixture-effect", Name: "command_run", Arguments: json.RawMessage(`{"command":"synthetic only"}`)})), string(mustJSON(ToolResult{Content: "effect remains UNKNOWN"}))); err != nil {
 		t.Fatal(err)
 	}
 	if err := core.Store.FinishRun(t.Context(), source.Run.ID, "failed", "synthetic interrupted effect"); err != nil {

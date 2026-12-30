@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 
 	"github.com/endview/freeagent/internal/postgres"
@@ -56,7 +57,8 @@ func UpgradeConversationStore(ctx context.Context, data, backup string) (returnE
 	if err = db.QueryRowContext(ctx, `SELECT value FROM fa.meta WHERE key='schema/version'`).Scan(&version); err != nil {
 		return err
 	}
-	if version == "2" {
+	current := fmt.Sprint(StoreSchemaVersion)
+	if version == current {
 		return nil
 	}
 	if backup == "" {
@@ -81,22 +83,47 @@ func UpgradeConversationStore(ctx context.Context, data, backup string) (returnE
 		return err
 	}
 	defer tx.Rollback()
+	// The ordinary 15s statement budget is for foreground work. Bound this
+	// offline rewrite separately and compare the exact bytes, not JSONB text.
+	if _, err = tx.ExecContext(ctx, `SET LOCAL statement_timeout='10min';
+		CREATE TEMP TABLE migration_evidence ON COMMIT DROP AS
+		SELECT 'r' AS kind,id,sha256(convert_to(config_json,'UTF8')) AS digest FROM fa.runs
+		UNION ALL SELECT 'a',id,sha256(convert_to(request_json,'UTF8')) FROM fa.attempts`); err != nil {
+		return err
+	}
 	// Schema metadata changes are authorized maintenance, not an unreviewed
 	// edit to user configuration. Preserve the existing control-journal baseline.
 	if _, err = tx.ExecContext(ctx, `ALTER TABLE fa.meta DISABLE TRIGGER z_maintenance_revision`); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, conversationLifecycleSchema); err != nil {
+	if version == "1" {
+		if _, err = tx.ExecContext(ctx, conversationLifecycleSchema); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, evidenceStorageSchema); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE fa.meta SET value='2' WHERE key='schema/version'`); err != nil {
+	var mismatch bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT 1 FROM migration_evidence old FULL JOIN (
+		 SELECT 'r' AS kind,id,sha256(convert_to(config_json,'UTF8')) AS digest FROM fa.runs
+		 UNION ALL SELECT 'a',id,sha256(convert_to(request_json,'UTF8')) FROM fa.attempts
+		) restored USING(kind,id) WHERE old.digest IS DISTINCT FROM restored.digest
+	)`).Scan(&mismatch); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE fa.meta SET value=$1 WHERE key='schema/source'`, contentHash([]byte(postgresSchema+conversationLifecycleSchema))); err != nil {
+	if mismatch {
+		return fmt.Errorf("%w: evidence migration mismatch", ErrStoreFormat)
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE fa.meta SET value=$1 WHERE key='schema/version'`, current); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE fa.meta SET value=$1 WHERE key='schema/source'`, schemaSource(current)); err != nil {
 		return err
 	}
 	// Newly created functions must be callable by the restricted Owner role.
-	if _, err = tx.ExecContext(ctx, `GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA fa TO `+c.User); err != nil {
+	if _, err = tx.ExecContext(ctx, `GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA fa TO `+c.User+`; GRANT SELECT ON ALL SEQUENCES IN SCHEMA fa TO `+c.User+`; GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA fa TO `+c.User); err != nil {
 		return err
 	}
 	// schemaIdentity reads catalog state, so calculate using this transaction.

@@ -137,18 +137,37 @@ func (s PublicSecurityPolicy) AllowsIP(ip string) bool {
 }
 
 type publicEntryKey struct{}
-type PublicEntry struct{ Principal, IP string }
+type PublicEntry struct {
+	Principal, IP string
+	Entrance      string         `json:"entrance,omitempty"`
+	Limit         PermissionMode `json:"limit,omitempty"`
+}
 type publicAdministratorKey struct{}
 type publicAdministrator struct {
-	id    string
-	begin func(bool) (func(), error)
+	id       string
+	begin    func(bool) (func(), error)
+	loopback bool
 }
 
 // WithPublicAdministrator binds the authenticated browser session to its
 // stable account identity and a fresh decision check, without persisting the
 // browser's authorization in a Run snapshot or control journal.
 func WithPublicAdministrator(ctx context.Context, principal, ip, accountID string, begin func(bool) (func(), error)) context.Context {
-	return context.WithValue(WithPublicEntry(ctx, principal, ip), publicAdministratorKey{}, publicAdministrator{accountID, begin})
+	return context.WithValue(WithPublicEntry(ctx, principal, ip), publicAdministratorKey{}, publicAdministrator{id: accountID, begin: begin})
+}
+
+// WithLoopbackWebUI is for an authenticated, restricted password session
+// over the service's private listener. It never enables the public socket.
+func WithLoopbackWebUI(ctx context.Context) context.Context {
+	admin, ok := publicAdministratorFrom(ctx)
+	if !ok {
+		return ctx
+	}
+	admin.loopback = true
+	entry, _ := PublicEntryFrom(ctx)
+	entry.Entrance = LocalPassword
+	ctx = context.WithValue(ctx, publicEntryKey{}, entry)
+	return context.WithValue(ctx, publicAdministratorKey{}, admin)
 }
 
 func publicAdministratorFrom(ctx context.Context) (publicAdministrator, bool) {
@@ -169,7 +188,7 @@ func BeginPublicSettingsDecision(ctx context.Context, recent bool) (func(), erro
 // WithPublicEntry is used only by the authenticated Unix-socket adapter. The
 // value cannot be supplied through RunOptions or a model argument.
 func WithPublicEntry(ctx context.Context, principal, ip string) context.Context {
-	return context.WithValue(ctx, publicEntryKey{}, PublicEntry{principal, ip})
+	return context.WithValue(ctx, publicEntryKey{}, PublicEntry{Principal: principal, IP: ip, Entrance: NetworkPassword})
 }
 func PublicEntryFrom(ctx context.Context) (PublicEntry, bool) {
 	entry, ok := ctx.Value(publicEntryKey{}).(PublicEntry)
@@ -213,27 +232,31 @@ func publicPolicyPreview(before, after PublicWebConfig) string {
 			fmt.Fprintf(&text, "%s: %s -> %s\n", k, a[k], b[k])
 		}
 	}
-	text.WriteString("Reduced permissions/access rules apply to subsequent dispatch immediately. Disable/logout closes readers and retains accepted tasks. Origin/socket changes and first enable require an explicit Owner restart. Raising the remote ceiling requires local confirmation. Credentials and TLS proxy permissions must be configured separately.")
+	text.WriteString("Reduced permissions/access rules apply to subsequent dispatch immediately. Disable/logout closes readers and retains accepted tasks. Origin/socket changes and first enable require an explicit Owner restart. Raising the remote ceiling affects new requests across all spaces. Credentials and TLS proxy permissions must be configured separately.")
 	return text.String()
 }
 
-func validatePublicControl(ctx context.Context, before, after PublicWebConfig) error {
+func validatePublicControl(ctx context.Context, before, after PublicWebConfig, directAdmin bool) error {
 	entry, remote := PublicEntryFrom(ctx)
 	if !remote {
 		return nil
 	}
 	before, after = before.Effective(), after.Effective()
-	if permissionRank(after.MaxPermission) > permissionRank(before.MaxPermission) {
+	if after.Enabled && !before.Enabled || before.Origin != after.Origin || before.Socket != after.Socket || before.SocketGroup != after.SocketGroup {
 		return ErrPublicLocalConfirmation
 	}
-	if after.Enabled && !after.Security.AllowsIP(entry.IP) {
+	if !directAdmin && permissionRank(after.MaxPermission) > permissionRank(before.MaxPermission) {
+		return ErrPublicLocalConfirmation
+	}
+	if entry.Entrance != LocalPassword && after.Enabled && !after.Security.AllowsIP(entry.IP) {
 		return ErrPublicSourceBlocked
 	}
 	return nil
 }
 
 func (service *ControlService) validatePublicOperation(ctx context.Context, record controlRecord) error {
-	if _, remote := PublicEntryFrom(ctx); remote && (record.Operation.LocalApproval || hostSettingsWiden(record, service.core.currentConfig())) {
+	directAdmin := directWebAdministrator(ctx, record.Operation)
+	if _, remote := PublicEntryFrom(ctx); remote && (record.Operation.LocalApproval || settingsRequireLocal(record, service.core.currentConfig(), directAdmin)) {
 		return &LocalSettingsApproval{OperationID: record.Operation.ID, ConversationID: record.Operation.ConversationID}
 	}
 	if entry, remote := PublicEntryFrom(ctx); remote && record.Operation.RemotePrincipal != "" && record.Operation.RemotePrincipal != entry.Principal {
@@ -244,7 +267,7 @@ func (service *ControlService) validatePublicOperation(ctx context.Context, reco
 		if json.Unmarshal(raw, &after) != nil {
 			return ErrControlStaleRevision
 		}
-		return validatePublicControl(ctx, service.core.currentConfig().PublicWeb, after)
+		return validatePublicControl(ctx, service.core.currentConfig().PublicWeb, after, directAdmin && (record.Operation.Kind == ControlSetPublicWeb || record.FullAccess != nil))
 	}
 	return nil
 }
@@ -277,7 +300,6 @@ func (tasks *TaskService) stopPublicCommands(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	policy := tasks.core.currentPublicPolicy()
 	for _, command := range commands {
 		if command.State != "running" && command.State != "stopping" {
 			continue
@@ -290,7 +312,7 @@ func (tasks *TaskService) stopPublicCommands(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if p := snapshot.Permission; p != nil && p.RemoteLimit != "" && permissionRank(policy.MaxPermission) < permissionRank(p.Mode) {
+		if p := snapshot.Permission; p != nil && p.RemoteLimit != "" && permissionRank(tasks.core.entryCeiling(p.Entrance)) < permissionRank(p.Mode) {
 			if _, err := tasks.StopCommand(ctx, command.ID); err != nil {
 				return err
 			}

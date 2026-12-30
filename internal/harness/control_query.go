@@ -22,6 +22,24 @@ type controlStateQuery struct {
 // Read only the requested domain. A normal settings inquiry must never fetch
 // optional extension state or pay for the entire operation schema catalog.
 func (tools *controlTools) readState(ctx context.Context, query controlStateQuery) (ToolResult, error) {
+	if query.Domain == "agents" || query.Operation == ControlManageAgent {
+		s := tools.service
+		if s.restrictedManagement() || s.remoteEntry != nil || s.channel != nil || s.guard != nil || s.member != nil || s.analysisOnly || mailboxRequireLocal(ctx) != nil {
+			return ToolResult{}, ErrPermissionDenied
+		}
+		r, err := roster(ctx, s.Store.db)
+		if err != nil {
+			return ToolResult{}, err
+		}
+		for i := range r.Members {
+			r.Members[i].Role = ""
+		}
+		op, _ := catalogEntry(ControlManageAgent)
+		return ToolResult{Content: string(mustJSON(map[string]any{"roster": r, "operation": op, "role_omitted": true}))}, nil
+	}
+	if query.Domain == "delegates" {
+		return tools.readDelegates(ctx)
+	}
 	if query.Domain == "" {
 		query.Domain = controlDomainForKind(query.Operation)
 	}
@@ -34,7 +52,7 @@ func (tools *controlTools) readState(ctx context.Context, query controlStateQuer
 	}
 	output := map[string]any{}
 	if query.Domain == "conversations" || query.Operation == ControlManageConversations {
-		if tools.service.scopedHistory() {
+		if tools.service.restrictedManagement() {
 			return ToolResult{}, ErrPermissionDenied
 		}
 		if query.View != "" && query.View != "active" && query.View != "trash" {
@@ -55,6 +73,9 @@ func (tools *controlTools) readState(ctx context.Context, query controlStateQuer
 	} else {
 		kinds := []string{}
 		for _, operation := range ControlOperationCatalog() {
+			if operation.Kind == ControlManageAgent && (tools.service.restrictedManagement() || tools.service.channel != nil || tools.service.remoteEntry != nil) {
+				continue
+			}
 			if operation.ModelProposable {
 				kinds = append(kinds, operation.Kind)
 			}
@@ -137,6 +158,17 @@ func (tools *controlTools) readState(ctx context.Context, query controlStateQuer
 		values = map[string]any{"limits": config.Limits, "models": config.Models, "default_model": config.DefaultModel}
 	case "models":
 		values = map[string]any{"models": config.Models, "default_model": config.DefaultModel, "auto": config.Auto}
+		if run.ID != "" && state.CurrentRun != nil && state.CurrentRun.PersonID == "" && !tools.service.restrictedManagement() {
+			chat, err := tools.service.Store.GetConversation(ctx, run.ConversationID)
+			if err != nil {
+				return ToolResult{}, err
+			}
+			output["model_scope"] = map[string]any{
+				"run_model": run.ModelID, "conversation_override": chat.ModelID, "core_default": config.DefaultModel,
+				"conversation_operation": ControlSetConversationModel, "core_operation": ControlSetDefaultModel,
+				"persistent_from_next_run": true, "one_task_only": false,
+			}
+		}
 	case "tools":
 		values = map[string]any{"enabled_tools": config.EnabledTools, "commands": config.Commands, "http": config.HTTP, "web_search": config.WebSearch, "network_mode": config.NetworkMode, "file_scope": config.FileScope}
 	case "extensions":

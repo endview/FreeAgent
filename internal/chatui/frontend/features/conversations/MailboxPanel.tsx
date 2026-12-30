@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Box, Workflow } from "lucide-react";
+import { Box, ListChecks, Workflow } from "lucide-react";
 import { TraceCanvas } from "./TraceCanvas";
 import { api } from "@/lib/api/client";
 import { useRuntime, report, loadSnapshot } from "@/lib/store/runtime";
@@ -22,6 +22,8 @@ interface Result {
   evidence: { path: string; line?: number; offset?: number; text: string }[];
 }
 interface Outgoing {
+  plan_id?: string;
+  cancel?: boolean;
   request_key: string;
   target: string;
   state: string;
@@ -100,6 +102,7 @@ function caption(item: Outgoing) {
       : item.result.state === "abandoned"
         ? "已停止"
         : "失败 · 执行未完成";
+  if (item.cancel) return "已请求取消 · 等待回执";
   return item.started
     ? "进行中 · 执行中"
     : item.delivered
@@ -115,8 +118,8 @@ export function MailboxPanel({
 }: {
   chat: string;
   onOpenChat: (id: string) => void;
-  multi:boolean;
-  closeDelegate:()=>void;
+  multi: boolean;
+  closeDelegate: () => void;
 }) {
   const runtime = useRuntime();
   const [status, setStatus] = useState<Status | null>(null);
@@ -187,13 +190,21 @@ export function MailboxPanel({
       setStatus(
         await command<Status>({ action: "status", conversation_id: chat }),
       );
-      if (action === "summarize") await loadSnapshot(chat);
+      if (action === "summarize" || action === "summarize_plan")
+        await loadSnapshot(chat);
     } catch (error) {
       setError(String(error));
       report(error);
     } finally {
       setBusy(false);
     }
+  }
+  const plans = new Map<string, Outgoing[]>();
+  for (const item of status?.outgoing ?? []) {
+    if (!item.plan_id) continue;
+    const batch = plans.get(item.plan_id) ?? [];
+    batch.push(item);
+    plans.set(item.plan_id, batch);
   }
   return (
     <section className="mailbox-panel" aria-label="Core 委派">
@@ -285,92 +296,105 @@ export function MailboxPanel({
           <code> {warning.run_id.slice(0, 12)}</code>
         </p>
       ))}
-      {status?.outgoing.map((item) => (
-        <article
-          className="mailbox-card"
-          data-delegation={item.request_key}
-          key={item.request_key}
-        >
-          <div className="mailbox-heading">
-            <strong>{item.task.instructions}</strong>
-            <span
-              className={
-                item.result?.state === "completed"
-                  ? "mailbox-success"
-                  : "mailbox-status"
-              }
-            >
-              {caption(item)}
-            </span>
-          </div>
-          <small>
-            交给 {item.target.slice(0, 12)} · {item.request_key.slice(0, 12)}
-          </small>
-          {item.result && (
-            <>
-              <pre>{item.result.text || item.result.reason}</pre>
-              <details>
-                <summary>
-                  实际读取的证据（{item.result.evidence?.length || 0}）
-                </summary>
-                {item.result.evidence?.map((e, i) => (
-                  <blockquote key={i}>
-                    <code>
-                      {e.path}
-                      {e.line ? `:${e.line}` : ` · 字节 ${e.offset || 0}`}
-                    </code>
-                    <pre>{e.text}</pre>
-                  </blockquote>
-                ))}
-              </details>
-            </>
-          )}
-          <div className="mailbox-actions">
-            {!item.result && item.state !== "abandoned" && (
-              <>
+      {status?.outgoing.map((item) => {
+        const plan = item.plan_id && plans.get(item.plan_id);
+        const batch = plan && plan.length > 1 ? plan : undefined;
+        const received =
+          batch
+            ?.filter((task) => task.result)
+            .map((task) => task.request_key) ?? [];
+        return (
+          <div key={item.request_key} className="mailbox-assignment">
+            {batch && batch[0] === item && (
+              <div className="mailbox-heading mailbox-plan">
+                <strong aria-live="polite">
+                  并行核对 · 已收 {received.length}/{batch.length}
+                </strong>
                 <Button
                   variant="outline"
-                  disabled={busy}
-                  onClick={() => void perform("resend", item.request_key)}
+                  disabled={busy || !received.length}
+                  onClick={() =>
+                    void perform("summarize_plan", "", {
+                      plan_id: item.plan_id,
+                      received,
+                    })
+                  }
                 >
-                  重新寄出
+                  <ListChecks size={16} />
+                  {received.length === batch.length
+                    ? "汇总全部结果"
+                    : "汇总已收结果"}
                 </Button>
-                <Button
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => void perform("cancel", item.request_key)}
+              </div>
+            )}
+            <article
+              className="mailbox-card"
+              data-delegation={item.request_key}
+            >
+              <div className="mailbox-heading">
+                <strong>{item.task.instructions}</strong>
+                <span
+                  className={
+                    item.result?.state === "completed"
+                      ? "mailbox-success"
+                      : "mailbox-status"
+                  }
                 >
-                  请求取消
-                </Button>
-                {!item.muted && (
-                  <Button
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => void perform("mute", item.request_key)}
-                  >
-                    不再等待
-                  </Button>
+                  {caption(item)}
+                </span>
+              </div>
+              <small>
+                交给 {item.target.slice(0, 12)} · {item.request_key.slice(-12)}
+                {item.muted && !item.result && " · 不再提醒"}
+              </small>
+              {item.result && (
+                <>
+                  <pre>{item.result.text || item.result.reason}</pre>
+                  <details>
+                    <summary>
+                      实际读取的证据（{item.result.evidence?.length || 0}）
+                    </summary>
+                    {item.result.evidence?.map((e, i) => (
+                      <blockquote key={i}>
+                        <code>
+                          {e.path}
+                          {e.line ? `:${e.line}` : ` · 字节 ${e.offset || 0}`}
+                        </code>
+                        <pre>{e.text}</pre>
+                      </blockquote>
+                    ))}
+                  </details>
+                </>
+              )}
+              <div className="mailbox-actions">
+                {!item.result && !item.cancel && item.state !== "abandoned" && (
+                  <>
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void perform("resend", item.request_key)}
+                    >
+                      重新寄出
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => void perform("cancel", item.request_key)}
+                    >
+                      请求取消
+                    </Button>
+                    {!item.muted && (
+                      <Button
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => void perform("mute", item.request_key)}
+                      >
+                        不再等待
+                      </Button>
+                    )}
+                  </>
                 )}
-              </>
-            )}
-            {!item.result && item.state === "abandoned" && (
-              <Button
-                variant="outline"
-                disabled={busy}
-                onClick={() => void perform("redelegate", item.request_key)}
-              >
-                重新委派
-              </Button>
-            )}
-            {item.result && (
-              <>
-                <Button
-                  disabled={busy}
-                  onClick={() => void perform("summarize", item.request_key)}
-                >
-                  让 A 汇总
-                </Button>
-                {item.result.state !== "completed" && (
+                {!item.result && item.state === "abandoned" && (
                   <Button
                     variant="outline"
                     disabled={busy}
@@ -379,11 +403,34 @@ export function MailboxPanel({
                     重新委派
                   </Button>
                 )}
-              </>
-            )}
+                {item.result && (
+                  <>
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        void perform("summarize", item.request_key)
+                      }
+                    >
+                      {batch ? "仅汇总这份" : "汇总结果"}
+                    </Button>
+                    {item.result.state !== "completed" && (
+                      <Button
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() =>
+                          void perform("redelegate", item.request_key)
+                        }
+                      >
+                        重新委派
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
+            </article>
           </div>
-        </article>
-      ))}
+        );
+      })}
       <details
         onFocusCapture={() => {
           if (settingsRevision === undefined)

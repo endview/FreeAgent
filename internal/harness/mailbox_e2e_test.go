@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/endview/freeagent/internal/apppaths"
+	"github.com/endview/freeagent/internal/coord"
 	"github.com/endview/freeagent/internal/mailbox"
 )
 
@@ -48,6 +49,12 @@ func mailboxCore(t *testing.T, model ModelClient) *TaskService {
 }
 
 func TestMailboxDelegateToTwoCores(t *testing.T) {
+	for _, proposed := range []bool{false, true} {
+		t.Run(map[bool]string{true: "model", false: "manual"}[proposed], func(t *testing.T) { twoCoreReview(t, proposed) })
+	}
+}
+
+func twoCoreReview(t *testing.T, proposed bool) {
 	ctx := t.Context()
 	var calls [3]int
 	labels := []string{"sender", "result-b", "result-c"}
@@ -55,6 +62,13 @@ func TestMailboxDelegateToTwoCores(t *testing.T) {
 	for i := range cores {
 		cores[i] = mailboxCore(t, modelFunc(func(context.Context, ModelRequest, func(string)) (ModelResponse, error) {
 			calls[i]++
+			if proposed && i == 0 && calls[i] == 1 {
+				var work []map[string]string
+				for _, peer := range cores[1:] {
+					work = append(work, map[string]string{"target": peer.CoreID(), "instructions": "review", "materials": "material-" + peer.CoreID()})
+				}
+				return ModelResponse{ToolCalls: []ToolCall{makeCall("review", "delegate_core_task", map[string]any{"assignments": work})}}, nil
+			}
 			return ModelResponse{Content: labels[i]}, nil
 		}))
 	}
@@ -103,6 +117,10 @@ func TestMailboxDelegateToTwoCores(t *testing.T) {
 		if e = core.MailboxConfigure(ctx, set); e != nil {
 			t.Fatal(e)
 		}
+		settings[core.CoreID()] = set
+		if proposed {
+			continue
+		}
 		preview, e := A.MailboxPreview(ctx, chat.ID, core.CoreID(), "review", "material-"+core.CoreID(), "1", "")
 		if e != nil {
 			t.Fatal(e)
@@ -112,8 +130,38 @@ func TestMailboxDelegateToTwoCores(t *testing.T) {
 			t.Fatal(e)
 		}
 		keys[core.CoreID()] = out.RequestKey
-		settings[core.CoreID()] = set
 	}
+	if proposed {
+		A.core.controlToolsActive = true
+		if e := A.SetSpacePermission(ctx, LocalSpaceID, PermissionAsk, false); e != nil {
+			t.Fatal(e)
+		}
+		if _, e := A.CoordinationCommand(ctx, coord.Command{Action: "configure", Enabled: true, Arguments: mustJSON(map[string]any{})}); e != nil {
+			t.Fatal(e)
+		}
+		waiting, e := A.Submit(ctx, chat.ID, "assignment", "delegate reviews")
+		if e != nil || waiting.Run.Status != "waiting_confirmation" {
+			t.Fatal(waiting.Run.Status, e)
+		}
+		decision, e := A.Preview(ctx, waiting.Run.ID)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if before, e := A.MailboxOutgoing(ctx, chat.ID); e != nil || len(before) > 0 {
+			t.Fatal("sent without approval", e)
+		}
+		if _, e := A.Confirm(ctx, waiting.Run.ID, decision, true); e != nil {
+			t.Fatal(e)
+		}
+		out, e := A.MailboxOutgoing(ctx, chat.ID)
+		if e != nil || len(out) != 2 {
+			t.Fatal("approved plan missing", e)
+		}
+		for _, item := range out {
+			keys[item.Target] = item.RequestKey
+		}
+	}
+	beforeReceipt := calls[0]
 	if keys[cores[1].CoreID()] == keys[cores[2].CoreID()] {
 		t.Fatal("delegations shared a request key")
 	}
@@ -150,7 +198,7 @@ func TestMailboxDelegateToTwoCores(t *testing.T) {
 		}
 		delete(want, out.Target)
 	}
-	if len(want) != 0 || calls != [3]int{0, 1, 1} {
+	if len(want) != 0 || calls != [3]int{beforeReceipt, 1, 1} {
 		t.Fatal("missing or duplicate execution", calls, want)
 	}
 }

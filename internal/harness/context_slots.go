@@ -90,6 +90,8 @@ func (tasks *TaskService) contextReader(ctx context.Context, chat string) (*Serv
 		if err := core.resolvePermission(ctx, chat, "", false); err != nil {
 			return nil, err
 		}
+	} else if err := core.restoreSpaceSource(ctx, chat); err != nil {
+		return nil, err
 	}
 	return &core, nil
 }

@@ -55,6 +55,7 @@ type ChildBudget struct {
 
 // Profiles live in explicitly selected plans, not an organization registry.
 type RoleProfile struct {
+	Member           *MemberProfile        `json:"member,omitempty"`
 	Instructions     string                `json:"instructions"`
 	ModelID          string                `json:"model_id,omitempty"`
 	Tools            []string              `json:"tools"`

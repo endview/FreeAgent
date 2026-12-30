@@ -104,7 +104,7 @@ func TestCollaborationSerialEvidenceBudgetsAndDeduplication(t *testing.T) {
 	}
 	var tables int
 	if err := core.Store.db.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_tables WHERE schemaname='fa'
-		AND tablename NOT IN ('memories','memory_revisions','memory_operations')`).Scan(&tables); err != nil || tables != 6 {
+		AND tablename NOT IN ('memories','memory_revisions','memory_operations','evidence_chunks')`).Scan(&tables); err != nil || tables != 6 {
 		t.Fatalf("execution tables=%d err=%v", tables, err)
 	}
 }

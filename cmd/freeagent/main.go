@@ -73,6 +73,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return runCoord(ctx, args[1:], stdout, stderr)
 	case "mailbox":
 		return runMailbox(ctx, args[1:], stdin, stdout, stderr)
+	case "members":
+		return runMembers(ctx, args[1:], stdin, stdout, stderr)
 	case "coordinate":
 		return runCoordinate(ctx, args[1:], stdin, stdout, stderr)
 	case "--version":
@@ -159,7 +161,7 @@ backup --out <new-directory>
 backup-verify --source <backup-directory>
 restore --source <backup-directory> --data-dir <new-directory>
 store-upgrade --data-dir <directory> --backup <new-backup-directory> --confirm
-  Stop Owner and channel processes first. Schema 2 requires restoring the pre-upgrade backup to roll back.
+  Stop Owner and channel processes first. Rollback requires restoring the pre-upgrade backup.
 --version
 
 Administrator: admin init [--username NAME] | admin status | admin reset-password.
@@ -1392,7 +1394,7 @@ func runBackupCommand(ctx context.Context, command string, args []string, stdout
 		if *source == "" || *dataDir == "" || *dataDir == defaultDataDir() {
 			return usageErr("restore: --source and an explicit new --data-dir are required")
 		}
-		if err := harness.Restore(ctx, *source, *dataDir); err != nil {
+		if err := harness.RestoreInstance(ctx, *source, *dataDir); err != nil {
 			return err
 		}
 	case "backup-verify":

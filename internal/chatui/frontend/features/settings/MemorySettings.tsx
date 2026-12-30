@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useActionDialog } from "@/components/ActionDialog";
 import { api } from "@/lib/api/client";
 import { useRuntime } from "@/lib/store/runtime";
 import { clearFormDraft } from "@/lib/drafts";
@@ -26,6 +27,7 @@ export default function MemorySettings() {
   return <MemoryEditor key={state.selected} chat={state.selected} />;
 }
 function MemoryEditor({ chat }: { chat: string }) {
+  const {ask,dialog} = useActionDialog(chat);
   const [entries, setEntries] = useState<Memory[] | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -66,7 +68,7 @@ function MemoryEditor({ chat }: { chat: string }) {
     setError("");
     try {
       await action();
-      await read();
+      if(action!==read) await read();
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -85,6 +87,11 @@ function MemoryEditor({ chat }: { chat: string }) {
       >
         读取当前对话 Memory
       </Button>
+      {dialog}
+      <p role="status" className="form-hint">
+        {busy ? "正在更新 Memory…" : error ? "操作失败，请重新读取。" :
+          entries === null ? "尚未读取当前对话的 Memory。" : !entries.length ? "当前对话暂无 Memory。" : ""}
+      </p>
       {entries?.map((item) => (
         <article className="settings-section" key={item.id}>
           <h2>{item.title}</h2>
@@ -136,12 +143,9 @@ function MemoryEditor({ chat }: { chat: string }) {
                 variant="ghost"
                 disabled={busy}
                 key={command}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `${label}“${item.title}”，版本 ${item.revision}${command === "pin" ? `，范围 ${pinScope}` : ""}？`,
-                    )
-                  )
+                onClick={async () => {
+                  if (await ask({title:label+" Memory",description:
+                      `${label}“${item.title}”，版本 ${item.revision}${command === "pin" ? `，范围 ${pinScope}` : ""}？`,confirm:label})!==null)
                     void perform(async () => {
                       await api("attach/memory", {
                         command,
@@ -178,13 +182,9 @@ function MemoryEditor({ chat }: { chat: string }) {
       </Field>
       <form
         className="settings-section"
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
-          if (
-            !window.confirm(
-              `保存“${form.title}”到当前对话 Memory？保存不会自动固定。`,
-            )
-          )
+          if (await ask({title:"确认保存 Memory",description:`保存“${form.title}”到当前对话 Memory？保存不会自动固定。`,confirm:"保存"})===null)
             return;
           void perform(async () => {
             change({ ...form, pending: true });
@@ -255,12 +255,8 @@ function MemoryEditor({ chat }: { chat: string }) {
             <Button
               type="button"
               variant="outline"
-              onClick={() => {
-                if (
-                  !window.confirm(
-                    "请先核对 Memory 列表；上次保存可能已经生效。解锁并修改后将作为一次新操作，继续？",
-                  )
-                )
+              onClick={async () => {
+                if (await ask({title:"重新编辑",description:"上次保存可能已经生效。解锁后将作为一次新操作。",confirm:"重新编辑"})===null)
                   return;
                 change({
                   ...form,

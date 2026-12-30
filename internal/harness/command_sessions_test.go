@@ -32,6 +32,7 @@ func backgroundFixtureConfig(t *testing.T, timeout int, configure func(*Config))
 		t.Fatal(err)
 	}
 	config := DefaultConfig(work)
+	config.Execution.PermissionMode = PermissionFull
 	config.Models = map[string]ModelConfig{"fixture": {Provider: "echo"}}
 	config.DefaultModel = "fixture"
 	config.Commands.Enabled = true

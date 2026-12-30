@@ -368,9 +368,12 @@ func runAttachedSubmit(ctx context.Context, client *handoff.Client, dataDir, con
 		}
 		return runAttachedResult(stdout, stderr, result, asJSON)
 	}
-	if err := client.SubmitWithOptions(ctx, conversationID, requestKey, prompt, options); err != nil {
-		return err
+	if initial.Queue == nil {
+		if err := client.SubmitWithOptions(ctx, conversationID, requestKey, prompt, options); err != nil {
+			return err
+		}
 	}
+	reportedQueue := false
 	var read lineReader
 	if interactive {
 		read = newTerminalInput(ctx, stdin).read
@@ -382,6 +385,18 @@ func runAttachedSubmit(ctx context.Context, client *handoff.Client, dataDir, con
 			return err
 		}
 		if !status.Found {
+			if item := status.Queue; item != nil {
+				if item.Status == "expired" {
+					return harness.ErrForegroundExpired
+				}
+				if item.Status == "cancelled" {
+					return harness.ErrInputNotPending
+				}
+				if !reportedQueue && item.Status == "pending" {
+					fmt.Fprintln(stderr, "已排队，正在等待空闲执行位。")
+					reportedQueue = true
+				}
+			}
 			select {
 			case <-ctx.Done():
 				return ctx.Err()

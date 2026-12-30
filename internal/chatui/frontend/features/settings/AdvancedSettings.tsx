@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "@/lib/api/client";
+import { api, remote } from "@/lib/api/client";
+import { Save, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ControlPreview } from "@/components/ControlPreview";
 import { Choice } from "@/components/Choice";
@@ -245,6 +246,198 @@ function set(data: Data, path: string, value: unknown): Data {
   target[parts.at(-1)!] = value;
   return next;
 }
+type ForegroundLimits = {
+  concurrent: number;
+  waiting: number;
+  minutes: number;
+  revision: number;
+  model_concurrent: number;
+  provider_limits?: Record<string, number>;
+};
+
+function ProviderLimits({
+  limits,
+  change,
+  saving,
+}: {
+  limits: ForegroundLimits;
+  change: (next: ForegroundLimits) => void;
+  saving: boolean;
+}) {
+  const keys = useResource<{
+    profiles: { id: string; name: string; protocol: string }[];
+  }>("keys");
+  if (!keys.value) return <Loading error={keys.error} />;
+  const profiles = keys.value.profiles.filter(
+    (p) => p.protocol === "openai-compatible" || p.protocol === "anthropic",
+  );
+  if (!profiles.length) return null;
+  const cap = limits.model_concurrent || limits.concurrent * 2;
+  return (
+    <details>
+      <summary>Provider 并发上限</summary>
+      <div className="form-grid">
+        {profiles.map(({ id, name }) => {
+          const limit = limits.provider_limits?.[id];
+          return (
+            <Field
+              key={id}
+              label={
+                limit && limit > cap
+                  ? name + " · 当前生效 " + cap + " 路"
+                  : name
+              }
+            >
+              <input
+                type="number"
+                min={1}
+                max={32}
+                step={1}
+                disabled={saving}
+                value={limit ?? ""}
+                placeholder={`继承 Core · ${cap} 路`}
+                onChange={(e) => {
+                  const updated = { ...limits.provider_limits };
+                  if (e.target.value === "") delete updated[id];
+                  else updated[id] = e.target.valueAsNumber;
+                  change({ ...limits, provider_limits: updated });
+                }}
+              />
+            </Field>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
+function ForegroundSettings() {
+  const { value, error, reload } = useResource<ForegroundLimits>(
+    "settings/foreground",
+  );
+  const [draft, setDraft] = useState<ForegroundLimits>();
+  const [failure, setFailure] = useState("");
+  const [saving, setSaving] = useState(false);
+  const limits = draft ?? value;
+  async function save() {
+    if (!draft || saving) return;
+    setSaving(true);
+    try {
+      const saved = await api<ForegroundLimits>(
+        "settings/foreground",
+        draft,
+        "PATCH",
+      );
+      setDraft(saved);
+      setFailure("");
+      notify("已保存本 Core 并发设置");
+    } catch (e) {
+      setFailure((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <details className="settings-section">
+      <summary>任务并发与排队</summary>
+      {!limits ? (
+        <Loading error={error} />
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <div className="form-grid">
+            {(
+              [
+                ["concurrent", "最大并发任务（1～32）", 32],
+                ["waiting", "最大等待任务（1～512）", 512],
+                ["minutes", "最长排队时间（分钟）", 1440],
+              ] as const
+            ).map(([key, label, max]) => (
+              <Field key={key} label={label}>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  max={max}
+                  step={1}
+                  disabled={saving}
+                  value={limits[key] || ""}
+                  onChange={(e) =>
+                    setDraft({ ...limits, [key]: Number(e.target.value) })
+                  }
+                />
+              </Field>
+            ))}
+          </div>
+          <label className="check-line">
+            <input
+              type="checkbox"
+              disabled={saving}
+              checked={limits.model_concurrent === 0}
+              onChange={(e) =>
+                setDraft({
+                  ...limits,
+                  model_concurrent: e.target.checked
+                    ? 0
+                    : Math.min(32, Math.max(1, limits.concurrent * 2)),
+                })
+              }
+            />
+            模型并发跟随任务并发 × 2
+            {limits.model_concurrent === 0 && ` · ${limits.concurrent * 2} 路`}
+          </label>
+          {limits.model_concurrent !== 0 && (
+            <Field label="模型并发上限（1～32）">
+              <input
+                type="number"
+                min={1}
+                max={32}
+                step={1}
+                required
+                disabled={saving}
+                value={
+                  Number.isNaN(limits.model_concurrent)
+                    ? ""
+                    : limits.model_concurrent
+                }
+                onChange={(e) =>
+                  setDraft({
+                    ...limits,
+                    model_concurrent: e.target.valueAsNumber,
+                  })
+                }
+              />
+            </Field>
+          )}
+          <ProviderLimits limits={limits} change={setDraft} saving={saving} />
+          <Button type="submit" disabled={saving || !draft}>
+            <Save size={15} />
+            保存设置
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={saving}
+            onClick={() => {
+              setDraft(undefined);
+              setFailure("");
+              void reload();
+            }}
+          >
+            <RefreshCw size={15} />
+            重新读取
+          </Button>
+          <Result error={failure || error} />
+        </form>
+      )}
+    </details>
+  );
+}
+
 export default function AdvancedSettings() {
   const resource = useResource<Data>("control/config"),
     prompt = useResource<{
@@ -268,6 +461,7 @@ export default function AdvancedSettings() {
 
   return (
     <>
+      {!remote && <ForegroundSettings />}
       {policies.map((policy) => (
         <PolicyEditor
           key={policy.id + ":" + (revisions?.["config." + policy.source] || 1)}

@@ -9,6 +9,83 @@ import (
 	"github.com/endview/freeagent/internal/mailbox"
 )
 
+func TestGroupReminderBounds(t *testing.T) {
+	a := Assistant{ID: "ext-11111111111111111111111111111111", Kind: "codex", Name: "Codex"}
+	for seconds, want := range map[int]bool{-1: false, 0: true, 29: false, 30: true, 600: true, 3600: true, 3601: false} {
+		a.Options.Timeout = seconds
+		if validAssistants(Room{}, []Assistant{a}) != want {
+			t.Errorf("unexpected validation for %ds", seconds)
+		}
+	}
+}
+
+func TestGroupCoreLongAnswer(t *testing.T) {
+	s := fixture(t)
+	ctx := t.Context()
+	gid := s.Mailbox.CoordID
+	if _, err := s.Command(ctx, "A", Command{Action: "group.configure", Target: gid, Members: []string{"B"}, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	parent := command(t, s, "A", Command{Action: "group.send", Target: gid, ID: "question", Revision: 1, Text: "question", Targets: []string{"B"}})
+	body := strings.Repeat("中文报告\n", 5000) + "尾部"
+	write := Command{Action: "post.append", ID: "long-answer", Parent: parent.ID, Target: s.groupRoomID(), Revision: 1, Answer: []byte(body)}
+	for i := 0; i < 2; i++ {
+		if _, err := s.Command(ctx, "B", write); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := Command{Action: "group.web.answer", ID: write.ID, Target: gid, Revision: 1}
+	if _, err := s.Command(ctx, "C", read); !mailbox.Is(err, "forbidden") {
+		t.Fatal("nonmember access", err)
+	}
+	write.Answer = []byte(strings.Replace(body, "尾部", "不同", 1))
+	if _, err := s.Command(ctx, "B", write); !mailbox.Is(err, "conflict") {
+		t.Fatal("changed reply", err)
+	}
+	full, err := s.Command(ctx, "A", read)
+	if err != nil || full.(AnswerPart).Text != body {
+		t.Fatal("wrong body", err)
+	}
+}
+
+func TestGroupReplyDefaults(t *testing.T) {
+	s := fixture(t)
+	ctx := t.Context()
+	gid := s.Mailbox.CoordID
+	call := func(c Command) GroupView {
+		t.Helper()
+		v, e := s.Command(ctx, "A", c)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return v.(GroupView)
+	}
+	v := call(Command{Action: "group.configure", Target: gid, Members: []string{"B"}, Enabled: true})
+	a := Assistant{ID: "ext-11111111111111111111111111111111", Kind: "codex", Name: "Codex", Web: true}
+	v = call(Command{Action: "group.assistants", Target: gid, Revision: v.Revision, Assistants: []Assistant{a}})
+	set := Command{Action: "group.web.defaults", Target: gid, Revision: v.Revision, Defaults: &ReplyDefaults{Member: a.ID}}
+	if _, e := s.Command(ctx, "B", set); !mailbox.Is(e, "forbidden") {
+		t.Fatal(e)
+	}
+	v = call(set)
+	if v.Defaults.Member != a.ID || v.Defaults.Revision != 1 {
+		t.Fatal(v.Defaults)
+	}
+	if _, e := s.Command(ctx, "A", set); !mailbox.Is(e, "stale_revision") {
+		t.Fatal(e)
+	}
+	v = call(Command{Action: "group.web.avatar", Target: gid, Revision: v.Revision, ID: a.ID, Title: "gpt"})
+	if v.Assistants[0].Avatar != "gpt" || v.Revision != set.Revision || v.Defaults.Member != a.ID {
+		t.Fatal("avatar altered routing")
+	}
+	a = v.Assistants[0]
+	a.Paused = true
+	v = call(Command{Action: "group.assistants", Target: gid, Revision: v.Revision, AvatarRevision: v.AvatarRevision, Assistants: []Assistant{a}})
+	if v.Defaults.Member != "" || v.Defaults.Revision != 2 {
+		t.Fatal("paused member retained")
+	}
+}
+
 func TestGroupMemberRename(t *testing.T) {
 	s := fixture(t)
 	ctx := t.Context()

@@ -28,7 +28,7 @@ func TestChatActivitiesPageScopeAndOldAttention(t *testing.T) {
 		if i == 3 {
 			status = "unknown"
 		}
-		if _, err := service.Store.db.ExecContext(t.Context(), `INSERT INTO fa.attempts(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'model','',$3,$4,$5)`, fmt.Sprintf("chain-%03d", i), run.ID, status, request, string(mustJSON(response))); err != nil {
+		if _, err := service.Store.db.ExecContext(t.Context(), `INSERT INTO fa.attempt_rows(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'model','',$3,$4,$5)`, fmt.Sprintf("chain-%03d", i), run.ID, status, request, string(mustJSON(response))); err != nil {
 			t.Fatal(err)
 		}
 	}

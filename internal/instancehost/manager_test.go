@@ -185,8 +185,8 @@ func TestHostPublicCreateApprovalRequiresOriginalPendingRequest(t *testing.T) {
 		{"host_policy", "stale_revision"},
 		{"workspace", "stale_revision"},
 		{"expiry", ""},
-		{"start", "local_only"},
-		{"stop", "local_only"},
+		{"start", "stale_revision"},
+		{"stop", "stale_revision"},
 	} {
 		t.Run(tt.scenario, func(t *testing.T) {
 			m, f := hostFixture(t)

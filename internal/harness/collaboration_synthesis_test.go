@@ -128,7 +128,7 @@ func TestCollaborationSynthesisSavedAfterCompletionFaultNoReplay(t *testing.T) {
 			plan = analysisPlan(plan)
 			plan.Synthesis = true
 			id := createCollaboration(t, collab, plan)
-			if err := installPGFault(t, core.Store, "completion_fault", "runs", "UPDATE OF status", "NEW.id='"+id+"' AND NEW.status='completed'"); err != nil {
+			if err := installPGFault(t, core.Store, "completion_fault", "run_rows", "UPDATE OF status", "NEW.id='"+id+"' AND NEW.status='completed'"); err != nil {
 				t.Fatal(err)
 			}
 			report, err := collab.Continue(t.Context(), id)
@@ -140,7 +140,7 @@ func TestCollaborationSynthesisSavedAfterCompletionFaultNoReplay(t *testing.T) {
 			data := core.Store.DataDir()
 			// A PG fault trigger is explicit DDL, unlike SQLite's connection-local
 			// TEMP trigger. Repair the injected dependency before the restart.
-			if err := removePGFault(t, core.Store, "completion_fault", "runs"); err != nil {
+			if err := removePGFault(t, core.Store, "completion_fault", "run_rows"); err != nil {
 				t.Fatal(err)
 			}
 			if err := core.Store.Close(); err != nil {

@@ -291,12 +291,34 @@ func validate(e Envelope) error {
 		return problem("too_large")
 	}
 	if e.Kind == "task" {
+		if err := CheckTaskAudience(e.Body); err != nil {
+			return err
+		}
 		var in struct {
 			Instructions string `json:"instructions"`
 			Materials    string `json:"materials"`
 		}
 		if json.Unmarshal(e.Body, &in) != nil || len(in.Instructions)+len(in.Materials) > MaxInput {
 			return problem("too_large")
+		}
+	}
+	return nil
+}
+
+// V1 has no authenticated per-member address. Never drop an explicit
+// recipient and deliver their materials to the default assistant.
+func CheckTaskAudience(raw json.RawMessage) error {
+	var body map[string]json.RawMessage
+	if json.Unmarshal(raw, &body) != nil {
+		return problem("forbidden")
+	}
+	for key, value := range body {
+		switch strings.ToLower(key) {
+		case "agent_id", "target_agent_id", "target_agent", "member_id":
+			var id string
+			if json.Unmarshal(value, &id) != nil || id != "default" {
+				return problem("version_mismatch")
+			}
 		}
 	}
 	return nil
@@ -551,6 +573,9 @@ func (c *Client) call(ctx context.Context, path string, input, output any) error
 	request.Header.Set("X-FreeAgent-Protocol", Version)
 	if path == "/coordination" {
 		request.Header.Set("X-FreeAgent-Coord-Protocol", "freeagent-coordination-v1")
+		if len(raw) > 512<<10 {
+			request.Header.Set("X-FreeAgent-Long-Reply", "1")
+		}
 	}
 	response, err := c.http.Do(request)
 	if err != nil {

@@ -50,9 +50,10 @@ func (server *Server) spacesAPI(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	var body struct {
-		Kind      string          `json:"kind"`
-		Arguments json.RawMessage `json:"arguments"`
-		Confirmed bool            `json:"confirmed"`
+		FullAccess *harness.FullAccessReview `json:"full_access,omitempty"`
+		Kind       string                    `json:"kind"`
+		Arguments  json.RawMessage           `json:"arguments"`
+		Confirmed  bool                      `json:"confirmed"`
 	}
 	if !server.readBody(w, r, &body) {
 		return true
@@ -72,13 +73,22 @@ func (server *Server) spacesAPI(w http.ResponseWriter, r *http.Request) bool {
 		server.writeError(w, http.StatusBadRequest, "input", "Invalid arguments.")
 		return true
 	}
-	if body.Kind == harness.ControlDeleteSpace || body.Kind == harness.ControlMoveConversation || args.Mode == harness.PermissionFull || args.Selection != nil && args.Selection.Mode == harness.PermissionFull {
+	if body.Kind == harness.ControlDeleteSpace || body.Kind == harness.ControlMoveConversation || args.Mode == harness.PermissionFull || args.Mode == harness.PermissionInherit || args.Selection != nil && (args.Selection.Mode == harness.PermissionFull || args.Selection.Mode == harness.PermissionInherit) {
 		if !body.Confirmed {
 			server.permissionFailure(w, harness.ErrFullAccessConfirmation)
 			return true
 		}
 	}
-	result, err := server.applyDirectControl(r.Context(), "", "", body.Kind, args)
+	var change any = args
+	if body.FullAccess != nil {
+		if body.Kind != harness.ControlSetSpacePermission || args.Mode != harness.PermissionFull ||
+			args.SpaceID == "" || args.SpaceID != body.FullAccess.SpaceID || args.Selection != nil || !body.Confirmed {
+			server.fail(w, harness.ErrPermissionDenied)
+			return true
+		}
+		change = *body.FullAccess
+	}
+	result, err := server.applyDirectControl(r.Context(), "", "", body.Kind, change)
 	if err != nil {
 		server.fail(w, err)
 		return true

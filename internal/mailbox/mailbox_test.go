@@ -36,6 +36,17 @@ func fixture(t *testing.T) (*Store, string, string, string) {
 func task(id string) Envelope {
 	return Envelope{MessageID: id, Recipient: "B", Kind: "task", Body: json.RawMessage(`{"request_key":"test","instructions":"inspect","materials":"snapshot"}`)}
 }
+func TestLegacyMailboxNeverSilentlyRetargetsMember(t *testing.T) {
+	e := task("address")
+	e.Body = json.RawMessage(`{"request_key":"r","agent_id":"member-dd","instructions":"review"}`)
+	if err := validate(e); !Is(err, "version_mismatch") {
+		t.Fatal(err)
+	}
+	e.Body = json.RawMessage(`{"request_key":"r","agent_id":"default","instructions":"review"}`)
+	if err := validate(e); err != nil {
+		t.Fatal(err)
+	}
+}
 func TestMailboxTransportIdempotencyAndAccess(t *testing.T) {
 	s, _, a, b := fixture(t)
 	server := httptest.NewServer(s)

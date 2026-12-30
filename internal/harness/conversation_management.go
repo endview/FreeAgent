@@ -13,7 +13,14 @@ import (
 
 const lifecyclePrefix = "conversation/lifecycle/"
 const managementActivitySQL = `greatest(c.created_at,coalesce((SELECT max(r.updated_at) FROM fa.runs r WHERE r.conversation_id=c.id),''))`
-const managementEntrySQL = `coalesce((SELECT coalesce(nullif(r.config_doc#>>'{Permission,entry}',''),'local') FROM fa.runs r WHERE r.conversation_id=c.id ORDER BY r.seq DESC LIMIT 1),'unrecorded')`
+const managementEntrySQL = `coalesce((SELECT coalesce(
+ (SELECT document#>>'{}' FROM fa.meta WHERE key='run/entry/'||r.id),
+ (SELECT document->>'entrance' FROM fa.meta WHERE key='run/remote/'||r.id),
+ CASE WHEN r.config_doc#>>'{Permission,entry}' IN ('telegram','lark','qq')
+   THEN r.config_doc#>>'{Permission,entry}' ELSE 'unspecified' END)
+ FROM fa.runs r WHERE r.conversation_id=c.id
+ AND NOT EXISTS(SELECT 1 FROM fa.meta WHERE key='` + maintenanceMetaPrefix + `'||r.id)
+ ORDER BY r.seq DESC LIMIT 1),'unrecorded')`
 
 var ErrConversationRetired = errors.New("harness: conversation is in trash or permanently deleted")
 var ErrManagementStale = errors.New("harness: conversation management preview changed; review again")
@@ -149,7 +156,7 @@ func (store *Store) checkLiveConversation(ctx context.Context, id string) error 
 	return nil
 }
 func (tasks *TaskService) managementOwner() error {
-	if tasks == nil || tasks.core == nil || tasks.core.permission != nil && tasks.core.scopedHistory() {
+	if tasks == nil || tasks.core == nil || tasks.core.restrictedManagement() {
 		return ErrPermissionDenied
 	}
 	return nil
@@ -290,7 +297,7 @@ func (tasks *TaskService) ManageConversations(ctx context.Context, q ManagementQ
 		}
 	}
 	switch q.Entry {
-	case "", "local", "telegram", "lark", "qq", "unrecorded":
+	case "", "local", LocalPassword, NetworkPassword, "telegram", "lark", "qq", "unspecified", "unrecorded":
 	default:
 		return page, ErrRequestKey
 	}

@@ -4,7 +4,13 @@ import { apiPath as publicAPIPath } from "../presentation/public-auth.mjs";
 
 const key = consumeLaunchKey();
 let csrf = "";
-export const remote = location.protocol === "https:";
+const webUI =
+  !key &&
+  location.protocol === "http:" &&
+  !!document.querySelector('meta[name="freeagent-webui"]');
+let session = "",
+  challenge = "";
+export const remote = webUI || location.protocol === "https:";
 const clientID =
   (globalThis as typeof globalThis & { __freeagentClientID?: string })
     .__freeagentClientID || crypto.randomUUID();
@@ -31,6 +37,13 @@ export function headers(
 ): Record<string, string> {
   return remote
     ? {
+        ...(webUI
+          ? {
+              "X-FreeAgent-WebUI": "1",
+              "X-FreeAgent-Web-Session": session,
+              "X-FreeAgent-Web-Challenge": challenge,
+            }
+          : {}),
         ...(csrf ? { "X-FreeAgent-CSRF": csrf } : {}),
         ...(active ? { "X-FreeAgent-Activity": "1" } : {}),
         "X-FreeAgent-Client": clientID,
@@ -58,6 +71,11 @@ export async function api<T = Record<string, unknown>>(
     signal,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (webUI) {
+    session = response.headers.get("X-FreeAgent-Web-Session") ?? session;
+    challenge = response.headers.get("X-FreeAgent-Web-Challenge") ?? challenge;
+    if (response.status === 401 || path === "public/logout") session = "";
+  }
   if (remote && response.status === 401 && path !== "public/login") {
     setCSRF("");
     window.dispatchEvent(new Event("freeagent-auth-required"));
@@ -88,7 +106,7 @@ export async function api<T = Record<string, unknown>>(
   return data as T;
 }
 export async function publicSession(): Promise<PublicSession> {
-  return api<PublicSession>("public/session");
+  return api<PublicSession>("public/session", undefined, undefined, AbortSignal.timeout(15000));
 }
 export async function apiText(path: string): Promise<string> {
   const response = await fetch(apiPath(path), {

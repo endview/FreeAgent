@@ -6,6 +6,17 @@ import type {
 } from "./api/types.ts";
 // Secrets and settings drafts are volatile, and never enter client storage.
 const forms = new Map<string, Record<string, unknown>>();
+let pendingSecret = false;
+export function markProviderSecret(present: boolean) {
+  pendingSecret = present;
+}
+export function allowProviderExit() {
+  return !pendingSecret || window.confirm("离开后未保存的 Provider 密钥会清空。继续离开？");
+}
+export function hasPendingWork() {
+  return pendingSecret || [...forms.keys()].some(hasFormDraft) ||
+    [...messages.values()].some(text => text.trim()) || [...attachments.values()].some(files => files.length) || requests.size > 0;
+}
 const formBaselines = new Map<string, string>();
 const guardedForms = new Set<string>();
 const formListeners = new Set<() => void>();
@@ -226,6 +237,7 @@ export function consumeSentDraft(chat: string, request: PendingSend) {
   savePendingSend(chat, null);
 }
 export function clearDrafts() {
+  pendingSecret = false;
   clearTimeout(timer);
   forms.clear();
   formBaselines.clear();

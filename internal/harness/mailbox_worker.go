@@ -283,6 +283,9 @@ func (tasks *TaskService) acceptMailbox(ctx context.Context, envelope mailbox.En
 	var cancelChat string
 	switch envelope.Kind {
 	case "task":
+		if err := mailbox.CheckTaskAudience(envelope.Body); err != nil {
+			return err
+		}
 		var task MailboxTask
 		if json.Unmarshal(envelope.Body, &task) != nil || len(task.Instructions)+len(task.Materials) > mailbox.MaxInput {
 			return ErrRequestKey
@@ -531,6 +534,8 @@ func (tasks *TaskService) startMailboxWorker(parent context.Context) (func(), er
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
 	execDone := make(chan struct{})
+	reviewsDone := make(chan struct{})
+	go func() { defer close(reviewsDone); tasks.assistantWorker(ctx) }()
 	go func() {
 		defer close(done)
 		ticker := time.NewTicker(time.Second)
@@ -587,6 +592,7 @@ func (tasks *TaskService) startMailboxWorker(parent context.Context) (func(), er
 			cancel()
 			<-done
 			<-execDone
+			<-reviewsDone
 			store.mailboxWorkerMu.Lock()
 			store.mailboxWorkerActive = false
 			store.mailboxWorkerMu.Unlock()

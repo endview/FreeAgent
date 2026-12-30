@@ -7,6 +7,9 @@ import {
 } from "react";
 import {
   Workflow,
+  Globe,
+  ChevronDown,
+  Clock,
   ArrowDown,
   ArrowUp,
   AtSign,
@@ -30,12 +33,18 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Message } from "@/features/messages/Message";
+import { RoomAnswer } from "./RoomAnswer";
 import { Result } from "@/features/settings/shared";
 import { api, APIError } from "@/lib/api/client";
 import type { RoomGroup } from "./DiscussionPage";
 import { RoomMembers, type MemberInfo } from "./RoomMembers";
 import { MemberMark } from "./Avatar";
+import { providers, reviewState, type Assistant } from "./RoomAssistants";
+import { RoomWork } from "./RoomWork";
+import { RenewAssistant } from "./RenewAssistant";
+import { SearchProgress, type SearchCounts } from "./SearchProgress";
+import { SaveRoomDocument, documentName } from "./SaveRoomDocument";
+import { BookOpen, FilePlus2 } from "lucide-react";
 import { roomMentions } from "@/lib/presentation/room-mentions.mjs";
 import {
   RoomMaterials,
@@ -43,7 +52,30 @@ import {
   type SelectedMaterial,
 } from "./RoomMaterials";
 
+function referenceHosts(text: string) {
+  const hosts = new Set<string>();
+  for (const [raw] of text.matchAll(/https?:\/\/[^\s<>"，。）、）\])]+/gi)) {
+    try {
+      const u = new URL(raw);
+      if (!u.username && !u.password && u.hostname) hosts.add(u.hostname);
+    } catch {
+      continue;
+    }
+    if (hosts.size === 3) break;
+  }
+  return Array.from(hosts).join(" · ");
+}
+
 type Post = {
+  answer_bytes?: number;
+  search?: Record<string, SearchCounts>;
+  assistant?: Assistant;
+  parent?: string;
+  recipients?: { id: string; share?: boolean }[];
+  progress?: Record<string, string>;
+  overdue?: Record<string, boolean>;
+  waiting?: Record<string, boolean>;
+  streams?: Record<string, string>;
   id: string;
   owner: string;
   sequence: number;
@@ -55,6 +87,7 @@ type Post = {
   used_tools?: string[];
 };
 type History = {
+  defaults_revision?: number;
   avatar_revision?: number;
   posts: Post[];
   more: boolean;
@@ -63,6 +96,7 @@ type History = {
 };
 
 export function RoomChat({
+  openChat,
   group,
   label,
   refresh,
@@ -80,6 +114,7 @@ export function RoomChat({
   memberRequest: number;
   instances: MemberInfo[];
   onGroup: () => void;
+  openChat: (id: string) => Promise<void>;
 }) {
   const [canvas, showCanvas] = useState(false);
   const [posts, setPosts] = useState<Post[]>([]),
@@ -96,6 +131,9 @@ export function RoomChat({
     [error, setError] = useState(""),
     [readError, setReadError] = useState("");
   const [jump, setJump] = useState(false);
+  const [expanded, setExpanded] = useState<Record<string, string | undefined>>(
+    {},
+  );
   const [pinned, setPinned] = useState(true);
   const [wide, setWide] = useState(
     () => matchMedia("(min-width: 1180px)").matches,
@@ -122,17 +160,73 @@ export function RoomChat({
   const key = useRef<{ signature: string; id: string } | null>(null),
     anchor = useRef<{ height: number; top: number } | null>(null);
   const unknown: string[] = [];
+  const [share, setShare] = useState<string[]>([]);
+  const [historyFor, setHistoryFor] = useState<string[]>([]);
+  const [allHistory, setAllHistory] = useState<string[]>([]);
+  const [onlyRoom, setOnlyRoom] = useState(false);
+  const [network, setNetwork] = useState<boolean>();
+  const [remember, setRemember] = useState(true);
+  const autoSearch = network ?? !group.defaults?.search_off;
+  const streaming = useRef(false);
+  const available = [
+    ...(group.members ?? []),
+    ...(group.assistants ?? [])
+      .filter((a) => !a.paused && group.self === group.owner)
+      .map((a) => a.id),
+  ];
   const typed: { id: string; start: number; end: number }[] = roomMentions(
     draft,
-    group.members ?? [],
+    available,
     label,
     unknown,
   );
-  const targets = [...new Set([...picked, ...typed.map((m) => m.id)])];
+  const direct = [...new Set([...picked, ...typed.map((m) => m.id)])];
+  const fallback = group.defaults?.member;
+  const useDefault =
+    !!fallback &&
+    !onlyRoom &&
+    !direct.length &&
+    !unknown.length &&
+    available.includes(fallback);
+  const targets = useDefault ? [fallback] : direct;
+  const assistants = (group.assistants ?? []).filter((a) =>
+    targets.includes(a.id),
+  );
+  const native = targets.filter((id) => group.members?.includes(id));
   useEffect(() => {
-    if (!targets.length) setTools(false);
-  }, [targets.length]);
-  const revisionKey = group.revision + ":" + (group.names_revision ?? 0);
+    if (!native.length) setTools(false);
+  }, [native.length]);
+  const revisionKey =
+    group.revision +
+    ":" +
+    (group.names_revision ?? 0) +
+    ":" +
+    (group.defaults?.revision ?? 0);
+  const canSearch = assistants.some((a) => !a.options?.search_off);
+  const consentKey =
+    "room-grant:" +
+    JSON.stringify([
+      group.group_id,
+      group.self,
+      revisionKey,
+      targets,
+      autoSearch,
+    ]);
+  const [detailed, setDetailed] = useState(false);
+  const mode = group.defaults?.context;
+  const [library, setLibrary] = useState(false);
+  const [output, setOutput] = useState<boolean>();
+  const [fileName, setFileName] = useState("");
+  const [previous, setPrevious] = useState("");
+  const writing =
+    output ??
+    (targets.length === 1 &&
+      /(整理|写|生成|保存|汇总)(成|为|一份|到|进|到共享)?(文档|资料库|共享资料|报告|Markdown)/iu.test(
+        draft,
+      ));
+  const doc = writing
+    ? { name: documentName(fileName || draft), previous: previous || undefined }
+    : undefined;
   const changed =
     Boolean(draft.trim() || targets.length || source) &&
     revision !== undefined &&
@@ -156,6 +250,7 @@ export function RoomChat({
         if (!live.current) return;
         if (
           res.revision !== group.revision ||
+          (res.defaults_revision ?? 0) !== (group.defaults?.revision ?? 0) ||
           (res.avatar_revision ?? 0) !== (group.avatar_revision ?? 0) ||
           (res.names_revision ?? 0) !== (group.names_revision ?? 0)
         ) {
@@ -178,9 +273,13 @@ export function RoomChat({
             older.current = false;
             return res.posts;
           }
+          streaming.current = res.posts.some((p) =>
+            Object.values(p.progress ?? {}).includes("running"),
+          );
           const merged = new Map(old.map((x) => [x.id, x]));
           for (const p of res.posts) merged.set(p.id, p);
-          return merged.size === old.length
+          return merged.size === old.length &&
+            !res.posts.some((p) => p.recipients?.length)
             ? old
             : [...merged.values()].sort((a, b) => a.sequence - b.sequence);
         });
@@ -204,6 +303,7 @@ export function RoomChat({
       group.revision,
       group.names_revision,
       group.avatar_revision,
+      group.defaults?.revision,
       refresh,
     ],
   );
@@ -213,7 +313,7 @@ export function RoomChat({
       timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       if (!document.hidden) await read();
-      if (active) timer = setTimeout(poll, 3500);
+      if (active) timer = setTimeout(poll, streaming.current ? 750 : 2500);
     };
     void poll();
     return () => {
@@ -232,24 +332,121 @@ export function RoomChat({
     } else if (follow.current) el.scrollTop = el.scrollHeight;
   }, [posts]);
   const [review, setReview] = useState(false);
+  const retryAssistant = (post: Post, id: string) => {
+    let text = post.text;
+    for (const m of roomMentions(text, available, label).reverse())
+      text = text.slice(0, m.start) + text.slice(m.end);
+    key.current = null;
+    setDraft(text.trim());
+    setTargets([id]);
+    setTools(false);
+    setShare([]);
+    setRevision(revisionKey);
+    input.current?.focus();
+  };
   const send = async (confirmed = false) => {
     if (blocked || changed || (!draft.trim() && !source)) return;
     if (
-      (unknown.length || (source && targets.length && !useTools)) &&
+      group.reply_enabled === false &&
+      group.self &&
+      native.includes(group.self)
+    ) {
+      setError("本 Core 未接收点名，请先开启回复或移除本次点名。");
+      return;
+    }
+    if (
+      targets.some((id) => !available.includes(id)) ||
+      (assistants.length && targets.length > 15)
+    ) {
+      setError("请核对成员，包含外部助手时最多点名 15 位。");
+      return;
+    }
+    if (
+      writing &&
+      (targets.length !== 1 ||
+        (previous && (source?.id !== previous || (native.length && !useTools))))
+    ) {
+      setError("请选定一位整理者；更新资料时需允许查阅原文。");
+      return;
+    }
+    if (
+      confirmed &&
+      writing &&
+      previous &&
+      assistants.some((a) => !share.includes(a.id))
+    ) {
+      setError("更新资料需要授权整理者读取原文。");
+      return;
+    }
+    let saved: { history: string[]; shared: string[] } | null = null;
+    if (
+      assistants.length &&
+      !source &&
+      !detailed &&
+      !unknown.length &&
+      !library
+    ) {
+      try {
+        const value = JSON.parse(sessionStorage.getItem(consentKey) ?? "null");
+        if (
+          value?.mode === (mode || "legacy") &&
+          Array.isArray(value?.history) &&
+          Array.isArray(value?.shared)
+        )
+          saved = value;
+      } catch {
+        /* No session storage: ask every time. */
+      }
+    }
+    if (
+      ((assistants.length && !saved) ||
+        unknown.length ||
+        (source && native.length && !useTools)) &&
       !confirmed
     ) {
+      setShare([]);
+      setHistoryFor(
+        assistants
+          .filter((a) => mode !== "single" && a.options?.history)
+          .map((a) => a.id),
+      );
+      setRemember(true);
+      setAllHistory(
+        mode === "shared"
+          ? assistants.filter((a) => a.options?.history).map((a) => a.id)
+          : [],
+      );
       setReview(true);
       return;
     }
     setReview(false);
     const text = draft.trim(),
-      recipients = [...new Set(targets)],
-      tools = useTools && recipients.length > 0;
+      recipients = native,
+      external = assistants.map((a) => ({
+        id: a.id,
+        share: !!source && !!a.materials && share.includes(a.id),
+        history:
+          !!a.options?.history &&
+          mode !== "single" &&
+          (confirmed ? historyFor : saved?.history || []).includes(a.id),
+        all_history:
+          mode !== "single" &&
+          mode !== "private" &&
+          (confirmed
+            ? historyFor.includes(a.id) && allHistory.includes(a.id)
+            : !!saved?.shared.includes(a.id)),
+        library: library && !!a.materials,
+        native_search: !a.options?.search_off && autoSearch,
+      })),
+      tools = useTools && native.length > 0;
     const signature = JSON.stringify([
       group.group_id,
       group.revision,
       text,
       recipients,
+      external,
+      doc,
+      library,
       source,
       tools,
     ]);
@@ -264,7 +461,12 @@ export function RoomChat({
         request_id: key.current.id,
         text,
         targets: recipients,
+        ...(external.length
+          ? { recipients: external, confirmed: confirmed || !!saved }
+          : {}),
         use_tools: tools,
+        library: library && tools,
+        document: doc,
         ...(source?.id
           ? { material_id: source.id }
           : source
@@ -273,7 +475,41 @@ export function RoomChat({
       });
       if (!live.current) return;
       key.current = null;
+      if (
+        confirmed &&
+        assistants.length &&
+        !source &&
+        !unknown.length &&
+        !library
+      ) {
+        try {
+          if (remember)
+            sessionStorage.setItem(
+              consentKey,
+              JSON.stringify({
+                mode: mode || "legacy",
+                history: historyFor,
+                shared:
+                  mode === "shared"
+                    ? allHistory.filter((id) => historyFor.includes(id))
+                    : [],
+              }),
+            );
+          else sessionStorage.removeItem(consentKey);
+        } catch {
+          /* Ignore blocked storage. */
+        }
+      }
       setDraft("");
+      setLibrary(false);
+      setFileName("");
+      setPrevious("");
+      setOutput(undefined);
+      setDetailed(false);
+      setOnlyRoom(false);
+      setNetwork(undefined);
+      setAllHistory([]);
+      setShare([]);
       setTargets([]);
       setTools(false);
       setSource(undefined);
@@ -293,6 +529,11 @@ export function RoomChat({
   };
   function toggle(id: string) {
     mark();
+    setOnlyRoom(false);
+    if (useDefault && id === fallback) {
+      setOnlyRoom(true);
+      return;
+    }
     if (typed.some((m) => m.id === id)) {
       let next = draft;
       for (const m of typed.filter((m) => m.id === id).reverse())
@@ -358,35 +599,91 @@ export function RoomChat({
             <ol className="room-transcript" aria-label="房间消息">
               {posts.map((p) => {
                 const me = p.kind !== "agent" && p.owner === group.self;
+                const key = [group.group_id, group.revision, p.id].join(":");
+                const full = group.paused ? undefined : expanded[key];
+                const body = p.answer_bytes ? full : p.text;
                 return (
                   <li key={p.id} className={me ? "room-me" : "room-them"}>
                     {!me && (
                       <MemberMark
-                        id={p.owner}
-                        name={label(p.owner)}
+                        id={p.assistant?.id ?? p.owner}
+                        name={p.assistant?.name ?? label(p.owner)}
                         room={group}
-                        host={instances.find((i) => i.core_id === p.owner)}
+                        host={
+                          p.assistant
+                            ? {
+                                core_id: p.assistant.id,
+                                avatar_id: p.assistant.avatar,
+                              }
+                            : instances.find((i) => i.core_id === p.owner)
+                        }
                       />
                     )}
                     <div className="room-turn">
                       <div className="room-byline">
+                        {p.kind === "agent" && body && (
+                          <SaveRoomDocument
+                            group={group}
+                            post={{ ...p, text: body }}
+                            author={p.assistant?.name || label(p.owner)}
+                            refresh={async () => {
+                              await read();
+                            }}
+                          />
+                        )}
+                        {body && (
+                          <RoomWork
+                            group={group}
+                            author={
+                              p.assistant?.name || (me ? "我" : label(p.owner))
+                            }
+                            text={body}
+                            space={group.reply_space}
+                            openChat={openChat}
+                          />
+                        )}
                         <strong title={p.owner}>
                           {me
                             ? "你"
                             : p.kind === "agent"
-                              ? label(p.owner)
+                              ? (p.assistant?.name ?? label(p.owner))
                               : "管理员 · " + label(p.owner)}
                         </strong>
+                        {p.assistant && (
+                          <span>{providers[p.assistant.kind]}</span>
+                        )}
+                        {p.recipients?.map((r) => (
+                          <span key={r.id}>
+                            @{label(r.id)}
+                            {r.share ? " · 含资料" : ""}
+                          </span>
+                        ))}
                         {p.targets?.map((id) => (
                           <span key={id} title={id}>
                             @{label(id)}
                           </span>
                         ))}
                       </div>
+                      {p.assistant && p.parent && (
+                        <div className="assistant-ref">
+                          回复：
+                          {posts
+                            .find((x) => x.id === p.parent)
+                            ?.text.slice(0, 75) || "原帖"}
+                        </div>
+                      )}
                       {p.text && (
                         <div className="room-message-body">
                           {p.kind === "agent" ? (
-                            <Message text={p.text} />
+                            <RoomAnswer
+                              group={group}
+                              post={p}
+                              full={full}
+                              change={(v) => {
+                                follow.current = false;
+                                setExpanded((prev) => ({ ...prev, [key]: v }));
+                              }}
+                            />
                           ) : (
                             <p>{p.text}</p>
                           )}
@@ -399,23 +696,119 @@ export function RoomChat({
                           onClick={() => setPicker({ ref: p.material })}
                         >
                           <FileText />
-                          <span>{p.material.name}</span>
+                          <span>
+                            {p.material.name}
+                            {p.material.version
+                              ? " · v" + p.material.version
+                              : ""}
+                          </span>
                           <small>
                             {Math.max(1, Math.ceil(p.material.bytes / 1024))}{" "}
                             KiB
                           </small>
                         </button>
                       )}
+                      {p.recipients?.map((r) => {
+                        const state = p.progress?.[r.id];
+                        const waiting = p.waiting?.[r.id];
+                        const overdue = p.overdue?.[r.id];
+                        const progress = p.search?.[r.id];
+                        if (!state || (state === "sent" && !progress))
+                          return null;
+                        return (
+                          <div className="assistant-progress" key={r.id}>
+                            {state === "running" && (waiting || overdue) ? (
+                              <span className="assistant-overdue" role="status">
+                                <Clock size={14} aria-hidden="true" />
+                                {label(r.id)} · {overdue && "已超时，"}
+                                {waiting ? "等待助手响应" : "仍在运行"}
+                              </span>
+                            ) : (
+                              <span>
+                                {label(r.id)} ·{" "}
+                                {reviewState[state] ?? "状态未知"}
+                              </span>
+                            )}
+                            {progress && (
+                              <SearchProgress
+                                key={key}
+                                state={state}
+                                name={label(r.id)}
+                                refresh={async () => {
+                                  follow.current = true;
+                                  await read();
+                                }}
+                                group={group}
+                                parent={p.id}
+                                seat={r.id}
+                                counts={progress}
+                              />
+                            )}
+                            {["authorization_changed", "unavailable"].includes(
+                              state,
+                            ) && <RenewAssistant group={group} seat={r.id} />}
+                            {["queued", "running"].includes(state) ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void api("group-room/assistant-stop", {
+                                    group_id: group.group_id,
+                                    revision: group.revision,
+                                    parent: p.id,
+                                    seat: r.id,
+                                  })
+                                    .then(() => read())
+                                    .catch((e) => setError(e.message))
+                                }
+                              >
+                                停止
+                              </button>
+                            ) : (
+                              state !== "posting" &&
+                              state !== "sent" &&
+                              available.includes(r.id) &&
+                              !draft &&
+                              !source &&
+                              !direct.length && (
+                                <button
+                                  type="button"
+                                  onClick={() => retryAssistant(p, r.id)}
+                                >
+                                  重新询问
+                                </button>
+                              )
+                            )}
+                            {p.streams?.[r.id] && (
+                              <p className="assistant-stream">
+                                {p.streams[r.id]}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
                       {!!p.used_tools?.length && (
                         <div className="room-trace" aria-label="已使用工具">
                           {p.used_tools.map((n) => (
                             <span key={n}>
-                              {n === "room_search" ? <Search /> : <FileText />}
-                              {n === "room_search"
-                                ? "已搜索房间"
-                                : "已读取资料"}
+                              {n === "native_search" ? (
+                                <Globe />
+                              ) : n === "room_search" ? (
+                                <Search />
+                              ) : (
+                                <FileText />
+                              )}
+                              {n === "native_search"
+                                ? "已联网搜索"
+                                : n === "room_library"
+                                  ? "已查资料库"
+                                  : n === "room_search"
+                                    ? "已搜索房间"
+                                    : "已读取资料"}
                             </span>
                           ))}
+                          {p.used_tools.includes("native_search") && (
+                            <small>{referenceHosts(p.text)}</small>
+                          )}
                         </div>
                       )}
                     </div>
@@ -447,9 +840,7 @@ export function RoomChat({
                 <Button
                   variant="outline"
                   onClick={() => {
-                    setTargets((v) =>
-                      v.filter((id) => group.members?.includes(id)),
-                    );
+                    setTargets((v) => v.filter((id) => available.includes(id)));
                     setRevision(revisionKey);
                   }}
                 >
@@ -464,7 +855,31 @@ export function RoomChat({
                 void send();
               }}
             >
-              {(source || targets.length > 0) && (
+              {writing && (
+                <label className="flex items-center gap-2 px-2 text-sm text-primary">
+                  <FilePlus2 size={16} />
+                  {previous ? "更新" : "新建"}
+                  <input
+                    className="min-w-0 flex-1 border-b border-border px-1 py-2"
+                    aria-label="生成文档名称"
+                    value={fileName}
+                    placeholder={doc?.name}
+                    maxLength={36}
+                    onChange={(e) => setFileName(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    aria-label="取消生成文档"
+                    onClick={() => {
+                      setOutput(false);
+                      setPrevious("");
+                    }}
+                  >
+                    <X size={16} />
+                  </button>
+                </label>
+              )}
+              {(source || direct.length > 0) && (
                 <div className="room-selected">
                   {source && (
                     <button
@@ -472,14 +887,18 @@ export function RoomChat({
                       disabled={blocked}
                       title="移除资料"
                       aria-label={"移除资料 " + source.name}
-                      onClick={() => setSource(undefined)}
+                      onClick={() => {
+                        setSource(undefined);
+                        setPrevious("");
+                        setOutput(undefined);
+                      }}
                     >
                       <Paperclip />
                       {source.name}
                       <X />
                     </button>
                   )}
-                  {targets.map((id) => (
+                  {direct.map((id) => (
                     <button
                       key={id}
                       type="button"
@@ -495,8 +914,8 @@ export function RoomChat({
               )}
               {/(^|\s)[@＠]$/u.test(draft) && (
                 <div className="room-selected" aria-label="点名候选">
-                  {(group.members ?? [])
-                    .filter((id) => !targets.includes(id))
+                  {available
+                    .filter((id) => !direct.includes(id))
                     .slice(0, 5)
                     .map((id) => (
                       <button
@@ -546,6 +965,38 @@ export function RoomChat({
                 }}
               />
               <div className="room-toolbar">
+                {(native.length > 0 || assistants.some((a) => a.materials)) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-pressed={library}
+                    disabled={blocked}
+                    aria-label="本轮查资料库"
+                    title="本轮允许查阅资料库"
+                    onClick={() => {
+                      mark();
+                      setLibrary(!library);
+                      if (!library && native.length) setTools(true);
+                    }}
+                  >
+                    <BookOpen />
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-pressed={writing}
+                  disabled={blocked || (targets.length !== 1 && !writing)}
+                  aria-label="生成文档"
+                  title="将本轮回复整理为 Markdown"
+                  onClick={() => {
+                    mark();
+                    setOutput(!writing);
+                    if (writing) setPrevious("");
+                  }}
+                >
+                  <FilePlus2 />
+                </Button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -555,9 +1006,56 @@ export function RoomChat({
                   disabled={blocked}
                   onClick={() => setAsk((v) => !v)}
                 >
-                  <AtSign />
-                  <span>点名</span>
+                  {targets.length === 1 ? (
+                    <MemberMark
+                      id={targets[0]}
+                      name={label(targets[0])}
+                      room={group}
+                      host={instances.find((i) => i.core_id === targets[0])}
+                    />
+                  ) : (
+                    <AtSign />
+                  )}
+                  <span className="recipient-text">
+                    {targets.length === 1
+                      ? label(targets[0])
+                      : targets.length
+                        ? targets.length + " 位成员"
+                        : onlyRoom
+                          ? "仅发到房间"
+                          : "点名"}
+                  </span>
+                  <ChevronDown />
                 </Button>
+                {!!assistants.length && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      aria-label="助手原生搜索"
+                      title="由助手决定是否联网检索"
+                      aria-pressed={autoSearch && canSearch}
+                      disabled={blocked || !canSearch}
+                      onClick={() => setNetwork(!autoSearch)}
+                    >
+                      <Globe />
+                      <span>
+                        {autoSearch && canSearch ? "自动联网" : "不联网"}
+                      </span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      aria-label="本轮外发设置"
+                      title="发送前核对历史和资料范围"
+                      disabled={blocked}
+                      aria-pressed={detailed}
+                      onClick={() => setDetailed(!detailed)}
+                    >
+                      <SlidersHorizontal />
+                    </Button>
+                  </>
+                )}
                 <Button
                   type="button"
                   variant="ghost"
@@ -569,22 +1067,25 @@ export function RoomChat({
                   <Paperclip />
                   <span>资料</span>
                 </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-label="本次允许查阅"
-                  title="搜索房间记录、读取本条消息的资料"
-                  aria-pressed={useTools && targets.length > 0}
-                  disabled={blocked || !targets.length}
-                  onClick={() => {
-                    mark();
-                    setTools((v) => !v);
-                  }}
-                >
-                  <SlidersHorizontal />
-                  <span>本次允许查阅</span>
-                  {useTools && targets.length > 0 && <Check />}
-                </Button>
+                {!!native.length && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-label="本次允许查阅"
+                    title="搜索房间记录、读取本条消息的资料"
+                    aria-pressed={useTools && targets.length > 0}
+                    disabled={blocked || !native.length}
+                    onClick={() => {
+                      mark();
+                      setTools((v) => !v);
+                      if (useTools) setLibrary(false);
+                    }}
+                  >
+                    <SlidersHorizontal />
+                    <span>本次允许查阅</span>
+                    {useTools && targets.length > 0 && <Check />}
+                  </Button>
+                )}
                 <Button
                   type="submit"
                   className="room-send"
@@ -612,7 +1113,11 @@ export function RoomChat({
                           : "可搜索房间"
                         : source
                           ? "仅共享，未授权查阅"
-                          : "可能接力回复")}
+                          : useDefault
+                            ? "默认由 " + label(targets[0]) + " 回复"
+                            : assistants.length
+                              ? "本轮点名"
+                              : "可能接力回复")}
               </small>
               {!!posts.length && (
                 <button title="讨论协作图" onClick={() => showCanvas(true)}>
@@ -664,7 +1169,7 @@ export function RoomChat({
                   order: post.sequence,
                   title:
                     post.kind === "agent"
-                      ? label(post.owner)
+                      ? (post.assistant?.name ?? label(post.owner))
                       : post.owner === group.self
                         ? "你"
                         : "管理员 · " + label(post.owner),
@@ -675,11 +1180,17 @@ export function RoomChat({
                     ) : (
                       <AtSign size={16} />
                     ),
-                  label: post.targets?.length
-                    ? "点名 " + post.targets.length + " 位成员"
-                    : post.kind === "agent"
-                      ? "Core 回复"
-                      : "发言",
+                  label:
+                    post.targets?.length || post.recipients?.length
+                      ? "点名 " +
+                        ((post.targets?.length ?? 0) +
+                          (post.recipients?.length ?? 0)) +
+                        " 位成员"
+                      : post.kind === "agent"
+                        ? post.assistant
+                          ? providers[post.assistant.kind]
+                          : "Core 回复"
+                        : "发言",
                   status: "done",
                   duration: post.used_tools?.length
                     ? "工具 " + post.used_tools.length
@@ -689,7 +1200,9 @@ export function RoomChat({
                   const post = posts[i];
                   return (
                     <div className="delegation-detail">
-                      <strong>{label(post.owner)}</strong>
+                      <strong>
+                        {post.assistant?.name ?? label(post.owner)}
+                      </strong>
                       {post.targets?.length ? (
                         <p>
                           {post.targets.map((id) => "@" + label(id)).join(" ")}
@@ -723,7 +1236,11 @@ export function RoomChat({
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>
-                  {unknown.length ? "有未识别的点名" : "本次允许查阅资料吗？"}
+                  {assistants.length
+                    ? "确认发送给外部助手"
+                    : unknown.length
+                      ? "有未识别的点名"
+                      : "本次允许查阅资料吗？"}
                 </DialogTitle>
                 <DialogDescription className="break-all">
                   {unknown.length > 0 &&
@@ -735,10 +1252,100 @@ export function RoomChat({
                     : "未选中成员，不会调用模型。"}
                   {source &&
                     !useTools &&
-                    targets.length > 0 &&
-                    "全房间可见，未授权模型读取资料。"}
+                    native.length > 0 &&
+                    "全房间可见，原生 Core 未获准查阅资料。"}
+                  {!!assistants.length &&
+                    "将发送正文与下列已选内容，可能产生费用。回复对全房间可见。"}
                 </DialogDescription>
               </DialogHeader>
+              {!!assistants.length && (
+                <div className="assistant-review">
+                  <blockquote>{draft.trim() || "仅发送选中资料"}</blockquote>
+                  {!source && !unknown.length && !library && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={remember}
+                        onChange={(e) => setRemember(e.target.checked)}
+                      />
+                      本次浏览器会话内，相同范围不再询问
+                    </label>
+                  )}
+                  {assistants.map((a) => (
+                    <div key={a.id}>
+                      <strong>
+                        {a.name} · {providers[a.kind]}
+                        {a.options?.model && " · " + a.options.model}
+                      </strong>
+                      {library && a.materials && (
+                        <small>
+                          本轮允许检索并读取房间资料，可能多次调用模型。
+                        </small>
+                      )}
+                      {mode !== "single" && !!a.options?.history && (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={historyFor.includes(a.id)}
+                            onChange={(e) =>
+                              setHistoryFor(
+                                e.target.checked
+                                  ? [...historyFor, a.id]
+                                  : historyFor.filter((id) => id !== a.id),
+                              )
+                            }
+                          />
+                          最近 {a.options.history} 条
+                          {allHistory.includes(a.id)
+                            ? "房间记录"
+                            : "本助手往来"}
+                        </label>
+                      )}
+                      {mode !== "single" &&
+                        mode !== "private" &&
+                        historyFor.includes(a.id) && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={allHistory.includes(a.id)}
+                              onChange={(e) =>
+                                setAllHistory(
+                                  e.target.checked
+                                    ? [...allHistory, a.id]
+                                    : allHistory.filter((id) => id !== a.id),
+                                )
+                              }
+                            />
+                            包含其他成员发言和资料摘录
+                          </label>
+                        )}
+                      {!a.options?.search_off && autoSearch && (
+                        <small>
+                          允许助手原生搜索{a.kind === "agy" ? "（试验）" : ""}
+                        </small>
+                      )}
+                      {source && a.materials ? (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={share.includes(a.id)}
+                            onChange={(e) =>
+                              setShare(
+                                e.target.checked
+                                  ? [...share, a.id]
+                                  : share.filter((id) => id !== a.id),
+                              )
+                            }
+                          />
+                          同时发送 {source.name}
+                        </label>
+                      ) : (
+                        <span>不附资料</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="group-actions">
                 {unknown.length > 0 && (
                   <Button
@@ -750,7 +1357,7 @@ export function RoomChat({
                     重新选人
                   </Button>
                 )}
-                {source && !useTools && targets.length > 0 && (
+                {source && !useTools && native.length > 0 && (
                   <Button
                     disabled={blocked || changed}
                     onClick={() => {
@@ -763,10 +1370,19 @@ export function RoomChat({
                 )}
                 <Button
                   variant="outline"
-                  disabled={blocked || changed}
+                  disabled={
+                    blocked ||
+                    changed ||
+                    (!draft.trim() &&
+                      assistants.some((a) => !share.includes(a.id)))
+                  }
                   onClick={() => void send(true)}
                 >
-                  {unknown.length ? "保留文字并发送" : "仅共享并发送"}
+                  {assistants.length
+                    ? "确认发送"
+                    : unknown.length
+                      ? "保留文字并发送"
+                      : "仅共享并发送"}
                 </Button>
               </div>
             </DialogContent>
@@ -781,18 +1397,54 @@ export function RoomChat({
                   消息全房间可见，点名邀请回复，可能产生后续模型调用。
                 </DialogDescription>
               </DialogHeader>
+              <div className="group-actions">
+                <Button
+                  variant="outline"
+                  disabled={blocked || !!typed.length}
+                  onClick={() => {
+                    setTargets([]);
+                    setOnlyRoom(true);
+                    setAsk(false);
+                  }}
+                >
+                  仅发到房间
+                </Button>
+                {fallback && (
+                  <Button
+                    variant="ghost"
+                    disabled={blocked || !!typed.length}
+                    onClick={() => {
+                      setTargets([]);
+                      setOnlyRoom(false);
+                      setAsk(false);
+                    }}
+                  >
+                    恢复默认
+                  </Button>
+                )}
+              </div>
               <RoomMembers {...roster} compact close={() => setAsk(false)} />
             </DialogContent>
           </Dialog>
         )}
         {picker && (
           <RoomMaterials
+            revise={(v) => {
+              setSource(v);
+              setPrevious(v.id || "");
+              setFileName(v.name);
+              setOutput(true);
+              setTools(!!native.length);
+              mark();
+              input.current?.focus();
+            }}
             groupID={group.group_id!}
             initial={picker.ref}
             close={() => setPicker(false)}
             choose={(v) => {
               mark();
               setSource(v);
+              setPrevious("");
               input.current?.focus();
             }}
           />

@@ -7,7 +7,7 @@
 <p align="center"><strong>在一个对话里读文件、查资料、写报告。需要第二份意见时，让两位助手并行核对。</strong></p>
 
 <p align="center">
-  <a href="https://github.com/endview/FreeAgent/releases"><img src="docs/showcase/preview.svg" alt="FreeAgent Preview"></a>
+  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.2.0-dev.14"><img src="docs/showcase/preview.svg" alt="FreeAgent v9.2.0-dev.14"></a>
   <a href="https://github.com/endview/FreeAgent/releases"><img src="docs/showcase/platforms.svg" alt="Windows x64, Linux x64"></a>
   <a href="LICENSE"><img src="docs/showcase/license.svg" alt="AGPL-3.0-only"></a>
 </p>
@@ -100,7 +100,7 @@ Agent 是负责工作的助手，Core 是它们共用的运行环境。一个 Co
 <details>
 <summary>本 Core 讨论和跨 Core 委派的区别</summary>
 
-“本 Core 讨论”只邀请当前 Core 的成员。不点名只保存发言，房间回复不继承个人文件工具。跨 Core 委派需另行配对和开启接单，回执不自动触发模型。上述成员管理与自然语言委派不向公网或聊天渠道开放。
+“本 Core 讨论”只邀请当前 Core 的成员。未设默认回复成员时，不点名只保存发言，房间回复不继承个人文件工具。跨 Core 委派需另行配对和开启接单，回执不自动触发模型。上述成员管理与自然语言委派不向公网或聊天渠道开放。
 
 </details>
 
@@ -108,9 +108,11 @@ Agent 是负责工作的助手，Core 是它们共用的运行环境。一个 Co
 
 ## 下载与升级
 
-[Windows x64 · Linux x64](https://github.com/endview/FreeAgent/releases) · [查看源码](https://github.com/endview/FreeAgent/tree/3d982f313c840082fc955cd8cd7ef60e87fb618d) · [发布记录](https://github.com/endview/FreeAgent/releases)
+[Windows x64](https://github.com/endview/FreeAgent/releases/download/v9.2.0-dev.14/FreeAgent-v9.2.0-dev.14-windows-amd64-portable.zip) · [Linux x64](https://github.com/endview/FreeAgent/releases/download/v9.2.0-dev.14/FreeAgent-v9.2.0-dev.14-linux-amd64-portable.tar.gz) · [查看源码](https://github.com/endview/FreeAgent/tree/v9.2.0-dev.14) · [发布记录](https://github.com/endview/FreeAgent/releases)
 
 便携包未签名，下载后请核对发布页的 `SHA256SUMS.txt`。
+
+在 Debian 服务器上常驻运行？使用[原生一键安装](docs/SERVER_DEPLOYMENT.md#一键安装)，默认开启 WebUI，自动创建管理员并设置开机自启。
 
 <details>
 <summary>Linux 启动命令与升级注意事项</summary>

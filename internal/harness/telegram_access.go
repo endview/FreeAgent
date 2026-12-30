@@ -284,7 +284,7 @@ func (tasks *TaskService) TelegramAccessList(ctx context.Context, bot string) ([
 				return nil, err
 			}
 			grant.People = append(grant.People, person)
-			grant.EffectivePermissions[id] = lowerPermission(permission.Mode, person.Mode)
+			grant.EffectivePermissions[id] = lowerPermission(tasks.Config().effectiveSpaceMode(permission.Mode), person.Mode)
 		}
 		result = append(result, grant)
 	}

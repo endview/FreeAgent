@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/endview/freeagent/internal/postgres"
 	"os"
 	"path/filepath"
@@ -25,7 +26,7 @@ func RestoreExtensionPair(ctx context.Context, source, target, packagePath strin
 	if info.ID != manifest.ID || info.Version != manifest.Version || info.StorageSchema != manifest.Schema || info.StorageVersion != manifest.StorageVersion || info.StateVersion != manifest.StateVersion {
 		return errors.New("harness: matching extension package/version required")
 	}
-	if err = Restore(ctx, filepath.Join(source, "core"), target); err != nil {
+	if err = RestoreInstance(ctx, filepath.Join(source, "core"), target); err != nil {
 		return err
 	}
 	config, err := LoadConfig(target)
@@ -42,6 +43,11 @@ func RestoreExtensionPair(ctx context.Context, source, target, packagePath strin
 		return err
 	}
 	defer store.Close()
+	defer func() {
+		if returnErr != nil {
+			returnErr = fmt.Errorf("harness: Core restored; extension remains disabled: %w", returnErr)
+		}
+	}()
 	core := NewService(store, config, Adapters{Model: EchoModel{}})
 	defer core.extensions.close()
 	tasks := NewTaskService(core)

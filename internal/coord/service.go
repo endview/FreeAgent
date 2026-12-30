@@ -23,12 +23,18 @@ import (
 const Version = "freeagent-coordination-v1"
 
 type Command struct {
-	NamesRevision  int64          `json:"names_revision,omitempty"`
-	AvatarRevision int64          `json:"avatar_revision,omitempty"`
-	Upload         *MaterialInput `json:"upload,omitempty"`
-	MaterialID     string         `json:"material_id,omitempty"`
-	UseRoomTools   bool           `json:"use_room_tools,omitempty"`
-	UsedTools      []string       `json:"used_tools,omitempty"`
+	Answer         []byte          `json:"answer,omitempty"`
+	Library        bool            `json:"library,omitempty"`
+	Document       *DocumentIntent `json:"document,omitempty"`
+	Defaults       *ReplyDefaults  `json:"defaults,omitempty"`
+	Assistants     []Assistant     `json:"assistants,omitempty"`
+	Recipients     []Recipient     `json:"recipients,omitempty"`
+	NamesRevision  int64           `json:"names_revision,omitempty"`
+	AvatarRevision int64           `json:"avatar_revision,omitempty"`
+	Upload         *MaterialInput  `json:"upload,omitempty"`
+	MaterialID     string          `json:"material_id,omitempty"`
+	UseRoomTools   bool            `json:"use_room_tools,omitempty"`
+	UsedTools      []string        `json:"used_tools,omitempty"`
 	roomPost       *Post
 	Action         string          `json:"action"`
 	ID             string          `json:"id,omitempty"`
@@ -79,6 +85,8 @@ type Job struct {
 	Result          json.RawMessage `json:"result,omitempty"`
 }
 type Room struct {
+	Defaults       ReplyDefaults     `json:"defaults,omitzero"`
+	Assistants     []Assistant       `json:"assistants,omitempty"`
 	MemberAvatars  map[string]string `json:"member_avatars,omitempty"`
 	AvatarRevision int64             `json:"avatar_revision,omitempty"`
 	MemberNames    map[string]string `json:"member_names,omitempty"`
@@ -90,17 +98,24 @@ type Room struct {
 	Web            bool              `json:"web,omitempty"`
 }
 type Post struct {
-	Material     *MaterialRef `json:"material,omitempty"`
-	UseTools     bool         `json:"use_tools,omitempty"`
-	RoomRevision int64        `json:"room_revision,omitempty"`
-	UsedTools    []string     `json:"used_tools,omitempty"`
-	Room         string       `json:"room"`
-	Root         string       `json:"root"`
-	Parent       string       `json:"parent"`
-	Text         string       `json:"text"`
-	Targets      []string     `json:"targets"`
-	Depth        int          `json:"depth"`
-	Kind         string       `json:"kind"`
+	AnswerBytes  int             `json:"answer_bytes,omitempty"`
+	Library      bool            `json:"library,omitempty"`
+	Document     *DocumentIntent `json:"document,omitempty"`
+	ReviewHash   string          `json:"review_hash,omitempty"`
+	Recipients   []Recipient     `json:"recipients,omitempty"`
+	Author       *Assistant      `json:"assistant,omitempty"`
+	PublicOrigin bool            `json:"public_origin,omitempty"`
+	Material     *MaterialRef    `json:"material,omitempty"`
+	UseTools     bool            `json:"use_tools,omitempty"`
+	RoomRevision int64           `json:"room_revision,omitempty"`
+	UsedTools    []string        `json:"used_tools,omitempty"`
+	Room         string          `json:"room"`
+	Root         string          `json:"root"`
+	Parent       string          `json:"parent"`
+	Text         string          `json:"text"`
+	Targets      []string        `json:"targets"`
+	Depth        int             `json:"depth"`
+	Kind         string          `json:"kind"`
 }
 type Write struct {
 	Target    string          `json:"target"`
@@ -187,11 +202,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		core, err = s.Mailbox.Authenticate(r.Context(), strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		if err == nil {
 			var c Command
-			raw, e := io.ReadAll(io.LimitReader(r.Body, (512<<10)+1))
-			if e != nil || len(raw) > 512<<10 {
+			limit := int64(512 << 10)
+			if r.Header.Get("X-FreeAgent-Long-Reply") == "1" {
+				limit = 12 << 20
+			}
+			raw, e := io.ReadAll(io.LimitReader(r.Body, limit+1))
+			if e != nil || int64(len(raw)) > limit {
 				err = fail("too_large")
 			} else if json.Unmarshal(raw, &c) != nil {
 				err = fail("forbidden")
+			} else if len(raw) > 512<<10 && ((c.Action != "group.assistant.reply" && c.Action != "post.append") || len(raw)-((len(c.Answer)+2)/3)*4 > 512<<10) {
+				err = fail("too_large")
 			} else {
 				result, err = s.Command(r.Context(), core, c)
 			}
@@ -474,7 +495,15 @@ func (s *Server) Command(ctx context.Context, core string, c Command) (any, erro
 		if room.Kind != "room" || !member(core, room.Owner, v.Members) {
 			return nil, fail("forbidden")
 		}
-		if len(c.Text) > 16<<10 || len(c.Targets) > 32 {
+		assistantReply := c.Parent != "" && c.roomPost != nil && c.roomPost.Author != nil
+		coreReply := v.Group && c.Parent != "" && len(c.Answer) > 16<<10
+		if len(c.Answer) > 0 {
+			if !coreReply || c.Text != "" {
+				return nil, fail("invalid_message")
+			}
+			c.Text = string(c.Answer)
+		}
+		if len(c.Text) > MaxAnswerBytes || (!assistantReply && !coreReply && len(c.Text) > MaxMaterialBytes) || c.Parent == "" && len(c.Text) > 16<<10 || len(c.Targets) > 32 {
 			return nil, fail("too_large")
 		}
 		for _, target := range c.Targets {
@@ -484,6 +513,11 @@ func (s *Server) Command(ctx context.Context, core string, c Command) (any, erro
 		}
 		p := Post{Room: room.ID, Root: c.ID, Text: c.Text, Targets: c.Targets, Kind: "human"}
 		if c.roomPost != nil {
+			p.Document = c.roomPost.Document
+			p.Library = c.roomPost.Library
+			p.ReviewHash = c.roomPost.ReviewHash
+			p.UsedTools = c.roomPost.UsedTools
+			p.Recipients, p.PublicOrigin, p.Author = c.roomPost.Recipients, c.roomPost.PublicOrigin, c.roomPost.Author
 			p.Material, p.UseTools, p.RoomRevision = c.roomPost.Material, c.roomPost.UseTools, c.roomPost.RoomRevision
 		}
 		if c.Parent != "" {
@@ -496,14 +530,54 @@ func (s *Server) Command(ctx context.Context, core string, c Command) (any, erro
 			if prior.Room != room.ID {
 				return nil, fail("forbidden")
 			}
-			if prior.UseTools {
+			if v.Group && len(c.Targets) != 0 {
+				p.RoomRevision = room.Revision
+			}
+			if len(c.Text) > 16<<10 {
+				if coreReply && (!memberTarget(prior.Targets, core) || prior.RoomRevision != room.Revision || c.Revision != room.Revision) {
+					return nil, fail("stale_revision")
+				}
+				if !assistantReply && !coreReply && prior.Document == nil || prior.Kind != "human" && !coreReply {
+					return nil, fail("too_large")
+				}
+				if assistantReply || coreReply {
+					if err := storeAnswer(ctx, tx, r, c.Text); err != nil {
+						return nil, err
+					}
+					p.AnswerBytes = len(c.Text)
+				}
+				preview := []rune(c.Text)
+				p.Text = string(preview[:min(400, len(preview))]) + "…"
+			}
+			if d := prior.Document; d != nil && prior.Kind == "human" {
+				if prior.RoomRevision != room.Revision || v.Paused || c.Revision != room.Revision || p.Author == nil && !memberTarget(prior.Targets, core) {
+					return nil, fail("stale_revision")
+				}
+				if len(c.Text) > MaxMaterialBytes {
+					p.Text += "\n\n回复超过 64 KiB，未保存为资料。"
+				} else if strings.TrimSpace(c.Text) != "" && !strings.HasSuffix(c.Text, "[回复已截断]") && c.Text != "本次发言中断或失败；未自动续跑。" && c.Text != "原执行中断；未自动重跑。" && c.Text != "本次未取得回复。" {
+					doc := Command{ID: c.ID, Upload: &MaterialInput{Name: d.Name, Text: c.Text, Previous: d.Previous}, roomPost: &Post{Author: p.Author, Document: d}}
+					p.Material, err = s.materialForPost(ctx, tx, room.ID, core, doc)
+					if mailbox.Is(err, "stale_revision") {
+						p.Text += "\n\n资料已有新版本，本次回复未覆盖原文。"
+					} else if err != nil {
+						return nil, err
+					}
+				} else {
+					p.Text += "\n\n未保存为资料。"
+				}
+			}
+			if prior.UseTools && p.Author == nil {
 				if !v.Group || prior.RoomRevision != room.Revision || c.Revision != room.Revision {
 					return nil, fail("stale_revision")
 				}
-				if !memberTarget(prior.Targets, core) || len(c.UsedTools) > 2 {
+				if !memberTarget(prior.Targets, core) || len(c.UsedTools) > 3 {
 					return nil, fail("forbidden")
 				}
 				for _, name := range c.UsedTools {
+					if name == "room_library" && prior.Library {
+						continue
+					}
 					if name != "room_search" && name != "room_material_read" {
 						return nil, fail("forbidden")
 					}
@@ -518,7 +592,7 @@ func (s *Server) Command(ctx context.Context, core string, c Command) (any, erro
 			if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM collaboration.records WHERE kind='post' AND body->>'root'=$1`, p.Root).Scan(&count); err != nil {
 				return nil, err
 			}
-			if count >= 16 {
+			if count >= 16 && !exists {
 				return nil, fail("queue_full")
 			}
 			if v.Paused {

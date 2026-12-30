@@ -28,15 +28,30 @@ func TestPublicSearchRealBrowser(t *testing.T) {
 	runPublicBrowser(t, "browser-public-search.cjs", nil, nil)
 }
 
+func TestPublicSpacePermissionRealBrowser(t *testing.T) {
+	runPublicBrowser(t, "browser-public-permission.cjs", harness.EchoModel{}, func(f *publicFixture) {
+		_, err := f.ui.tasks.ConfigureRuntimePolicy(t.Context(), "", func(c *harness.Config) error {
+			c.PublicWeb.MaxPermission = harness.PermissionAsk
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		chat := f.ui.create(t)
+		t.Setenv("FREEAGENT_TEST_SPACE_CHAT", chat)
+	})
+}
+
+func TestWebRecoveryAndDraftsRealBrowser(t *testing.T) {
+	runPublicBrowser(t, "browser-web-recovery.cjs", harness.EchoModel{}, nil)
+}
+
 func TestPublicCoreCreationRealBrowser(t *testing.T) {
 	t.Setenv(postgres.ServiceFileEnv, "") // Named instances require their own managed PostgreSQL.
 	var m *instancehost.Manager
 	workspaces := filepath.Join(t.TempDir(), "workspaces")
 	runPublicBrowser(t, "browser-public-core-creation.cjs", nil, func(f *publicFixture) {
-		m = &instancehost.Manager{CoreID: f.ui.tasks.CoreID(), Backend: instancehost.Runtime{}}
-		if err := m.Configure(t.Context(), instancehost.Settings{WorkspaceRoot: workspaces, PublicEnabled: true}, 0); err != nil {
-			t.Fatal(err)
-		}
+		m = &instancehost.Manager{CoreID: f.ui.tasks.CoreID(), Backend: instancehost.Runtime{}, AdminWorkspaceRoot: workspaces}
 		f.ui.server.SetHostManagement(m)
 	})
 	const name = "browser-review"
@@ -151,7 +166,7 @@ func runPublicBrowser(t *testing.T, script string, model harness.ModelClient, co
 	if script == "browser-public-approval.cjs" {
 		command.Env = append(command.Env, "FREEAGENT_PUBLIC_APPROVAL_CHAT="+f.ui.create(t))
 	}
-	if script == "browser-public-group.cjs" {
+	if script == "browser-public-group.cjs" || script == "browser-public-search.cjs" {
 		command.Env = append(command.Env, "FREEAGENT_TEST_LOCAL_ORIGIN="+f.ui.http.URL, "FREEAGENT_TEST_LOCAL_KEY="+f.ui.server.token)
 	}
 	if output, err := command.CombinedOutput(); err != nil {

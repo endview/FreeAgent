@@ -10,9 +10,10 @@ import (
 )
 
 type ownerExecution struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	binding string
+	releaseSlot func()
+	ctx         context.Context
+	cancel      context.CancelFunc
+	binding     string
 }
 
 func (server *Server) activeChatsLocked() []string {
@@ -34,13 +35,25 @@ func (server *Server) reserve(chat, binding string) (*ownerExecution, error) {
 	return server.reserveContext(server.ctx, chat, binding)
 }
 func (server *Server) reserveContext(parent context.Context, chat, binding string) (*ownerExecution, error) {
+	server.queueMu.Lock()
+	defer server.queueMu.Unlock()
+	if server.queueWaiting.Load() {
+		server.pumpLocked(harness.PriorityInteractive)
+	}
+	return server.reserveSlot(parent, chat, binding)
+}
+func (server *Server) reserveSlot(parent context.Context, chat, binding string) (*ownerExecution, error) {
 	server.mu.Lock()
 	defer server.mu.Unlock()
-	if chat == "" || server.closed || server.stopping || server.running[chat] != nil || len(server.running) >= harness.MaxForegroundRuns {
+	if chat == "" || server.closed || server.stopping || server.running[chat] != nil {
 		return nil, harness.ErrActiveRun
 	}
+	parent, releaseSlot, err := server.tasks.ReserveForeground(parent, chat)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(parent)
-	item := &ownerExecution{ctx: ctx, cancel: cancel, binding: binding}
+	item := &ownerExecution{ctx: ctx, cancel: cancel, binding: binding, releaseSlot: releaseSlot}
 	server.running[chat] = item
 	server.wg.Add(1)
 	return item, nil
@@ -49,6 +62,9 @@ func (server *Server) release(chat string, item *ownerExecution) {
 	item.cancel()
 	server.mu.Lock()
 	delete(server.running, chat)
+	if item.releaseSlot != nil {
+		item.releaseSlot()
+	}
 	if server.stopping && len(server.running) == 0 {
 		server.requestStopLocked()
 	}
@@ -84,6 +100,10 @@ func (server *Server) dispatchBoundContext(parent context.Context, chat, binding
 	if err != nil {
 		return err
 	}
+	server.runBound(item, chat, execute)
+	return nil
+}
+func (server *Server) runBound(item *ownerExecution, chat string, execute func(context.Context) (harness.RunResult, error)) {
 	go func() {
 		defer server.release(chat, item)
 		result, err := execute(item.ctx)
@@ -93,17 +113,31 @@ func (server *Server) dispatchBoundContext(parent context.Context, chat, binding
 			server.notify(harness.EventRequestError, chat, code+": "+message)
 		}
 	}()
-	return nil
 }
 
 // A 202 submit receipt means the Run and its input are durable, not merely
 // that a goroutine was scheduled. Execution remains independent of the tab.
-func (server *Server) submitWithReceipt(w http.ResponseWriter, request *http.Request, chat, key string, execute func(context.Context, func(harness.Run)) (harness.RunResult, error)) {
+func (server *Server) submitWithReceipt(w http.ResponseWriter, request *http.Request, chat, key, prompt string, opts harness.RunOptions, execute func(context.Context, func(harness.Run)) (harness.RunResult, error)) {
+	if saved, exists, e := server.tasks.QueueStatus(server.executionContext(w), chat, key); e != nil {
+		server.fail(w, e)
+		return
+	} else if exists && saved.Ticket != nil {
+		server.queueReceipt(w, chat, key, prompt, opts)
+		return
+	}
 	item, err := server.reserveContext(server.executionContext(w), chat, key)
+	if errors.Is(err, harness.ErrForegroundFull) {
+		server.queueReceipt(w, chat, key, prompt, opts)
+		return
+	}
 	if err != nil {
 		server.fail(w, err)
 		return
 	}
+	server.executionReceipt(w, request, chat, item, execute)
+}
+
+func (server *Server) executionReceipt(w http.ResponseWriter, request *http.Request, chat string, item *ownerExecution, execute func(context.Context, func(harness.Run)) (harness.RunResult, error)) {
 	ready := make(chan error, 1)
 	var once sync.Once
 	receipt := func(err error) { once.Do(func() { ready <- err }) }
@@ -133,6 +167,25 @@ func (server *Server) submitWithReceipt(w http.ResponseWriter, request *http.Req
 	case <-request.Context().Done():
 		// The caller retains its request key and can inspect the accepted Run.
 	}
+}
+
+func (server *Server) queueReceipt(w http.ResponseWriter, chat, key, prompt string, options harness.RunOptions) {
+	input, err := server.tasks.QueueForeground(server.executionContext(w), chat, key, prompt, options)
+	if err != nil {
+		server.fail(w, err)
+		return
+	}
+	if input.Status == "expired" {
+		server.fail(w, harness.ErrForegroundExpired)
+		return
+	}
+	if input.Status == "cancelled" {
+		server.fail(w, harness.ErrInputNotPending)
+		return
+	}
+	server.writeJSON(w, http.StatusAccepted, map[string]any{"accepted": true, "queued": input.Status == "pending", "status": input.Status, "ticket": input.Ticket, "request_key": key})
+	server.notify(harness.EventInputChanged, chat, input.Status)
+	server.wakeQueues()
 }
 func (server *Server) AddChannelDelivery(deliver func(context.Context, harness.RunResult) error) {
 	server.mu.Lock()

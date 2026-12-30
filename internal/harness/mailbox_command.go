@@ -14,6 +14,8 @@ import (
 )
 
 type MailboxCommand struct {
+	PlanID           string            `json:"plan_id,omitempty"`
+	Received         []string          `json:"received,omitempty"`
 	Items            []MailboxSendItem `json:"items,omitempty"`
 	ExpectedRevision *uint64           `json:"expected_revision,omitempty"`
 	Action           string            `json:"action"`
@@ -147,6 +149,8 @@ func (tasks *TaskService) MailboxCommand(ctx context.Context, c MailboxCommand) 
 		return tasks.MailboxSend(ctx, preview)
 	case "mute", "cancel", "resend":
 		return map[string]bool{"saved": true}, tasks.MailboxAction(ctx, c.RequestKey, c.Action)
+	case "summarize_plan":
+		return tasks.summarizePlan(ctx, c)
 	case "summarize", "use":
 		var out MailboxOutgoing
 		if err := metaRead(ctx, tasks.core.Store.db, mailboxOutgoingPrefix+c.RequestKey, &out); err != nil {
@@ -154,6 +158,12 @@ func (tasks *TaskService) MailboxCommand(ctx context.Context, c MailboxCommand) 
 		}
 		if out.Result == nil {
 			return nil, errors.New("mailbox: result not received")
+		}
+		if c.ConversationID != "" && c.ConversationID != out.ConversationID {
+			return nil, ErrPermissionDenied
+		}
+		if err := mailboxConversationLocal(ctx, tasks.core.Store.db, out.ConversationID); err != nil {
+			return nil, err
 		}
 		bytes := min(8<<10, max(0, tasks.Config().MaxContextBytes/4))
 		reference := truncateUTF8Bytes(string(mustJSON(out.Result)), bytes)

@@ -3,6 +3,7 @@ package chatui
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/endview/freeagent/internal/harness"
 	"github.com/endview/freeagent/internal/webaccess"
@@ -45,6 +46,32 @@ type settingsCommandPatch struct {
 func (server *Server) settingsAPI(writer http.ResponseWriter, request *http.Request) bool {
 	path := request.URL.Path
 	switch {
+	case path == "/api/settings/foreground":
+		if _, remote := publicRequestFrom(request.Context()); remote || !server.isInteractiveAttachRequest(request) {
+			server.writeError(writer, 403, "local_only", "并发设置仅限本机管理入口。")
+			return true
+		}
+		if request.Method == http.MethodGet {
+			server.writeJSON(writer, 200, server.tasks.ForegroundLimits())
+			return true
+		}
+		if request.Method != http.MethodPatch {
+			server.writeError(writer, 405, "method", "仅支持读取或修改设置。")
+			return true
+		}
+		var body harness.ForegroundLimits
+		if !server.readBody(writer, request, &body) {
+			return true
+		}
+		limits, err := server.tasks.SaveForegroundLimits(request.Context(), body)
+		if err != nil {
+			server.fail(writer, err)
+			return true
+		}
+		server.wakeQueues()
+		server.notify(harness.EventRefresh, "", "")
+		server.writeJSON(writer, 200, limits)
+		return true
 	case path == "/api/settings/web-search/test" && request.Method == http.MethodPost:
 		var body struct {
 			Connection string `json:"connection"`
@@ -117,8 +144,9 @@ func (server *Server) settingsAPI(writer http.ResponseWriter, request *http.Requ
 		}
 		server.writeJSON(writer, 200, struct {
 			harness.DeliveryConfig
-			ExpectedRevisions map[string]uint64 `json:"expected_revisions"`
-		}{config.Delivery, settingsRevision(revisions, "config.delivery")})
+			NextSlots         map[string]time.Time `json:"next_slots,omitempty"`
+			ExpectedRevisions map[string]uint64    `json:"expected_revisions"`
+		}{config.Delivery, harness.NextGenerationSlots(config, time.Now()), settingsRevision(revisions, "config.delivery")})
 	case path == "/api/settings/database" && request.Method == http.MethodGet:
 		status, err := server.tasks.DatabaseStatus(request.Context())
 		if err != nil {

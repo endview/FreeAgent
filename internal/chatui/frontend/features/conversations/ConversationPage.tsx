@@ -39,12 +39,14 @@ import type {
   Confirmation,
   Conversation,
   Permission,
+  SpacePermission,
   Stream,
   Turn,
   ReasoningCapabilities,
 } from "@/lib/api/types";
 import {
   current,
+  loadEnvironment,
   loadNavigation,
   loadSnapshot,
   notify,
@@ -63,6 +65,7 @@ import {
   clearBranchRequest,
   type PendingSend,
 } from "@/lib/drafts";
+import { useActionDialog } from "@/components/ActionDialog";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/Choice";
 import {
@@ -83,6 +86,7 @@ import { DeliveryPanel } from "./DeliveryPanel";
 import { UnresolvedPanel } from "./UnresolvedPanel";
 import { SourceAnalysis } from "./SourceAnalysis";
 import { MailboxPanel } from "./MailboxPanel";
+import { MemberPanel } from "./MemberPanel";
 import { StickerPanel } from "./StickerPanel";
 import { Capabilities } from "./Capabilities";
 import { SlashCommands, type SlashEntry } from "./SlashCommands";
@@ -97,7 +101,8 @@ import { Message } from "@/features/messages/Message";
 import { ArtifactView, type Artifact, type OpenArtifact } from "./ArtifactView";
 import { downloadAttachment } from "@/lib/api/download";
 import { ExecutionChain } from "./ExecutionChain";
-import { TurnOverview } from "./TurnOverview";
+import { TurnOverview, permissionLabels } from "./TurnOverview";
+import { FullAccessDialog, reviewAccess, type AccessReview } from "./FullAccessDialog";
 import {
   activityState,
   activityLabels,
@@ -106,6 +111,7 @@ import {
 } from "@/lib/presentation/activity.mjs";
 
 interface PendingInput {
+  ticket?: {enqueued: string; deadline:string;priority:number;sequence:number};
   capabilities?: CapabilitySelection;
   attachments?: Attachment[];
   reasoning?: ReasoningCapabilities["default"];
@@ -119,6 +125,16 @@ interface PendingInput {
 interface Inputs {
   entries: PendingInput[];
   paused: boolean;
+}
+function QueueTime({ticket}:{ticket:NonNullable<PendingInput["ticket"]>}){
+  const [now,setNow]=useState(()=>Date.now());
+  useEffect(()=>{
+    const timer=window.setInterval(()=>setNow(Date.now()),15000);
+    return ()=>window.clearInterval(timer);
+  },[]);
+  const minutes=Math.max(0,Math.floor((now-Date.parse(ticket.enqueued))/60000));
+  const priority=Math.max(0,ticket.priority-Math.floor(minutes/5));
+  return <small>{["交互","普通","后台"][priority]} · 已等待 {minutes} 分钟 · {new Date(ticket.deadline).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})} 到期</small>;
 }
 const emptyStreams: Stream[] = [];
 const scrollPositions = new Map<string, number>();
@@ -267,6 +283,10 @@ const TurnView = memo(function TurnView({
   const state = statusLabels[turn.state] || "需要处理";
   const metrics = useMemo(() => turnMetrics(turn), [turn]);
   const last = turn.activity.at(-1);
+  const unresolved = turn.activity.filter(
+    (a) => a.status === "unknown" && !a.replacement && !a.resolution,
+  );
+  const modelOnly = unresolved.length > 0 && unresolved.every((a) => a.kind === "model");
   const focus =
     turn.state === "generating" || turn.state === "awaiting_approval"
       ? last
@@ -444,7 +464,12 @@ const TurnView = memo(function TurnView({
               <p>{contextStopReason(turn.reason_code, turn.reason)}</p>
             )}
             {turn.state === "unknown" && (
-              <p>结果还不能确认。原执行记录已保留，不自动重放副作用。</p>
+              <p>
+                {modelOnly
+                  ? "本地已停止等待。模型服务尚未确认结果，可能已计费。"
+                  : `请核对${unresolved.map((a) => a.name || a.kind).join("、") || "原操作"}的实际结果。不会自动重试。`}
+                {turn.ended ? "本轮已结束，未决记录已保留。" : ""}
+              </p>
             )}
             <div className="run-actions">
               {turn.state === "limited" && (
@@ -468,7 +493,7 @@ const TurnView = memo(function TurnView({
                   onClick={() => {
                     if (
                       window.confirm(
-                        "结束当前任务并保留已有作用和 UNKNOWN 记录？",
+                        "结束本轮并解除本地占用？未确认的结果会保留，已执行的操作不会撤销，也不会自动重发。",
                       )
                     )
                       void action("end", { acknowledge: true });
@@ -547,26 +572,25 @@ export default function ConversationPage({
   const [turnSettings, setTurnSettings] =
     useState<CapabilitySelection["extension_settings"]>();
   useEffect(() => setReasoning("inherit"), [model, state.selected]);
-  const [draftPermission, setDraftPermission] = useState<{
-    space: string;
-    mode: Permission;
-  } | null>(null);
   const draftSpace = state.navSpace || "local";
-  const pendingPermission =
-    draftPermission?.space === draftSpace ? draftPermission.mode : undefined;
   const spacePermission =
     state.spaces.find(({ id }) => id === draftSpace)?.permission || "none";
   const selectedPermission =
     state.snapshot?.view.permission.mode ??
-    (state.selected ? "none" : (pendingPermission ?? spacePermission));
+    (state.selected ? "none" : spacePermission);
   const permissionOrder: Permission[] = ["none", "ask", "workspace", "full"];
   const remoteLimit = state.environment?.remote_max_permission;
-  const permission =
-    remoteLimit &&
-    permissionOrder.indexOf(remoteLimit) <
-      permissionOrder.indexOf(selectedPermission)
-      ? remoteLimit
-      : selectedPermission;
+  const limitName =
+    state.environment?.web_entrance === "local_password" ? "本机上限" : "公网上限";
+  const coreLimit = state.environment?.core_max_permission || "ask";
+  const effectiveMode = (mode: SpacePermission) =>
+    permissionOrder[Math.min(
+      permissionOrder.indexOf(mode === "inherit" ? coreLimit : mode),
+      permissionOrder.indexOf(coreLimit),
+      permissionOrder.indexOf(remoteLimit || "full"),
+    )] ?? "none";
+  const permission = effectiveMode(selectedPermission);
+  const [review, setReview] = useState<{ data: AccessReview; title: string } | null>(null);
   const [mutating, setMutating] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>(() =>
     attachmentDraft(state.selected),
@@ -624,6 +648,11 @@ export default function ConversationPage({
   const [hasEarlier, setHasEarlier] = useState<boolean | null>(null);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const latest = state.snapshot?.view.turns.at(-1);
+  const pendingCount = inputs.entries.filter(
+    (item) => item.status === "pending" && item.action === "queue",
+  ).length;
+  const needsResolution = latest && !latest.ended &&
+    (latest.state === "unknown" || latest.state === "awaiting_approval" || latest.can_end);
   const runBusy = Boolean(
     state.snapshot?.busy || latest?.state === "generating",
   );
@@ -639,7 +668,6 @@ export default function ConversationPage({
     setContextOpen(false);
     setCapabilities({});
     setTurnSettings(undefined);
-    setDraftPermission(null);
     setModel(state.snapshot?.view.model_id || "");
     setModelDirty(false);
   }, [state.selected]);
@@ -721,39 +749,53 @@ export default function ConversationPage({
       space_id: draftSpace,
     });
     saveMessageDraft(chat.id, messageDraft(""));
-    if (pendingPermission)
-      await api(
-        `conversations/${chat.id}/permission`,
-        { mode: pendingPermission, confirmed: pendingPermission === "full" },
-        "PATCH",
-      );
     await loadNavigation();
     await onOpenChat(chat.id);
     return chat.id;
   }
-  async function choosePermission(value: string) {
-    const mode = value as Permission;
+  async function choosePermission(value: string, approved?: AccessReview) {
+    const mode = value as SpacePermission;
     const scope = state.snapshot?.view.conversation.space_id || draftSpace;
     const title =
       state.spaces.find((item) => item.id === scope)?.title || scope;
-    if (mode === selectedPermission) return;
-    const confirmed = window.confirm(
-      `修改「${title}」整个空间的权限？影响该空间内所有对话。${mode === "full" ? "完全访问允许已启用工具以当前系统用户权限执行。" : ""}`,
-    );
-    if (!confirmed) return;
-    if (state.selected) {
-      try {
+    if (mutating || !state.environment || (mode === selectedPermission && mode !== "full")) return;
+    if (mode === "full") {
+      if (!approved) {
+        setReview({ data: reviewAccess(scope, selectedPermission, state.environment), title });
+        return;
+      }
+      setReview(null);
+      if (approved.space_id !== scope) return;
+    } else {
+      const label = mode === "inherit" ? "继承 Core" : permissionLabels[mode];
+      if (!window.confirm(
+        `将「${title}」空间的所有对话设为“${label}”？下一轮：${permissionLabels[effectiveMode(mode)]}。` +
+          (mode === "inherit" ? "\n今后提高 Core 上限也会提高此空间权限，包括完全访问。" : ""),
+      )) return;
+    }
+    setMutating(true);
+    try {
+      if (state.selected && !approved) {
         await api(
           `conversations/${state.selected}/permission`,
-          { mode, confirmed: mode === "full" },
+          { mode, confirmed: true },
           "PATCH",
         );
-        await Promise.all([loadSnapshot(), loadNavigation()]);
-      } catch (error) {
-        report(error);
+      } else {
+        await api("spaces", {
+          kind: "space.set_permission",
+          arguments: { space_id: scope, mode },
+          confirmed: true,
+          full_access: approved,
+        });
       }
-    } else {
-      setDraftPermission({ space: draftSpace, mode });
+      await Promise.all([loadSnapshot(), loadNavigation(), loadEnvironment()]);
+      notify(`空间权限已保存：${mode === "inherit" ? "继承 Core" : permissionLabels[mode]}`);
+    } catch (error) {
+      if (approved) await Promise.allSettled([loadSnapshot(), loadNavigation(), loadEnvironment()]);
+      report(error);
+    } finally {
+      setMutating(false);
     }
   }
   const refresh = useCallback(async () => {
@@ -986,7 +1028,8 @@ export default function ConversationPage({
       });
     } else {
       if (chosenModel) await api(`chats/${chat}/model`, { model: chosenModel });
-      await api(`chats/${chat}/submit`, body);
+      const receipt=await api<{queued?:boolean}>(`chats/${chat}/submit`, body);
+      if(receipt.queued) notify("已排队，正在等待空闲执行位");
     }
     consumeSentDraft(chat, command);
     if (current().selected === chat) {
@@ -1148,6 +1191,7 @@ export default function ConversationPage({
       setLoadingEarlier(false);
     }
   }
+  const { ask: askBranch, dialog: branchDialog } = useActionDialog(state.selected);
   const restart = useCallback(
     async (messageID: string, mode: string) => {
       const snapshot = current().snapshot;
@@ -1168,13 +1212,13 @@ export default function ConversationPage({
           return;
         }
       }
-      const prompt = window.prompt(
-        mode === "rerun"
-          ? "编辑后在新分支执行；工作区文件不会回滚。"
-          : "从这条回复创建分支，输入下一条要求。",
-        mode === "rerun" ? raw : "",
-      );
-      if (prompt === null) return;
+      const prompt = await askBranch({
+        title: mode === "rerun" ? "编辑后创建分支" : "从这条回复创建分支",
+        description: "保留原会话，工作区文件不会回滚。填写的消息将在新分支执行。",
+        initial: mode === "rerun" ? raw : "",
+        confirm: "创建分支",
+      });
+      if (prompt === null || current().selected !== snapshot.view.conversation.id) return;
       setMutating(true);
       let branchID = "";
       try {
@@ -1212,7 +1256,7 @@ export default function ConversationPage({
             attachments: (result.attachments || []).map((ref) => ref.id),
             kind: "submit",
             model: "",
-            permission: selected?.permission.mode || "none",
+            permission: effectiveMode(selected?.permission.mode || "none"),
             confirm_full_access: false,
             capabilities: selected?.capabilities || {},
           };
@@ -1234,7 +1278,7 @@ export default function ConversationPage({
         setMutating(false);
       }
     },
-    [onOpenChat, earlier],
+    [onOpenChat, earlier, askBranch],
   );
   const modelOptions = Object.entries(state.environment?.models || {})
     .filter(([, model]) => model.provider_enabled !== false && !model.missing)
@@ -1288,6 +1332,7 @@ export default function ConversationPage({
   const workspaceName = workspace?.split(/[\\/]/).pop() || "工作区";
   return (
     <>
+      {branchDialog}
       {header(
         <div className="conversation-toolbar">
           {latest && (
@@ -1507,22 +1552,33 @@ export default function ConversationPage({
                     回到最新消息
                   </button>
                 )}
-                {inputs.entries.filter(
+                {(inputs.paused || inputs.entries.some(
                   (item) =>
-                    item.status === "pending" || item.status === "target_ended",
-                ).length > 0 && (
+                    ["pending","expired","target_ended"].includes(item.status),
+                )) && (
                   <div className="queue-list">
+                    {inputs.paused && (
+                      <p className="form-hint" role="status">
+                        队列已暂停 · {pendingCount} 条待发。
+                        {needsResolution
+                          ? "请先处理或结束上一轮任务。"
+                          : pendingCount
+                            ? "恢复后只发送尚未处理的消息。"
+                            : runBusy ? "当前任务仍在执行。" : "可以直接发送新消息，排队消息仍会暂停。"}
+                      </p>
+                    )}
                     {inputs.entries
                       .filter(
                         (item) =>
-                          item.status === "pending" ||
-                          item.status === "target_ended",
+                          ["pending","expired","target_ended"].includes(item.status),
                       )
                       .map((item) => (
                         <div key={item.key}>
                           <Clock3 size={14} />
                           <span>
                             {item.prompt || item.action}
+                            {item.ticket && item.status==="pending" && <QueueTime ticket={item.ticket}/>}
+                            {item.status==="expired" && <small>排队已过期 · 未执行</small>}
                             {item.action === "queue" && (
                               <small>
                                 准备使用{" "}
@@ -1536,7 +1592,7 @@ export default function ConversationPage({
                           {item.status === "target_ended" && (
                             <span>目标任务已结束，尚未执行</span>
                           )}
-                          {item.action === "queue" && latest && (
+                          {item.action === "queue" && item.status==="pending" && latest && runBusy && (
                             <button
                               onClick={() => inputAction("steer", item.key)}
                             >
@@ -1547,7 +1603,8 @@ export default function ConversationPage({
                             退回输入框
                           </button>
                           <button
-                            aria-label="删除排队消息"
+                            aria-label="取消排队"
+                            title="取消排队"
                             onClick={() => inputAction("cancel", item.key)}
                           >
                             <X size={14} />
@@ -1555,6 +1612,7 @@ export default function ConversationPage({
                         </div>
                       ))}
                     <button
+                      disabled={Boolean(mutating || (inputs.paused && needsResolution))}
                       onClick={() =>
                         inputAction(inputs.paused ? "resume" : "pause")
                       }
@@ -1649,6 +1707,7 @@ export default function ConversationPage({
                     >
                       <Paperclip size={18} />
                     </button>
+                    {!remote && <MemberPanel key={state.selected} chat={state.selected} openChat={onOpenChat} />}
                     {canDelegate && (
                       <button type="button" title="委派核对" aria-label="委派核对"
                         disabled={mutating} onClick={()=>setDelegateChat(state.selected)}>
@@ -1773,14 +1832,16 @@ export default function ConversationPage({
                   </div>
                 </div>
                 <div className="composer-meta">
-                  <span className="scope-choice" data-mode={permission}>
+                  <span className="scope-choice" data-mode={selectedPermission}>
                     <ShieldCheck size={14} aria-hidden="true" />
                     <span>空间权限</span>
                     <Choice
                       label="当前权限"
-                      value={permission}
+                      value={selectedPermission}
+                      disabled={mutating || !state.ready || (!!state.selected && !state.snapshot)}
                       onChange={(value) => void choosePermission(value)}
                       options={[
+                        ["inherit", "继承 Core"],
                         ["none", "仅聊天"],
                         ["ask", "修改前确认"],
                         ["workspace", "工作区可写"],
@@ -1788,6 +1849,22 @@ export default function ConversationPage({
                       ]}
                     />
                   </span>
+                  {review && (
+                    <FullAccessDialog
+                      review={review.data}
+                      title={review.title}
+                      onCancel={() => setReview(null)}
+                      onConfirm={() => void choosePermission("full", review.data)}
+                    />
+                  )}
+                  {permission !== selectedPermission && (
+                    <span>下一轮：{permissionLabels[permission]}</span>
+                  )}
+                  {selectedPermission === "full" && permission !== "full" && (
+                    <button type="button" disabled={mutating} onClick={() => void choosePermission("full")}>
+                      <ShieldCheck size={14} />启用完全访问
+                    </button>
+                  )}
                   <span className="composer-path" title={workspace}>
                     <FolderOpen size={14} aria-hidden="true" />
                     <span>
@@ -1795,7 +1872,16 @@ export default function ConversationPage({
                       {workspaceName}
                     </span>
                   </span>
-                  {remoteLimit && <span>公网上限：{remoteLimit}</span>}
+                  {remoteLimit && (
+                    <button
+                      type="button"
+                      title="网络与访问"
+                      onClick={() => onOpenSettings("public")}
+                    >
+                      {limitName}：{permissionLabels[remoteLimit]}
+                      <ArrowUpRight size={12} />
+                    </button>
+                  )}
                   {attachments.length > 0 && !draft.trim() && (
                     <span>请补充你希望如何处理附件。</span>
                   )}

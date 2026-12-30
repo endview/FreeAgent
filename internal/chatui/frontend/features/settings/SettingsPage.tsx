@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ChevronDown, Moon, Search, Sun, X, ShieldCheck } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronDown,
+  Moon,
+  Search,
+  Sun,
+  X,
+  ShieldCheck,
+} from "lucide-react";
 import Providers from "./Providers";
 import SearchSettings from "./SearchSettings";
 import RuntimeSettings from "./RuntimeSettings";
@@ -11,6 +19,7 @@ import {
 import CommandSessions from "./CommandSessions";
 import PublicSettings from "./PublicSettings";
 import ChannelSettings from "./ChannelSettings";
+import { RoomAssistants } from "../instances/RoomAssistants";
 import SpacesSettings from "./SpacesSettings";
 import MemorySettings from "./MemorySettings";
 import AttachmentSettings from "./AttachmentSettings";
@@ -21,14 +30,14 @@ import DeliverySettings from "./DeliverySettings";
 import ManagementPage from "@/features/conversations/Management";
 import { settingsGroups as groups } from "./navigation";
 import type { ViewPreferences } from "@/lib/platform";
-const scopeLabels: Record<string,string> = {
+const scopeLabels: Record<string, string> = {
   general: "当前客户端",
-  permissions:"Core 默认权限",
-  context:"后续请求",
-  tools:"全局工具",
-  files:"全局范围",
-  trash:"保留 7 天",
-  sessions:"当前 Core",
+  permissions: "Core 权限上限",
+  context: "后续请求",
+  tools: "全局工具",
+  files: "全局范围",
+  trash: "保留 7 天",
+  sessions: "当前 Core",
 };
 const keywords: Record<string, string> = {
   general: "主题 深色 浅色 外观 宽度 布局 工作区",
@@ -39,7 +48,7 @@ const keywords: Record<string, string> = {
   files: "路径 白名单 工作区",
   tools: "网络 搜索 开关",
   extensions: "affectweave 人物 插件",
-  public: "登录 密码 cookie ip 黑名单 白名单",
+  public: "公网安全 登录 密码 cookie ip 黑名单 白名单 https 网络与访问",
   channels: "telegram tg lark qq bot",
   search: "联网 搜索 search fetch tavily brave deepseek 网页 来源",
   data: "postgresql pg 备份 恢复",
@@ -121,10 +130,9 @@ export default function SettingsPage({
       ),
     }))
     .filter((group) => group.entries.length);
-  const currentEntry =
-    groups
-      .flatMap((item) => item.entries)
-      .find((entry) => entry.id === activeSection);
+  const currentEntry = groups
+    .flatMap((item) => item.entries)
+    .find((entry) => entry.id === activeSection);
   const title = currentEntry?.name || "设置";
   const Icon = currentEntry?.icon || ShieldCheck;
   return (
@@ -132,10 +140,19 @@ export default function SettingsPage({
       <nav className="settings-nav" aria-label="设置分类" ref={navigation}>
         <div className="settings-nav-heading">
           <div className="brand">
-            <div className="brand-symbol" aria-hidden="true"><span/><span/><span/></div>
+            <div className="brand-symbol" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
             <strong>FreeAgent</strong>
           </div>
-          <button className="settings-nav-return" onClick={onReturnChat} title="返回对话" aria-label="返回对话">
+          <button
+            className="settings-nav-return"
+            onClick={onReturnChat}
+            title="返回对话"
+            aria-label="返回对话"
+          >
             <ArrowLeft size={16} aria-hidden="true" />
             <span>返回对话</span>
           </button>
@@ -228,11 +245,7 @@ export default function SettingsPage({
               })
             }
           >
-            {light ? (
-              <Moon size={16} />
-            ) : (
-              <Sun size={16} />
-            )}
+            {light ? <Moon size={16} /> : <Sun size={16} />}
           </button>
         </div>
       </nav>
@@ -269,7 +282,9 @@ export default function SettingsPage({
               </h1>
               {scope && <span className="scope-label">{scope}</span>}
             </div>
-            {section === "retained" && <p className="settings-intro">仅供核验，不能恢复为会话。</p>}
+            {section === "retained" && (
+              <p className="settings-intro">仅供核验，不能恢复为会话。</p>
+            )}
             {section === "advanced" ? (
               <AdvancedSettings />
             ) : section === "general" ? (
@@ -313,7 +328,10 @@ export default function SettingsPage({
             ) : section === "search" ? (
               <SearchSettings onManage={onSection} />
             ) : section === "channels" ? (
-              <ChannelSettings />
+              <>
+                <RoomAssistants />
+                <ChannelSettings />
+              </>
             ) : section === "delivery" ? (
               <DeliverySettings />
             ) : section === "public" ? (

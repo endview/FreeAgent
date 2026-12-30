@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/endview/freeagent/internal/harness"
 	"github.com/endview/freeagent/internal/instancehost"
 	"github.com/endview/freeagent/internal/publicweb"
 )
@@ -85,7 +86,7 @@ func (s *Server) instancesAPI(w http.ResponseWriter, r *http.Request) bool {
 			s.writeError(w, 403, "local_only", "此操作只能在本机办理")
 			return true
 		}
-		release, err := s.public.auth.BeginDecision(public.Session, public.IP, true)
+		release, err := harness.BeginPublicSettingsDecision(r.Context(), true)
 		if err != nil {
 			s.adminDecisionFailure(w, err)
 			return true

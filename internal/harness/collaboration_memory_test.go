@@ -107,7 +107,7 @@ func TestCollaborationMemoryLocalRollbackAndDefinitiveConflict(t *testing.T) {
 	})
 	raw, _ := json.Marshal(call)
 	attempt := Attempt{ID: newID(), RunID: run.ID, Kind: "tool", CallID: call.ID, RequestJSON: string(raw), Status: "dispatched"}
-	if _, err := core.Store.db.ExecContext(t.Context(), `INSERT INTO fa.attempts(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'tool',$3,'dispatched',$4,'')`,
+	if _, err := core.Store.db.ExecContext(t.Context(), `INSERT INTO fa.attempt_rows(id,run_id,kind,call_id,status,request_json,response_json) VALUES($1,$2,'tool',$3,'dispatched',$4,'')`,
 		attempt.ID, run.ID, call.ID, string(raw)); err != nil {
 		t.Fatal(err)
 	}

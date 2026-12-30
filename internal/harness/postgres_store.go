@@ -22,6 +22,20 @@ var postgresSchema string
 //go:embed conversation_lifecycle.sql
 var conversationLifecycleSchema string
 
+//go:embed evidence_storage.sql
+var evidenceStorageSchema string
+
+func schemaSource(version string) string {
+	switch version {
+	case "1":
+		return contentHash([]byte(postgresSchema))
+	case "2":
+		return contentHash([]byte(postgresSchema + conversationLifecycleSchema))
+	default:
+		return contentHash([]byte(postgresSchema + conversationLifecycleSchema + evidenceStorageSchema))
+	}
+}
+
 // SQL remains ordinary, statically written PostgreSQL. This wrapper only bounds
 // pool acquisition/transactions; it never rewrites queries or retries effects.
 type pgDatabase struct {
@@ -162,10 +176,10 @@ func initPostgresStore(ctx context.Context, dataDir string, localPermission Perm
 	if _, err := admin.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES('core/external','{"revision":0}')`); err != nil {
 		return err
 	}
-	if _, err := admin.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES('core/id',$1),('format',$2),('schema/version',$3)`, c.CoreID, StoreFormat, fmt.Sprint(storeSchemaVersion)); err != nil {
+	if _, err := admin.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES('core/id',$1),('format',$2),('schema/version',$3)`, c.CoreID, StoreFormat, fmt.Sprint(StoreSchemaVersion)); err != nil {
 		return err
 	}
-	if _, err := admin.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES('schema/source',$1)`, contentHash([]byte(postgresSchema+conversationLifecycleSchema))); err != nil {
+	if _, err := admin.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES('schema/source',$1)`, schemaSource(fmt.Sprint(StoreSchemaVersion))); err != nil {
 		return err
 	}
 	if err := seedLocalSpace(ctx, admin, localPermission); err != nil {
@@ -178,7 +192,7 @@ func initPostgresStore(ctx context.Context, dataDir string, localPermission Perm
 	if _, err := admin.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES('schema/identity',$1)`, identity); err != nil {
 		return err
 	}
-	if _, err := admin.ExecContext(ctx, `GRANT USAGE ON SCHEMA fa TO `+c.User+`; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA fa TO `+c.User+`; GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA fa TO `+c.User); err != nil {
+	if _, err := admin.ExecContext(ctx, `GRANT USAGE ON SCHEMA fa TO `+c.User+`; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA fa TO `+c.User+`; GRANT SELECT ON ALL SEQUENCES IN SCHEMA fa TO `+c.User+`; GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA fa TO `+c.User); err != nil {
 		return err
 	}
 	for _, name := range []string{"instructions", "backups"} {
@@ -199,6 +213,9 @@ func createSchema(ctx context.Context, db *sql.DB) error {
 	}
 	if _, err := tx.ExecContext(ctx, conversationLifecycleSchema); err != nil {
 		return err
+	}
+	if _, err := tx.ExecContext(ctx, evidenceStorageSchema); err != nil {
+		return fmt.Errorf("harness: initialize evidence storage: %w", err)
 	}
 	return tx.Commit()
 }
@@ -265,6 +282,9 @@ func openPostgresStore(ctx context.Context, dataDir string, readOnly bool) (_ *S
 		return nil, err
 	}
 	store := &Store{coreID: c.CoreID, dataDir: dataDir, db: &pgDatabase{DB: db}, owner: fileOwner, runtimeRelease: release}
+	if err := store.loadForeground(ctx); err != nil {
+		return nil, err
+	}
 	if readOnly {
 		return store, nil
 	}
@@ -312,14 +332,11 @@ func verifyPostgresFormat(ctx context.Context, db *sql.DB, coreID string, legacy
 			return errors.Join(ErrStoreFormat, err)
 		}
 	}
-	if id == "" || id != coreID || format != StoreFormat || (version != fmt.Sprint(storeSchemaVersion) && version != "1") {
+	if id == "" || id != coreID || format != StoreFormat || (version != fmt.Sprint(StoreSchemaVersion) && version != "1" && version != "2") {
 		return ErrStoreFormat
 	}
 	var source string
-	expectedSource := contentHash([]byte(postgresSchema + conversationLifecycleSchema))
-	if version == "1" {
-		expectedSource = contentHash([]byte(postgresSchema))
-	}
+	expectedSource := schemaSource(version)
 	if err := db.QueryRowContext(ctx, `SELECT value FROM fa.meta WHERE key='schema/source'`).Scan(&source); err != nil || source != expectedSource {
 		return errors.Join(ErrStoreFormat, err)
 	}
@@ -331,7 +348,7 @@ func verifyPostgresFormat(ctx context.Context, db *sql.DB, coreID string, legacy
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_extension WHERE extname='pg_trgm')`).Scan(&extension); err != nil || !extension {
 		return errors.Join(errors.New("harness: required pg_trgm extension unavailable"), err)
 	}
-	if version == "1" && !legacyRead {
+	if version != fmt.Sprint(StoreSchemaVersion) && !legacyRead {
 		return errors.Join(ErrStoreFormat, errors.New("harness: offline store upgrade required; stop Owner, then use freeagent store-upgrade --data-dir DATA --backup NEW_BACKUP --confirm"))
 	}
 	return nil
@@ -348,6 +365,7 @@ func schemaIdentityReader(ctx context.Context, db interface {
  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum WHERE n.nspname='fa' AND c.relkind='r' AND a.attnum>0 AND NOT a.attisdropped
  UNION ALL SELECT 'constraint:'||c.relname||':'||pg_get_constraintdef(k.oid) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='fa'
  UNION ALL SELECT 'index:'||indexdef FROM pg_indexes WHERE schemaname='fa'
+ UNION ALL SELECT 'view:'||viewname||':'||definition FROM pg_views WHERE schemaname='fa'
  UNION ALL SELECT 'function:'||pg_get_functiondef(p.oid) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='fa'
  UNION ALL SELECT 'trigger:'||pg_get_triggerdef(t.oid) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='fa' AND NOT t.tgisinternal
  ) definitions ORDER BY definition`)

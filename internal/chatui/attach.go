@@ -8,8 +8,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/endview/freeagent/internal/apppaths"
 	"github.com/endview/freeagent/internal/coord"
 	"github.com/endview/freeagent/internal/harness"
+	"github.com/endview/freeagent/internal/instancehost"
 )
 
 func (server *Server) isAttachRequest(request *http.Request) bool {
@@ -39,6 +41,53 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		return true
 	}
 	switch {
+	case (path == "peer-model" || path == "manage-peer") && request.Method == http.MethodPost:
+		if _, public := publicRequestFrom(request.Context()); public || server.token == "" || !server.isInteractiveAttachRequest(request) {
+			server.writeError(writer, 403, "local_only", "需要本机交互凭据")
+			return true
+		}
+		var q harness.PeerModelRequest
+		if !server.readBody(writer, request, &q) {
+			return true
+		}
+		out, err := server.peerModel(request.Context(), path, q)
+		if err != nil {
+			server.fail(writer, err)
+		} else {
+			server.writeJSON(writer, 200, out)
+		}
+		return true
+	case path == "members" && request.Method == http.MethodPost:
+		if _, public := publicRequestFrom(request.Context()); public || len(server.token) == 0 || !server.isInteractiveAttachRequest(request) {
+			server.writeError(writer, 403, "local_only", "需要本机交互凭据")
+			return true
+		}
+		var body harness.MemberCommand
+		if !server.readBody(writer, request, &body) {
+			return true
+		}
+		if body.Action == "peers" {
+			items, err := apppaths.Instances()
+			if err != nil {
+				server.fail(writer, err)
+				return true
+			}
+			nodes := []map[string]string{}
+			for _, it := range items {
+				if it.CoreID != server.tasks.CoreID() {
+					nodes = append(nodes, map[string]string{"name": it.Name, "core_id": it.CoreID})
+				}
+			}
+			server.writeJSON(writer, 200, map[string]any{"core_id": server.tasks.CoreID(), "nodes": nodes})
+			return true
+		}
+		result, err := server.tasks.MemberCommand(request.Context(), body)
+		if err != nil {
+			server.fail(writer, err)
+		} else {
+			server.writeJSON(writer, http.StatusOK, result)
+		}
+		return true
 	case path == "core-setup" && request.Method == http.MethodPost:
 		server.coreSetupAPI(writer, request)
 		return true
@@ -204,7 +253,7 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		}
 		server.writeJSON(writer, http.StatusOK, map[string]any{"protocol": "freeagent-attach-v1", "data_format": "freeagent-harness-v10",
 			"generation": generation, "owner_kind": owner.OwnerKind, "pid": owner.PID, "expires_at": owner.ExpiresAt,
-			"stopping": stopping, "last_seq": seq, "active_chat": active, "active_binding": binding, "active_chats": activeChats, "active_bindings": activeBindings, "foreground_capacity": harness.MaxForegroundRuns, "active_commands": server.tasks.HasCommands(), "control": state, "conversations": conversations})
+			"stopping": stopping, "last_seq": seq, "active_chat": active, "active_binding": binding, "active_chats": activeChats, "active_bindings": activeBindings, "foreground_capacity": server.tasks.ForegroundLimits().Concurrent, "active_commands": server.tasks.HasCommands(), "control": state, "conversations": conversations})
 		return true
 	case path == "events" && request.Method == http.MethodGet:
 		return server.attachEvents(writer, request)
@@ -242,6 +291,17 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		if err != nil {
 			server.fail(writer, err)
 			return true
+		}
+		if !found {
+			item, exists, e := server.tasks.QueueStatus(request.Context(), body.ConversationID, body.RequestKey)
+			if e != nil {
+				server.fail(writer, e)
+				return true
+			}
+			if exists && item.Ticket != nil {
+				server.writeJSON(writer, http.StatusOK, map[string]any{"found": false, "request_key": body.RequestKey, "queue": item})
+				return true
+			}
 		}
 		server.writeJSON(writer, http.StatusOK, map[string]any{"found": found, "request_key": body.RequestKey, "run": run})
 		return true
@@ -293,6 +353,19 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		}
 		if strings.TrimSpace(body.ConversationID) == "" || strings.TrimSpace(body.Prompt) == "" || strings.TrimSpace(body.RequestKey) == "" {
 			server.writeError(writer, http.StatusBadRequest, "input", "conversation_id、prompt 和 request_key 均不能为空。")
+			return true
+		}
+		if request.URL.Query().Get("queue") == "1" {
+			server.submitWithReceipt(writer, request, body.ConversationID, body.RequestKey, body.Prompt, body.Options, func(ctx context.Context, accepted func(harness.Run)) (harness.RunResult, error) {
+				options := body.Options
+				options.Accepted = accepted
+				if options.Collaboration == nil {
+					off := harness.DefaultCollaborationSettings()
+					off.Mode = "off"
+					options.Collaboration = &off
+				}
+				return server.tasks.SubmitWithOptions(ctx, body.ConversationID, body.RequestKey, body.Prompt, options)
+			})
 			return true
 		}
 		server.startBound(writer, body.ConversationID, body.RequestKey, func(ctx context.Context) (harness.RunResult, error) {
@@ -458,6 +531,33 @@ func (server *Server) attachAPI(writer http.ResponseWriter, request *http.Reques
 		http.NotFound(writer, request)
 		return true
 	}
+}
+
+func (s *Server) peerModel(ctx context.Context, path string, q harness.PeerModelRequest) (any, error) {
+	if path == "peer-model" {
+		return s.tasks.PeerModel(ctx, q)
+	}
+	if q.Action != "plan" && q.Action != "models" && q.Action != "confirm" {
+		return nil, harness.ErrPermissionDenied
+	}
+	if err := s.tasks.MayManagePeer(ctx, q.Chat); err != nil {
+		return nil, err
+	}
+	q.Source = s.tasks.CoreID()
+	items, err := apppaths.Instances()
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		if item.CoreID == q.Target && item.CoreID != q.Source {
+			client, e := instancehost.Client(ctx, item)
+			if e != nil {
+				return nil, harness.ErrPermissionDenied
+			}
+			return client.PeerModel(ctx, q)
+		}
+	}
+	return nil, harness.ErrPermissionDenied
 }
 
 func (server *Server) attachEvents(writer http.ResponseWriter, request *http.Request) bool {

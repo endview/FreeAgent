@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/endview/freeagent/internal/apppaths"
 	"github.com/endview/freeagent/internal/postgres"
 )
 
@@ -126,7 +127,17 @@ func (store *Store) backupSnapshot(ctx context.Context, target string, check fun
 	return publishDirectory(stage, target)
 }
 
-func Restore(ctx context.Context, source, target string) (returnErr error) {
+// Restore materializes an offline snapshot. Use RestoreInstance for an
+// installation intended to run under this host's instance index.
+func Restore(ctx context.Context, source, target string) error {
+	return restoreSnapshot(ctx, source, target, false)
+}
+
+func RestoreInstance(ctx context.Context, source, target string) error {
+	return restoreSnapshot(ctx, source, target, true)
+}
+
+func restoreSnapshot(ctx context.Context, source, target string, forUse bool) (returnErr error) {
 	source, err := canonicalDir(source)
 	if err != nil {
 		return err
@@ -146,8 +157,13 @@ func Restore(ctx context.Context, source, target string) (returnErr error) {
 		return err
 	}
 	var identity backupIdentity
-	if json.Unmarshal(identityRaw, &identity) != nil || !memoryID(identity.CoreID) || (identity.Schema != storeSchemaVersion && identity.Schema != 1) {
+	if json.Unmarshal(identityRaw, &identity) != nil || !memoryID(identity.CoreID) || identity.Schema < 1 || identity.Schema > StoreSchemaVersion {
 		return ErrStoreFormat
+	}
+	if forUse {
+		if err := apppaths.CheckRestoreTarget(identity.CoreID, target); err != nil {
+			return err
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 		return err
@@ -177,7 +193,7 @@ func Restore(ctx context.Context, source, target string) (returnErr error) {
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("harness: PostgreSQL restore failed: %w", err)
 	}
-	if _, err := admin.ExecContext(ctx, `GRANT USAGE ON SCHEMA fa TO `+c.User+`; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA fa TO `+c.User+`; GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA fa TO `+c.User); err != nil {
+	if _, err := admin.ExecContext(ctx, `GRANT USAGE ON SCHEMA fa TO `+c.User+`; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA fa TO `+c.User+`; GRANT SELECT ON ALL SEQUENCES IN SCHEMA fa TO `+c.User+`; GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA fa TO `+c.User); err != nil {
 		return err
 	}
 	c.CoreID = identity.CoreID
@@ -202,6 +218,14 @@ func Restore(ctx context.Context, source, target string) (returnErr error) {
 	}
 	config.Delivery.GenerationEnabled = nil
 	if err := WriteConfig(stage, config); err != nil {
+		return err
+	}
+	// A restored copy must not silently adopt work accepted by another Owner.
+	if _, err := admin.ExecContext(ctx, `INSERT INTO fa.meta(key,value)
+		SELECT DISTINCT 'input-paused/'||(document->>'conversation_id'),'true' FROM fa.meta
+		WHERE starts_with(key,'input/') AND document->>'status'='pending'
+		  AND document->>'action'='queue' AND document ? 'ticket'
+		ON CONFLICT(key) DO UPDATE SET value='true'`); err != nil {
 		return err
 	}
 	if _, err := admin.ExecContext(ctx, `UPDATE fa.meta SET value=(document||jsonb_build_object('state','cancelled','reason','restored copy; explicit authorization required'))::text WHERE starts_with(key,'extension/wake/') AND document->>'state' IN ('queued','generating','generated','delivery_queued')`); err != nil {
@@ -245,6 +269,11 @@ func Restore(ctx context.Context, source, target string) (returnErr error) {
 	}
 	if err := release(); err != nil {
 		return err
+	}
+	if forUse {
+		if err := apppaths.CheckRestoreTarget(identity.CoreID, target); err != nil {
+			return err
+		}
 	}
 	return publishDirectory(stage, target)
 }

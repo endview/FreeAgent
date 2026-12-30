@@ -29,6 +29,8 @@ type ModelBinding struct {
 // Model and limit changes remain bounded data in the existing run snapshot.
 // The first binding is immutable; attempts record the actual dispatched binding.
 type runSnapshot struct {
+	RoomExecutor        *roomWorkBinding    `json:"room_executor,omitempty"`
+	Member              *MemberProfile      `json:"member,omitempty"`
 	RoomSources         bool                `json:"room_sources,omitempty"`
 	SelectedReference   bool                `json:"selected_reference,omitempty"`
 	Mailbox             *mailboxDelivery    `json:"mailbox,omitempty"`
@@ -442,9 +444,20 @@ func (service *Service) forRun(run Run) (*Service, error) {
 	copy.bindings, copy.runLimits, copy.autoPolicy, copy.routing =
 		snapshot.Bindings, snapshot.Limits, snapshot.Auto, snapshot.Routing
 	copy.memory = snapshot.Memory
+	copy.member = snapshot.Member
 	copy.inputAttachments = snapshot.InputAttachments
 	copy.permission = snapshot.Permission
 	copy.channel = snapshot.Channel
+	if p := copy.permission; p != nil {
+		if active := service.permission; active != nil && p.SpaceID != "" && active.SpaceID == p.SpaceID && active.spaceSource != "" {
+			p.spaceSource = active.spaceSource
+		} else if err := copy.restoreSpaceSource(context.Background(), run.ConversationID); err != nil {
+			return nil, err
+		}
+		if copy.channel != nil && copy.channel.Source != copy.permission.spaceSource {
+			return nil, ErrConversationSpace
+		}
+	}
 	copy.capabilities = snapshot.Capabilities
 	copy.reasoning = snapshot.Reasoning
 	copy.extensionTrigger = snapshot.ExtensionTrigger
@@ -476,6 +489,9 @@ func (service *Service) forRun(run Run) (*Service, error) {
 		copy.Tools = copy.toolView
 	}
 	if err := copy.loadSkills(context.Background(), run.Prompt); err != nil {
+		return nil, err
+	}
+	if err := copy.restoreRoomWork(run, snapshot.RoomExecutor); err != nil {
 		return nil, err
 	}
 	actual, err := copy.snapshot()
@@ -632,7 +648,7 @@ func (tasks *TaskService) editRun(ctx context.Context, runID string, edit func(*
 		return err
 	}
 	// Both the binding and limits change are atomic; consumption is untouched.
-	_, err = core.Store.db.ExecContext(ctx, `UPDATE fa.runs SET config_json=$1,updated_at=$2 WHERE id=$3`, snapshot, nowText(), runID)
+	_, err = core.Store.db.ExecContext(ctx, `UPDATE fa.run_rows SET config_json=$1,updated_at=$2 WHERE id=$3`, snapshot, nowText(), runID)
 	return err
 }
 

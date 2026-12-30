@@ -55,7 +55,7 @@ import {
   viewCommand,
   type ViewPreferences,
 } from "@/lib/platform";
-import { clearDrafts, messageDraft } from "@/lib/drafts";
+import { allowProviderExit, clearDrafts, hasPendingWork, messageDraft } from "@/lib/drafts";
 import ConversationPage from "@/features/conversations/ConversationPage";
 import { Choice } from "@/components/Choice";
 import { Navigation } from "@/features/conversations/Navigation";
@@ -86,6 +86,7 @@ export default function App() {
 function WorkspaceApp() {
   const state = useRuntime();
   const [authenticated, setAuthenticated] = useState(!remote);
+  const [sessionCheck, setSessionCheck] = useState<"checking" | "failed" | "ready">(remote ? "checking" : "ready");
   const [password, setPassword] = useState("");
   const [username, setUsername] = useState("admin");
   const [loginError, setLoginError] = useState("");
@@ -163,6 +164,7 @@ function WorkspaceApp() {
       nextView,
       nextSection,
     ));
+    if ((nextView !== view || nextSection !== section) && !allowProviderExit()) return;
     const params = new URLSearchParams(location.search);
     if (nextView === "chat") params.delete("view");
     else params.set("view", nextView);
@@ -191,6 +193,7 @@ function WorkspaceApp() {
     setMobile(false);
   }
   const openChat = useCallback(async (chat: string) => {
+    if (!allowProviderExit()) return;
     const params = new URLSearchParams(location.search);
     params.delete("view");
     params.delete("section");
@@ -208,6 +211,13 @@ function WorkspaceApp() {
   }, []);
   useEffect(() => {
     const pop = () => {
+      if (!allowProviderExit()) {
+        const params = new URLSearchParams(location.search);
+        params.set("view","settings");
+        params.set("section","providers");
+        history.pushState({}, "", location.pathname+"?"+params+location.hash);
+        return;
+      }
       const params = new URLSearchParams(location.search);
       const destination = settingsDestination(
         params.get("view") || "chat",
@@ -232,16 +242,19 @@ function WorkspaceApp() {
     };
   }, []);
   useEffect(() => {
-    if (remote)
-      publicSession()
-        .then((info) => {
-          if (info.authenticated) {
-            setCSRF(info.csrf || "");
-            setAuthenticated(true);
-          }
-        })
-        .catch((error) => setLoginError(error.message));
-  }, []);
+    if (sessionCheck !== "checking") return;
+    let live = true;
+    publicSession().then((info) => {
+      if (!live) return;
+      if (typeof info?.authenticated !== "boolean") throw new Error("会话响应无效");
+      if (info.authenticated) {
+        setCSRF(info.csrf || "");
+        setAuthenticated(true);
+      }
+      setSessionCheck("ready");
+    }).catch(() => { if(live) setSessionCheck("failed"); });
+    return () => { live = false };
+  }, [sessionCheck]);
   useEffect(() => {
     if (authenticated) startRuntime().catch(report);
   }, [authenticated]);
@@ -539,6 +552,7 @@ function WorkspaceApp() {
           <button
             aria-label="退出登录"
             onClick={async () => {
+              if (hasPendingWork() && !window.confirm("退出会清空未保存的草稿和密钥，确认退出？")) return;
               try {
                 await api("public/logout", {});
                 setCSRF("");
@@ -568,6 +582,11 @@ function WorkspaceApp() {
       </div>
     </header>
   );
+  if (!authenticated && sessionCheck !== "ready")
+    return <main className="grid min-h-dvh place-content-center gap-3" role="status">
+      {sessionCheck==="checking" ? "正在检查登录状态…" :
+        <><p>暂时无法确认登录状态。</p><button onClick={()=>setSessionCheck("checking")}>重新检查</button></>}
+    </main>;
   if (!authenticated)
     return (
       <LoginPage
@@ -658,7 +677,7 @@ function WorkspaceApp() {
         )}
         {view === "rooms" ? (
           <Suspense fallback={<p className="loading-label">正在打开讨论室…</p>}>
-            <DiscussionPage onManage={(next) => route("cores", next)} />
+            <DiscussionPage onManage={(next) => route("cores", next)} openChat={openChat}/>
           </Suspense>
         ) : view === "cores" ? (
           <Suspense

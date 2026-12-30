@@ -376,7 +376,7 @@ func (s *channelSession) command(ctx context.Context, e channelEvent, space Spac
 	if err != nil {
 		return err
 	}
-	effective := lowerPermission(sp.Mode, person.Mode)
+	effective := lowerPermission(s.tasks.Config().effectiveSpaceMode(sp.Mode), person.Mode)
 	if handled, err := s.inputCommand(ctx, e, space, chat, cmd, args, effective); handled {
 		return err
 	}

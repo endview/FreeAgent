@@ -40,6 +40,108 @@ func TestPublicAdministratorRoutesAndSessionRevocation(t *testing.T) {
 	}
 }
 
+func TestPublicAdministratorSpaceAndEntryLimits(t *testing.T) {
+	f := newPublicFixture(t, harness.EchoModel{})
+	f.login(t)
+	chat := f.ui.create(t)
+	patch := "/api/conversations/" + chat + "/permission"
+	setLimit := func(mode harness.PermissionMode) {
+		t.Helper()
+		c := f.ui.tasks.Config().PublicWeb
+		c.MaxPermission = mode
+		if w := f.request(t, "PUT", "/api/public-settings", bytes.NewReader(mustJSONTest(c)), nil); w.Code != 200 {
+			t.Fatal("ceiling save failed", w.Code, w.Body.String())
+		}
+	}
+	setLimit(harness.PermissionAsk)
+	if _, err := f.ui.tasks.ConfigureRuntimePolicy(t.Context(), "", func(c *harness.Config) error {
+		c.Execution.PermissionMode = harness.PermissionFull
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"mode":"full","confirmed":true}`
+	if w := f.request(t, "PATCH", patch, strings.NewReader(body), map[string]string{"X-FreeAgent-CSRF": ""}); w.Code != 403 {
+		t.Fatal("missing CSRF", w.Code)
+	}
+	if w := f.request(t, "PATCH", patch, strings.NewReader(`{"mode":"full"}`), nil); w.Code/100 == 2 {
+		t.Fatal("missing explicit Full confirmation")
+	}
+	if w := f.request(t, "PATCH", patch, strings.NewReader(body), nil); w.Code != 200 {
+		t.Fatal("space mode save failed", w.Code, w.Body.String())
+	}
+	for _, mode := range []harness.PermissionMode{harness.PermissionAsk, harness.PermissionFull} {
+		if mode == harness.PermissionFull {
+			setLimit(mode)
+		}
+		if p, err := f.ui.tasks.SelectedPermission(t.Context(), chat); err != nil || p.Mode != harness.PermissionFull {
+			t.Fatal("space lost its saved mode", p.Mode, err)
+		}
+		submit := mustJSONTest(map[string]string{"prompt": "check", "request_key": "check-" + string(mode)})
+		if w := f.request(t, "POST", "/api/chats/"+chat+"/submit", bytes.NewReader(submit), nil); w.Code != 202 {
+			t.Fatal("submit failed", w.Code, w.Body.String())
+		}
+		f.ui.server.wg.Wait()
+		run, err := f.ui.tasks.Latest(t.Context(), chat)
+		if err != nil || run.Status != "completed" || run.Permission == nil || run.Permission.Mode != mode ||
+			run.Permission.SpaceLimit != harness.PermissionFull || run.Permission.RemoteLimit != mode {
+			t.Fatal("wrong next Run permission", mode, run.Permission, err)
+		}
+	}
+}
+
+func TestPublicFullAccessReviewGuards(t *testing.T) {
+	f := newPublicFixture(t, harness.EchoModel{})
+	f.login(t)
+	if _, err := f.ui.tasks.ConfigureRuntimePolicy(t.Context(), "", func(c *harness.Config) error {
+		c.PublicWeb.MaxPermission = harness.PermissionAsk
+		c.LocalWeb = harness.InitialWorkspaceConfig(c.Workspace).LocalWeb
+		c.LocalWeb.MaxPermission = harness.PermissionNone
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	review := harness.FullAccessReview{SpaceID: harness.LocalSpaceID, Space: harness.PermissionAsk, Core: harness.PermissionAsk,
+		Entrance: harness.NetworkPassword, Limit: harness.PermissionAsk, SpaceRevision: 1, CoreRevision: 1, EntryRevision: 1}
+	save := func(r harness.FullAccessReview, confirmed bool) int {
+		body := mustJSONTest(map[string]any{"kind": "space.set_permission", "arguments": map[string]string{"space_id": r.SpaceID, "mode": "full"}, "confirmed": confirmed, "full_access": r})
+		return f.request(t, "POST", "/api/spaces", bytes.NewReader(body), nil).Code
+	}
+	if save(review, false)/100 == 2 {
+		t.Fatal("unconfirmed review accepted")
+	}
+	for _, change := range []func(*harness.FullAccessReview){
+		func(r *harness.FullAccessReview) { r.SpaceRevision++ },
+		func(r *harness.FullAccessReview) { r.CoreRevision++ },
+		func(r *harness.FullAccessReview) { r.EntryRevision++ },
+		func(r *harness.FullAccessReview) { r.Entrance = harness.LocalPassword },
+		func(r *harness.FullAccessReview) { r.Limit = harness.PermissionFull },
+	} {
+		r := review
+		change(&r)
+		if save(r, true)/100 == 2 {
+			t.Fatal("accepted mismatched review", r)
+		}
+	}
+	p, err := f.ui.tasks.SpacePermission(t.Context(), review.SpaceID)
+	c := f.ui.tasks.Config()
+	if err != nil || p.Mode != review.Space || c.CorePermissionLimit() != review.Core || c.PublicWeb.MaxPermission != review.Limit {
+		t.Fatal("rejected review changed permissions", err)
+	}
+	if code := save(review, true); code != 200 {
+		t.Fatal("valid review rejected", code)
+	}
+	c = f.ui.tasks.Config()
+	p, err = f.ui.tasks.SpacePermission(t.Context(), review.SpaceID)
+	if err != nil || p.Mode != harness.PermissionFull || c.CorePermissionLimit() != harness.PermissionFull || c.PublicWeb.MaxPermission != harness.PermissionFull ||
+		c.LocalWebPolicy().MaxPermission != harness.PermissionNone {
+		t.Fatal("incorrect scope after review", p.Mode, c.CorePermissionLimit(), c.PublicWeb.MaxPermission, c.LocalWebPolicy().MaxPermission, err)
+	}
+	if save(review, true) != 409 {
+		t.Fatal("old confirmation replayed")
+	}
+}
+
 func TestPublicCredentialWritesDoNotReturnSecret(t *testing.T) {
 	f := newPublicFixture(t, nil)
 	f.login(t)

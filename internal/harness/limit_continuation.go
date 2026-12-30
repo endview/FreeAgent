@@ -181,6 +181,7 @@ func (tasks *TaskService) startLimitSuccessor(ctx context.Context, core *Service
 	}
 	current := *core.permission
 	selection := *previous
+	selection.spaceSource = current.spaceSource
 	selection.Mode = lowerPermission(previous.Mode, current.Mode)
 	if options.Permission != "" {
 		if err := options.Permission.Validate(); err != nil {
@@ -191,10 +192,17 @@ func (tasks *TaskService) startLimitSuccessor(ctx context.Context, core *Service
 	selection.SpaceLimit, selection.PersonLimit = current.SpaceLimit, current.PersonLimit
 	if current.RemoteLimit != "" {
 		selection.RemoteLimit = current.RemoteLimit
+		selection.Entrance = current.Entrance
 		if previous.RemoteLimit != "" {
+			if previous.Entrance != current.Entrance {
+				selection.Entrance = ""
+			}
 			selection.RemoteLimit = lowerPermission(previous.RemoteLimit, current.RemoteLimit)
 		}
 		selection.Mode = lowerPermission(selection.Mode, current.RemoteLimit)
+	}
+	if selection.RemoteLimit != "" {
+		selection.Mode = lowerPermission(selection.Mode, lowerPermission(selection.RemoteLimit, core.entryCeiling(selection.Entrance)))
 	}
 	core.permission = &selection
 	refs, err := tasks.resolveAttachments(ctx, run.ConversationID, options.Attachments)

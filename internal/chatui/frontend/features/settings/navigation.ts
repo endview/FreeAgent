@@ -66,7 +66,7 @@ export const settingsGroups: {
       { id: "channels", name: "渠道", icon: Radio },
       { id: "search", name: "联网搜索", icon: Globe },
       { id: "delivery", name: "投递授权", icon: Send },
-      { id: "public", name: "公网安全", icon: ShieldCheck },
+      { id: "public", name: "网络与访问", icon: ShieldCheck },
       { id: "data", name: "数据库与备份", icon: Database },
       { id: "attachments", name: "附件", icon: Paperclip },
       { id: "diagnosis", name: "诊断", icon: Activity },

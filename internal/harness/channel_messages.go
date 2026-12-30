@@ -467,7 +467,7 @@ func (tasks *TaskService) CheckChannelRunAction(ctx context.Context, target Chan
 	if err != nil {
 		return Run{}, err
 	}
-	effective := lowerPermission(p.Mode, person.Mode)
+	effective := lowerPermission(tasks.Config().effectiveSpaceMode(p.Mode), person.Mode)
 	if action == "stop" && (personID == permission.PersonID || effective != PermissionNone) {
 		return run, nil
 	}

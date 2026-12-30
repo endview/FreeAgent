@@ -46,6 +46,7 @@ func TestControlBehaviorContract(t *testing.T) {
 		ControlImportSkill, ControlPublishSkill, ControlRemoveSkill, ControlImportExtension, ControlRemoveExtension, ControlRestartExtension, ControlClearExtensionData, ControlInitExtensionStorage, ControlChangeExtensionState,
 		ControlSetConversationModel, ControlSetSpacePermission, ControlCreateSpace, ControlRenameSpace, ControlDeleteSpace, ControlMoveConversation, ControlSpaceDefault, ControlSpaceActive, ControlSpaceMulti, ControlSpaceCapabilities,
 		ControlPersonPermission, ControlBranchConversation, ControlRenameConversation, ControlManageConversations, ControlPinConversation, ControlSetConversationCapabilities, ControlSetMemoryPin, ControlSetMemorySelection,
+		ControlManageAgent,
 	}
 	seen := map[string]bool{}
 	for _, kind := range kinds {
@@ -82,6 +83,12 @@ func TestControlBehaviorContract(t *testing.T) {
 				return controlAuth(cap, f.chat, "fixture-human", card.Code)
 			}
 			declined := plan()
+			if kind == ControlSetDefaultModel && (!strings.Contains(declined.Preview, "本 Core 默认模型") || !strings.Contains(declined.Preview, "→")) {
+				t.Fatal("missing default scope or model diff")
+			}
+			if kind == ControlSetConversationModel && (!strings.Contains(declined.Preview, "仅对话") || !strings.Contains(declined.Preview, "→")) {
+				t.Fatal("missing conversation scope or model diff")
+			}
 			if declined.Status != ControlPending {
 				t.Fatal("not a proposal", declined.Status)
 			}
@@ -286,6 +293,8 @@ func newControlBehaviorFixture(t *testing.T, kind string) controlBehaviorFixture
 		set(map[string]any{"conversation_id": f.chat, "capabilities": CapabilitySelection{Search: "off"}}, func() any {
 			return behaviorValue[CapabilitySelection](t)(f.tasks.SelectedCapabilities(t.Context(), f.chat)).Search
 		}, "off")
+	case ControlManageAgent:
+		set(memberChange{Action: "save", Member: MemberProfile{Name: "reviewer"}}, func() any { return len(behaviorValue[MemberRoster](t)(roster(t.Context(), core.Store.db)).Members) }, 1)
 	case ControlSetMemorySelection:
 		set(map[string]any{"conversation_id": f.chat, "selection": MemorySelection{TaskPrivate: true}}, func() any {
 			return behaviorValue[MemorySelection](t)(f.tasks.SelectedMemory(t.Context(), f.chat)).TaskPrivate

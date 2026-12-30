@@ -250,7 +250,8 @@ func spacePermissionReduction(record controlRecord) bool {
 	if record.Operation.Kind == ControlPersonPermission {
 		return before.Person != nil && permissionRank(args.Mode) < permissionRank(before.Person.Mode)
 	}
-	return args.Selection != nil && permissionRank(args.Selection.Mode) < permissionRank(before.Permissions[args.SpaceID].Mode)
+	return args.Selection != nil && args.Selection.Mode != PermissionInherit &&
+		permissionRank(args.Selection.Mode) < permissionRank(before.Permissions[args.SpaceID].Mode)
 }
 
 func (service *ControlService) applySpaceControl(ctx context.Context, record *controlRecord) error {
@@ -305,6 +306,9 @@ func (service *ControlService) applySpaceControl(ctx context.Context, record *co
 	case ControlPersonPermission:
 		return tasks.SetPersonPermission(ctx, args.PersonID, args.DisplayName, args.Mode, true)
 	case ControlSetSpacePermission:
+		if record.FullAccess != nil {
+			return service.applyFullAccess(ctx, record, args)
+		}
 		return tasks.persistSpacePermission(ctx, args.SpaceID, mustJSON(args.Selection))
 	}
 	return ErrInvalidSpace

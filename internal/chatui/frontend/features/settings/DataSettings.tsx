@@ -26,6 +26,7 @@ interface ServerInfo {
   sandbox: { backend: string; status: string; detail: string };
   restart_required?: boolean;
 }
+import { useRuntime } from "@/lib/store/runtime";
 export default function DataSettings({
   diagnosis = false,
 }: {
@@ -37,6 +38,7 @@ export default function DataSettings({
   const [error, setError] = useState(""),
     [result, setResult] = useState(""),
     [port, setPort] = useState<number | null>(null);
+  const {environment} = useRuntime();
   function exportStatus() {
     if (!database.value || !server.value) return;
     const {
@@ -225,6 +227,7 @@ export default function DataSettings({
       </div>
       <section className="settings-section">
         <h2>{diagnosis ? "诊断与更新检查" : "备份与恢复"}</h2>
+        {diagnosis && <dl className="form-grid"><div><dt>FreeAgent 版本</dt><dd>{environment?.server_version || "未知"}</dd></div><div><dt>构建提交</dt><dd>{environment?.server_commit?.slice(0,12) || "未知"}</dd></div></dl>}
         <p className="form-hint">
           在{remote ? "服务器 SSH" : "本机终端"}
           执行。备份可在运行中取得一致快照；附件按快照引用复制。凭据和工作区分开保管，恢复使用新目录。

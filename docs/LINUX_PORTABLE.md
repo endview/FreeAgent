@@ -1,14 +1,15 @@
 # Linux 便携版 · FreeAgent
 
-[使用指南](https://github.com/endview/FreeAgent/tree/main/docs) · [下载和校验](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.9) · [Windows 版](https://github.com/endview/FreeAgent/blob/main/docs/PORTABLE.md) · [常驻服务](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.9/docs/SERVER_DEPLOYMENT.md)
+[使用指南](https://github.com/endview/FreeAgent/tree/main/docs) · [下载和校验](https://github.com/endview/FreeAgent/releases/tag/v9.1.0-dev.10) · [Windows 版](https://github.com/endview/FreeAgent/blob/main/docs/PORTABLE.md) · [常驻服务](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.10/docs/SERVER_DEPLOYMENT.md)
 
-在可写目录使用普通用户执行下方启动命令。把终端输出的本机地址当作密码保管。在服务器上运行时，先用 SSH 隧道连接，不要直接公开本机端口。启动后从「配置模型」接入自己的服务。更新已有安装前先[验证备份](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.9/docs/POSTGRESQL.md#在线备份与恢复)。
+在可写目录使用普通用户执行下方启动命令。把终端输出的本机地址当作密码保管。在服务器上运行时，先用 SSH 隧道连接，不要直接公开本机端口。启动后从「配置模型」接入自己的服务。更新已有安装前先[验证备份](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.10/docs/POSTGRESQL.md#在线备份与恢复)。
 
 Linux amd64 includes the CLI, the loopback web interface and PostgreSQL.
 It does not include the Windows desktop app. No Go, Node.js, Python or
 external web server is required to run the portable package.
 
-Existing schema 1 stores need an explicit offline upgrade before startup:
+Existing schema 1 or 2 stores need an explicit offline upgrade before startup
+for each Core (including stopped named instances), using distinct backups:
 stop Owner/channel processes, then run `./bin/freeagent store-upgrade --data-dir DATA
 --backup NEW_BACKUP --confirm` on one line. The command creates and verifies a
 complete backup before migration. Rollback requires the old program and the
@@ -21,8 +22,8 @@ Verify the outer SHA256SUMS.txt, extract the complete archive into a writable
 directory, then start:
 
 ```sh
-tar -xzf FreeAgent-v9.1.0-dev.9-linux-amd64-portable.tar.gz
-cd FreeAgent-v9.1.0-dev.9-linux-amd64-portable
+tar -xzf FreeAgent-v9.1.0-dev.10-linux-amd64-portable.tar.gz
+cd FreeAgent-v9.1.0-dev.10-linux-amd64-portable
 ./FreeAgent
 ```
 
@@ -38,7 +39,7 @@ not probe the network.
 
 In a new Core, the built-in local space can read workspace files and asks before
 writing. Auto search requires a supported native model or a
-[search connection](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.9/docs/WEB_SEARCH.md). Existing installations keep their settings.
+[search connection](https://github.com/endview/FreeAgent/blob/v9.1.0-dev.10/docs/WEB_SEARCH.md). Existing installations keep their settings.
 Keys live in `data/keys.json`. Linux saved
 keys use a mode-0600 plaintext file; they are not Windows DPAPI-encrypted.
 Environment-reference credentials are available through the existing key CLI.
@@ -65,6 +66,10 @@ explicit installer:
 python3 deploy/install-server.py --package "$PWD" --start
 /usr/local/bin/freeagent owner status
 ```
+
+首次交互安装只询问一次是否开启 WebUI，回车默认开启。终端将显示管理员账号 `admin` 和一次性展示的随机密码。按安装器提示建立 SSH 转发后访问 `http://127.0.0.1:8765/`。选 N 仅启用后台服务和 CLI。详见 [服务器部署](SERVER_DEPLOYMENT.md)。
+
+提供 `install.sh` 的发行版可以从任意目录运行 `sudo sh install.sh`，自动下载、校验、解压并启动同版本服务。支持同版本安装状态检查和已验证的中断续装，不自动升级。详见[服务器部署](SERVER_DEPLOYMENT.md)。
 
 See `docs/SERVER_DEPLOYMENT.md` for startup, logs, backup and safe updates.
 Optional public Web stays off until locally configured with an administrator
