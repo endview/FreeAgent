@@ -282,6 +282,9 @@ def main():
             checks['sandbox_refusal_without_host_fallback']=True
         if denied_result['run']['status'] not in ('completed', 'failed', 'abandoned'):
             api('POST', f'/api/chats/{chat}/end', {'acknowledge': True})
+        # The space cannot exceed the Core's execution ceiling.
+        run('control', 'plan', '--kind', 'execution.set_permission', '--arguments',
+            json.dumps({'mode': 'full'}), '--json', input_text='y\n')
         run('spaces', 'permission', '--space', 'local', '--mode', 'full', '--yes')
         arguments['args'] = ['-c', 'printf command-proof > portable-command.txt; printf command-ok']
         command = run('commands', 'start', '--session', chat, '--arguments', json.dumps(arguments), '--json')
