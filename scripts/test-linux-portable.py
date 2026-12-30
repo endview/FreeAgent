@@ -329,16 +329,19 @@ def main():
         backup, restored = root / 'backup', root / 'restored'
         run('backup', '--out', str(backup))
         run('backup-verify', '--source', str(backup))
-        run('restore', '--source', str(backup), '--data-dir', str(restored))
-        refused = run('sessions', '--data-dir', str(restored), success=False)
-        require(refused.returncode != 0 and 'duplicate core identity' in refused.stderr,
-                'The original host did not refuse a second copy of the same Core')
+        refused = run('restore', '--source', str(backup), '--data-dir', str(restored), success=False)
+        require(refused.returncode != 0 and 'restore identity conflicts' in refused.stderr and not restored.exists(),
+                'Restore failed to reject a duplicate Core before writing')
         # A restore becomes serviceable on a separate host, with its own registry.
         restored_cli = root / 'restore-host' / 'freeagent'
         restored_cli.parent.mkdir()
         shutil.copy2(cli, restored_cli)
         restore_env = dict(env, XDG_CONFIG_HOME=str(root/'restore-config'),
                            FREEAGENT_POSTGRES_BIN=str(package/'runtime/postgresql/bin'))
+        result = json.loads(subprocess.check_output(
+            [restored_cli, 'restore', '--source', str(backup), '--data-dir', str(restored)],
+            env=restore_env, cwd=root, timeout=35))
+        require(result['ok'], 'Restore on a separate host failed')
         restored_page = json.loads(subprocess.check_output(
             [restored_cli, 'sessions', '--data-dir', str(restored)], env=restore_env, cwd=root, timeout=35))
         restored_chats = restored_page['items']
