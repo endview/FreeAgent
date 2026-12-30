@@ -821,6 +821,27 @@
       "declared": "connector settings/contracts"
     },
     {
+      "id": "group-room-replies",
+      "owner": "Core coordination adapter",
+      "scope": "current Core in the selected discussion room",
+      "entry": "dedicated local Web or recently verified Web administrator",
+      "why": "Per-room replies can override the global room grant. The Core records the starting sequence when enabling replies.",
+      "sensitive": "No credentials. Room posts and shared materials retain their existing audience.",
+      "save": "PUT /api/group-room/replies; initial setup by the room owner",
+      "read": "GET /api/group-room (effective reply policy); coordination settings (stored grant)",
+      "revision": "room revision and reply_revision",
+      "effect": "next_dispatch",
+      "fields": [],
+      "operations": [],
+      "extras": [
+        "coordination.group_reply.room",
+        "coordination.group_reply.space_id",
+        "coordination.group_reply.enabled",
+        "coordination.group_reply.tools",
+        "coordination.group_reply.since"
+      ]
+    },
+    {
       "id": "multi-core-coordination",
       "owner": "Core coordination adapter and coordination service",
       "scope": "instance and explicitly shared resource",
