@@ -12,34 +12,53 @@ import (
 func TestAssistantIdle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		parent := t.Context()
-		ctx, timer, stop := watchActivity(parent)
-		defer stop()
-		w := wire{idle: timer, options: Options{Search: &SearchReceipt{}}}
+		var warning time.Time
+		ctx, progress, stop := watchActivity(parent, func(at time.Time) { warning = at })
+		t.Cleanup(stop)
+		w := wire{activity: progress, options: Options{Search: &SearchReceipt{}}}
+		check := func(waiting bool) {
+			t.Helper()
+			due := !warning.IsZero() && !time.Now().Before(warning)
+			if due != waiting || ctx.Err() != nil {
+				t.Fatalf("waiting=%v; warning in %v, err=%v", waiting, time.Until(warning), ctx.Err())
+			}
+		}
 		calls := map[string]*acpSearchCall{}
-		for i := 0; i < 25; i++ {
-			time.Sleep(179 * time.Second)
+		for i := 0; i < 12; i++ {
+			time.Sleep(359 * time.Second)
+			check(false)
+			time.Sleep(time.Second)
+			check(true)
 			if e := w.emit(fmt.Sprint(i)); e != nil {
 				t.Fatal(e)
 			}
+			check(false)
 		}
-		time.Sleep(179 * time.Second)
+		time.Sleep(899 * time.Second)
+		check(true)
 		if e := w.updateSearch(calls, true, "s", "search", "search_web", "", "pending", nil, nil); e != nil {
 			t.Fatal(e)
 		}
-		time.Sleep(179 * time.Second)
+		time.Sleep(359 * time.Second)
+		check(false)
 		if e := w.updateSearch(calls, false, "s", "", "", "", "pending", nil, nil); e != nil {
 			t.Fatal(e)
 		}
 		if e := w.emit("   \n"); e != nil {
 			t.Fatal(e)
 		}
-		if ctx.Err() != nil {
-			t.Fatal("active call was cancelled")
-		}
+		time.Sleep(time.Second)
+		check(true)
+		time.Sleep(539 * time.Second)
+		check(true)
 		time.Sleep(time.Second)
 		synctest.Wait()
 		if context.Cause(ctx) != ErrIdle || parent.Err() != nil {
 			t.Fatalf("idle cause=%v parent=%v", context.Cause(ctx), parent.Err())
+		}
+		stop()
+		if !warning.IsZero() {
+			t.Fatal("stale warning after call ended")
 		}
 	})
 }

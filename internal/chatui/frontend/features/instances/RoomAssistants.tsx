@@ -655,7 +655,7 @@ export function RoomAssistants({
 }
 
 export const reviewState: Record<string, string> = {
-  idle_timeout: "连续 180 秒无有效进展，已停止",
+  idle_timeout: "长时间无响应，已停止",
   repeated_output: "检测到连续重复输出，已停止",
   oversized_link: "检测到超长链接，已停止",
   interrupted: "搜索中断，未生成最终回答",

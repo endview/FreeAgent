@@ -68,7 +68,7 @@ func (w *wire) claudeReply() (string, error) {
 				return "", ErrProtocol
 			}
 			result = reply.Result
-		} else if w.delta == nil && w.options.Search == nil && w.idle == nil {
+		} else if w.delta == nil && w.options.Search == nil && w.activity == nil {
 			return "", ErrProtocol
 		} else if reply.Type == "stream_event" && reply.Event.Type == "content_block_delta" {
 			d := reply.Event.Delta

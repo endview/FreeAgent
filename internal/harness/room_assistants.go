@@ -20,8 +20,12 @@ type assistantDriver interface {
 	Probe(context.Context, string) roomcli.Status
 	Run(context.Context, string, string, string) (string, error)
 }
+type assistantStream struct {
+	text          string
+	idleWarningAt time.Time
+}
 type assistantRuntime struct {
-	streams map[string]string
+	streams map[string]*assistantStream
 	sync.Mutex
 	driver   assistantDriver
 	google   *roomcli.Google
@@ -336,6 +340,7 @@ func (t *TaskService) reviewProgress(ctx context.Context, group string, h *coord
 			continue
 		}
 		h.Posts[i].Progress = map[string]string{}
+		h.Posts[i].Waiting, h.Posts[i].Overdue, h.Posts[i].Streams = nil, nil, nil
 		for _, r := range p.Recipients {
 			j := reviewJob{Group: group, Parent: p.ID, Seat: r.ID}
 			byKey[j.key()] = location{i, r.ID}
@@ -354,7 +359,7 @@ func (t *TaskService) reviewProgress(ctx context.Context, group string, h *coord
 		return e
 	}
 	defer rows.Close()
-	nowMS := time.Now().UnixMilli()
+	now := time.Now()
 	for rows.Next() {
 		var key, state string
 		var raw []byte
@@ -373,8 +378,8 @@ func (t *TaskService) reviewProgress(ctx context.Context, group string, h *coord
 			p.Search[item.seat] = counts
 		}
 		if state == "running" {
-			if remindAtMS > 0 && nowMS >= remindAtMS {
-				p := &h.Posts[item.index]
+			p := &h.Posts[item.index]
+			if remindAtMS > 0 && now.UnixMilli() >= remindAtMS {
 				if p.Overdue == nil {
 					p.Overdue = map[string]bool{}
 				}
@@ -382,13 +387,22 @@ func (t *TaskService) reviewProgress(ctx context.Context, group string, h *coord
 			}
 			rt := &t.core.Store.assist
 			rt.Lock()
-			text := rt.streams[key]
+			var stream assistantStream
+			if live := rt.streams[key]; live != nil {
+				stream = *live
+			}
 			rt.Unlock()
-			if text != "" {
-				if h.Posts[item.index].Streams == nil {
-					h.Posts[item.index].Streams = map[string]string{}
+			if !stream.idleWarningAt.IsZero() && !now.Before(stream.idleWarningAt) {
+				if p.Waiting == nil {
+					p.Waiting = map[string]bool{}
 				}
-				h.Posts[item.index].Streams[item.seat] = text
+				p.Waiting[item.seat] = true
+			}
+			if stream.text != "" {
+				if p.Streams == nil {
+					p.Streams = map[string]string{}
+				}
+				p.Streams[item.seat] = stream.text
 			}
 		}
 	}
@@ -580,17 +594,26 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 			}
 			rt := &t.core.Store.assist
 			key := j.key()
+			stream := &assistantStream{}
+			rt.Lock()
+			if rt.streams == nil {
+				rt.streams = map[string]*assistantStream{}
+			}
+			rt.streams[key] = stream
+			rt.Unlock()
 			defer func() { rt.Lock(); delete(rt.streams, key); rt.Unlock() }()
+			drv.IdleWarningAt = func(at time.Time) {
+				rt.Lock()
+				stream.idleWarningAt = at
+				rt.Unlock()
+			}
 			drv.Delta = func(delta string) {
 				if input.Library {
 					return
 				}
 				rt.Lock()
 				defer rt.Unlock()
-				if rt.streams == nil {
-					rt.streams = map[string]string{}
-				}
-				rt.streams[key] = truncateUTF8Bytes(rt.streams[key]+delta, 16<<10)
+				stream.text = truncateUTF8Bytes(stream.text+delta, 16<<10)
 			}
 			driver = drv
 		}

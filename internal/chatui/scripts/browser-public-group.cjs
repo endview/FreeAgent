@@ -314,13 +314,15 @@ const { chromium } = require("playwright");
     const historyURL="**/api/group-room/posts?**";
     const notesURL="**/api/group-room/assistant-search";
     let simulatedState = "running";
+    let waiting = false, overdue = true;
     await page.route(historyURL,async route=>{
       const response=await route.fetch(),data=await response.json();
       const post=data.posts.find(p=>p.recipients?.length);
       const seat=post.recipients[0].id;
       post.progress = { [seat]: simulatedState };
       if (simulatedState === "running") {
-        post.overdue = { [seat]: true };
+        post.overdue = { [seat]: overdue };
+        post.waiting = { [seat]: waiting };
         post.streams = { [seat]: "正在核对来源：\nhttps://example.org/" + "source".repeat(200) };
       }
       post.search={[seat]:{completed:25,failed:1,saved:25}};
@@ -341,14 +343,28 @@ const { chromium } = require("playwright");
       assert(stopBounds && stopBounds.x >= 0 && stopBounds.x + stopBounds.width <= width);
       if (shot) await page.screenshot({ path: path.join(shot, "room-overdue-" + width + ".png"), animations: "disabled" });
     }
+    waiting = true;
+    overdue = false;
+    const idle = messages.getByRole("status").filter({ hasText: "等待助手响应" });
+    await idle.waitFor({ timeout: 10000 });
+    assert(await stopButton.isEnabled());
+    assert.doesNotMatch(await idle.innerText(), /已超时|重试/);
+    await idle.scrollIntoViewIfNeeded();
+    if (shot) await page.screenshot({ path: path.join(shot, "room-waiting.png"), animations: "disabled" });
+    waiting = false;
+    await idle.waitFor({ state: "hidden", timeout: 10000 });
+    assert(await button(messages.locator(".assistant-progress").filter({ has: page.locator(".assistant-stream") }), "停止").isEnabled());
+    waiting = overdue = true;
+    await messages.getByRole("status").filter({ hasText: "已超时，等待助手响应" }).waitFor({ timeout: 10000 });
     for (const [state, label] of [
-      ["idle_timeout", "连续 180 秒无有效进展，已停止"],
+      ["idle_timeout", "长时间无响应，已停止"],
       ["oversized_link", "检测到超长链接，已停止"],
       ["repeated_output", "检测到连续重复输出，已停止"],
     ]) {
       simulatedState = state;
       const row = messages.locator(".assistant-progress").filter({ hasText: label });
       await row.waitFor({ timeout: 10000 });
+      assert.equal(await idle.count(), 0);
       assert.equal(await button(row, "停止").count(), 0);
       assert(await button(row, "重新询问").isVisible());
       assert(await row.getByRole("button", { name: /查看摘录/ }).isVisible());

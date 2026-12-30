@@ -22,6 +22,7 @@ func TestRoomAssistantReminder(t *testing.T) {
 	}{
 		{"sent", 0, time.Hour},
 		{"stopped", 600, 10 * time.Minute},
+		{"idle_timeout", 0, time.Hour},
 	} {
 		t.Run(tc.end, func(t *testing.T) {
 			ctx := t.Context()
@@ -35,7 +36,7 @@ func TestRoomAssistantReminder(t *testing.T) {
 				t.Fatal(e)
 			}
 			q := GroupRoomRequest{GroupID: j.Group, Revision: j.Revision, MemberID: j.Seat, RequestID: j.Parent}
-			check := func(state string, overdue bool) {
+			check := func(state string, overdue, waiting bool) {
 				t.Helper()
 				v, e := a.GroupRoom(ctx, "posts", q)
 				if e != nil {
@@ -46,11 +47,14 @@ func TestRoomAssistantReminder(t *testing.T) {
 				if p.Progress[j.Seat] != state || p.Overdue[j.Seat] != overdue {
 					t.Fatalf("want %s overdue=%v; got %s overdue=%v", state, overdue, p.Progress[j.Seat], p.Overdue[j.Seat])
 				}
+				if p.Waiting[j.Seat] != waiting || len(p.Waiting) > 1 {
+					t.Fatalf("want waiting=%v for %s; got %v", waiting, j.Seat, p.Waiting)
+				}
 				if state == "sent" && (len(posts) != 2 || posts[1].Text != "late reply") {
 					t.Fatal("missing final reply")
 				}
 			}
-			check("queued", false)
+			check("queued", false, false)
 			child, cancel := context.WithCancel(ctx)
 			defer cancel()
 			rt := &a.core.Store.assist
@@ -67,16 +71,25 @@ func TestRoomAssistantReminder(t *testing.T) {
 				if active.RemindAtMS < start.Add(tc.interval).UnixMilli() || active.RemindAtMS > time.Now().Add(tc.interval).UnixMilli() {
 					t.Fatal("reminder not anchored to execution start")
 				}
-				check("running", false)
+				stream := &assistantStream{idleWarningAt: time.Now().Add(time.Minute)}
+				rt.streams = map[string]*assistantStream{j.key(): stream}
+				check("running", false, false)
+				stream.idleWarningAt = time.Now().Add(-time.Second)
+				check("running", false, true)
 				// Advance just the reminder, keeping the real execution and cancellation path.
 				active.RemindAtMS = time.Now().Add(-time.Second).UnixMilli()
 				if e := metaWrite(ctx, db, j.key(), active); e != nil {
 					t.Fatal(e)
 				}
-				check("running", true)
-				check("running", true)
+				check("running", true, true)
+				stream.idleWarningAt = time.Now().Add(time.Minute)
+				check("running", true, false)
 				if run.Err() != nil {
 					t.Fatal("reminder cancelled the assistant")
+				}
+				if tc.end == "idle_timeout" {
+					stream.idleWarningAt = time.Now().Add(-time.Second)
+					return "", roomcli.ErrIdle
 				}
 				if tc.end == "stopped" {
 					if _, e := a.GroupRoom(ctx, "assistant.stop", q); e != nil {
@@ -90,7 +103,7 @@ func TestRoomAssistantReminder(t *testing.T) {
 				return "late reply", nil
 			})
 			a.runReview(child, j)
-			check(tc.end, false)
+			check(tc.end, false, false)
 		})
 	}
 }

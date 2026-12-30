@@ -57,14 +57,16 @@ type Status struct {
 	Fingerprint string        `json:"-"`
 }
 type Driver struct {
-	Options  Options
-	Discover bool
-	Delta    func(string)
-	Google   *Google
-	Account  *Account
+	// IdleWarningAt reports the next warning time, or zero when the call ends.
+	IdleWarningAt func(time.Time)
+	Options       Options
+	Discover      bool
+	Delta         func(string)
+	Google        *Google
+	Account       *Account
 }
 type profile struct {
-	idle            *time.Timer
+	activity        func()
 	options         Options
 	models          *[]ModelChoice
 	delta           func(string)
@@ -136,7 +138,7 @@ func resolve(kind string) (profile, func(), error) {
 }
 
 type wire struct {
-	idle           *time.Timer
+	activity       func()
 	output         outputGuard
 	searchHome     string
 	steps          *searchSteps
@@ -187,7 +189,7 @@ func (p profile) process(ctx context.Context, args []string, interact func(*wire
 	scanner.Buffer(nil, 2<<20)
 	w := &wire{in: in, out: scanner, dir: p.dir, pid: cmd.Process.Pid}
 	w.options, w.models, w.delta = p.options, p.models, p.delta
-	w.idle = p.idle
+	w.activity = p.activity
 	if p.kind == Codex {
 		for _, entry := range p.env {
 			if home, ok := strings.CutPrefix(entry, "CODEX_HOME="); ok {
@@ -347,9 +349,9 @@ func (d Driver) Run(ctx context.Context, kind, fingerprint, prompt string) (stri
 	if prompt == "" || fingerprint == "" || !d.Options.Valid(kind) {
 		return "", ErrUnsafe
 	}
-	ctx, idle, stop := watchActivity(ctx)
+	ctx, progress, stop := watchActivity(ctx, d.IdleWarningAt)
 	defer stop()
-	answer, err := d.run(ctx, idle, kind, fingerprint, prompt)
+	answer, err := d.run(ctx, progress, kind, fingerprint, prompt)
 	if context.Cause(ctx) == ErrIdle {
 		return "", ErrIdle
 	}
@@ -362,9 +364,9 @@ func (d Driver) Run(ctx context.Context, kind, fingerprint, prompt string) (stri
 	return answer, nil
 }
 
-func (d Driver) run(ctx context.Context, idle *time.Timer, kind, fingerprint, prompt string) (string, error) {
+func (d Driver) run(ctx context.Context, progress func(), kind, fingerprint, prompt string) (string, error) {
 	p, cleanup, e := resolve(kind)
-	p.idle = idle
+	p.activity = progress
 	p.google = d.Google
 	p.options, p.delta = d.Options, d.Delta
 	if e != nil {
@@ -462,7 +464,7 @@ func (p profile) invoke(ctx context.Context, digest, version, expected, prompt s
 			args = append(args, "--allowedTools", "WebSearch")
 		}
 		args = p.options.claudeFlags(args)
-		if p.delta != nil || p.options.Search != nil || p.idle != nil {
+		if p.delta != nil || p.options.Search != nil || p.activity != nil {
 			args[3] = "stream-json"
 			args = append(args, "--verbose", "--include-partial-messages")
 		}

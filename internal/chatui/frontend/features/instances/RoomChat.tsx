@@ -72,6 +72,7 @@ type Post = {
   recipients?: { id: string; share?: boolean }[];
   progress?: Record<string, string>;
   overdue?: Record<string, boolean>;
+  waiting?: Record<string, boolean>;
   streams?: Record<string, string>;
   id: string;
   owner: string;
@@ -693,15 +694,18 @@ export function RoomChat({
                       )}
                       {p.recipients?.map((r) => {
                         const state = p.progress?.[r.id];
+                        const waiting = p.waiting?.[r.id];
+                        const overdue = p.overdue?.[r.id];
                         const progress = p.search?.[r.id];
                         if (!state || (state === "sent" && !progress))
                           return null;
                         return (
                           <div className="assistant-progress" key={r.id}>
-                            {state === "running" && p.overdue?.[r.id] ? (
+                            {state === "running" && (waiting || overdue) ? (
                               <span className="assistant-overdue" role="status">
                                 <Clock size={14} aria-hidden="true" />
-                                {label(r.id)} · 已超时，仍在运行
+                                {label(r.id)} · {overdue && "已超时，"}
+                                {waiting ? "等待助手响应" : "仍在运行"}
                               </span>
                             ) : (
                               <span>

@@ -9,22 +9,32 @@ import (
 )
 
 const (
-	idleInterval = 180 * time.Second
+	idleWarning  = 360 * time.Second
+	idleInterval = 900 * time.Second
 	maxLinkBytes = 8 << 10
 	repeatWindow = 8 << 10
 )
 
 var (
-	ErrIdle     = errors.New("连续 180 秒无有效进展，已停止助手")
+	ErrIdle     = errors.New("连续 900 秒无有效进展，已停止助手")
 	ErrRepeat   = errors.New("检测到连续重复输出，已停止助手")
 	ErrLongLink = errors.New("检测到超长链接，已停止助手")
 )
 
 // Each invocation owns its timer. Cancelling the child reaches process()'s
 // existing interrupt and process-tree cleanup, never the room worker.
-func watchActivity(parent context.Context) (context.Context, *time.Timer, func()) {
+func watchActivity(parent context.Context, warnAt func(time.Time)) (ctx context.Context, progress, stop func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	timer := time.NewTimer(idleInterval)
+	progress = func() {
+		timer.Reset(idleInterval)
+		if warnAt != nil {
+			warnAt(time.Now().Add(idleWarning))
+		}
+	}
+	if warnAt != nil {
+		warnAt(time.Now().Add(idleWarning))
+	}
 	go func() {
 		select {
 		case <-timer.C:
@@ -32,12 +42,18 @@ func watchActivity(parent context.Context) (context.Context, *time.Timer, func()
 		case <-ctx.Done():
 		}
 	}()
-	return ctx, timer, func() { timer.Stop(); cancel(nil) }
+	return ctx, progress, func() {
+		timer.Stop()
+		cancel(nil)
+		if warnAt != nil {
+			warnAt(time.Time{})
+		}
+	}
 }
 
 func (w *wire) progress() {
-	if w.idle != nil {
-		w.idle.Reset(idleInterval)
+	if w.activity != nil {
+		w.activity()
 	}
 }
 
