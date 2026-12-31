@@ -330,7 +330,7 @@ export default function SettingsPage({
             ) : section === "channels" ? (
               <>
                 <RoomAssistants />
-                <ChannelSettings />
+                <ChannelSettings onOpenChat={onOpenChat} />
               </>
             ) : section === "delivery" ? (
               <DeliverySettings />

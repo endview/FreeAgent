@@ -20,9 +20,11 @@ func runTelegram(parent context.Context, c *Client, key channelwire.Credential, 
 	}
 	bot, err := api.Me(parent)
 	if err != nil {
+		c.report(parent, "auth_failed")
 		return errors.New("channel: Telegram identity check failed")
 	}
 	if messageID(bot.ID) != c.Bootstrap.Connection.ApplicationID {
+		c.report(parent, "auth_failed")
 		return errors.New("channel: Telegram credential belongs to a different Bot")
 	}
 	if err := c.RegisterCapabilities(parent); err != nil {
@@ -33,6 +35,7 @@ func runTelegram(parent context.Context, c *Client, key channelwire.Credential, 
 	}
 	position, err := loadCursor(path, c.Bootstrap)
 	if err != nil {
+		c.report(parent, "cursor_failed")
 		return err
 	}
 	var cutoff int64

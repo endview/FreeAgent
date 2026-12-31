@@ -8,6 +8,8 @@ import (
 )
 
 func (server *Server) ConfigureChannelBridge() error {
+	server.channelChange.Lock()
+	defer server.channelChange.Unlock()
 	config := server.tasks.Config().Channels
 	enabled := false
 	for _, c := range config.Connections {
@@ -38,6 +40,23 @@ func (server *Server) ConfigureChannelBridge() error {
 	server.channelBridge = next
 	server.mu.Unlock()
 	return nil
+}
+func (s *Server) ChannelWorkers() map[string]string {
+	s.mu.Lock()
+	b := s.channelBridge
+	s.mu.Unlock()
+	if b == nil {
+		return nil
+	}
+	return b.Workers()
+}
+func (s *Server) ChannelWorkerState(id, revision, state string) {
+	s.mu.Lock()
+	b := s.channelBridge
+	s.mu.Unlock()
+	if b != nil {
+		b.SetWorkerState(id, revision, state)
+	}
 }
 func (server *Server) channelStatus(source string) any {
 	server.mu.Lock()
@@ -105,6 +124,20 @@ func (server *Server) channelsAPI(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if r.Method == http.MethodGet {
+		if r.URL.Query().Get("status") == "1" {
+			if !server.isInteractiveAttachRequest(r) {
+				server.fail(w, harness.ErrPermissionDenied)
+				return true
+			}
+			bindings, err := server.tasks.ChannelBindings(r.Context(), source)
+			if err != nil {
+				server.fail(w, err)
+				return true
+			}
+			status := server.channelStatus(source).(map[string]any)
+			server.writeJSON(w, 200, map[string]any{"connections": status["connections"], "bindings": bindings})
+			return true
+		}
 		status, err := server.channelSettings(source)
 		if err != nil {
 			server.fail(w, err)

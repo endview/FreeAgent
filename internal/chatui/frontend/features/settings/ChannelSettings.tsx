@@ -1,4 +1,9 @@
-import { useState } from "react";
+import {
+  ChannelLive,
+  type ChannelHealth,
+  type LiveChannels,
+} from "./ChannelLive";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { WeixinLogin } from "./WeixinLogin";
 import { api, APIError, remote } from "@/lib/api/client";
 import { clearFormDraft } from "@/lib/drafts";
@@ -31,7 +36,7 @@ interface Connection {
 interface Channels {
   expected_revisions: Record<string, number>;
   config: { connections: Connection[] };
-  connections?: { id: string; running: boolean; diagnostic?: Diagnostic }[];
+  connections?: (ChannelHealth & { diagnostic?: Diagnostic })[];
 }
 interface Diagnostic {
   since: string;
@@ -116,16 +121,18 @@ function ReceptionDiagnostic({
           </p>
         </div>
       )}
-      <p className="form-hint">
-        全局隐私模式：
-        {value?.can_read_all === undefined
-          ? "未知，等待平台身份核实"
-          : value.can_read_all
-            ? "已关闭"
-            : "已开启"}
-        。Bot
-        成为某个群的管理员后，可见范围会扩大；这不会授予工具权限或开启背景保存。
-      </p>
+      {telegram && (
+        <p className="form-hint">
+          全局隐私模式：
+          {value?.can_read_all === undefined
+            ? "未知，等待平台身份核实"
+            : value.can_read_all
+              ? "已关闭"
+              : "已开启"}
+          。Bot
+          成为某个群的管理员后，可见范围会扩大；这不会授予工具权限或开启背景保存。
+        </p>
+      )}
       <Button type="button" variant="outline" onClick={reload}>
         刷新诊断
       </Button>
@@ -203,21 +210,74 @@ const origins: Record<string, string> = {
   qq: "https://api.sgroup.qq.com",
   weixin: "https://ilinkai.weixin.qq.com",
 };
-export default function ChannelSettings() {
+export default function ChannelSettings({
+  onOpenChat,
+}: {
+  onOpenChat: (id: string) => void;
+}) {
   const resource = useResource<Channels>("channels");
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [result, setResult] = useState("");
   const [form, change] = useFormDraft("channel-connection", {
-    id: "",
+    id: "telegram-main",
     source: "telegram",
     application_id: "",
     credential: "",
-    enabled: false,
+    enabled: true,
     listen: "",
   });
   const [keys, setKeys] = useState<Credential[]>([]);
-  const [pair, setPair] = useState("");
+  const [prefill, setPrefill] = useState("");
+  const formTarget = useRef<HTMLFormElement>(null);
+  const [live, setLive] = useState<LiveChannels>();
+  const [offline, setOffline] = useState(false);
+  const seq = useRef(0);
+  const refresh = useCallback(async () => {
+    const no = ++seq.current;
+    try {
+      const next = await api<LiveChannels>("channels?status=1");
+      if (seq.current === no) {
+        setLive(next);
+        setOffline(false);
+      }
+    } catch {
+      if (seq.current === no) setOffline(true);
+    }
+  }, []);
+  const hasChannels = !!resource.value?.config.connections?.length;
+  useEffect(() => {
+    if (!hasChannels) return;
+    void refresh();
+    const tick = () => {
+      if (!document.hidden) void refresh();
+    };
+    const timer = setInterval(tick, 4000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      seq.current++;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [hasChannels, refresh]);
+  useEffect(() => {
+    let active = true;
+    void api<Credential[]>("channels/credentials")
+      .then((v) => {
+        if (active) setKeys(v);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+  function suggest(source: string) {
+    const used = new Set(resource.value?.config.connections?.map((c) => c.id));
+    let id = source + "-main";
+    for (let i = 2; used.has(id); i++) id = source + "-" + i;
+    return id;
+  }
+
   async function perform(action: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -243,41 +303,48 @@ export default function ChannelSettings() {
       { connections, expected_revisions: resource.value.expected_revisions },
       "PATCH",
     );
-    setResult("渠道配置已保存；实际连接状态以运行记录为准。");
+    await refresh();
+    setResult(
+      remove
+        ? "连接已删除。"
+        : connection.enabled
+          ? "已保存。正在连接平台。"
+          : "连接已保存，当前已停用。",
+    );
   }
   return (
     <>
       {resource.value ? (
         <>
           {(resource.value.config.connections || []).map((item) => (
-            <article className="settings-section" key={item.id}>
-              <div className="section-title">
-                <h2>{item.id}</h2>
-                <span>
-                  {resource.value!.connections?.find(
-                    (state) => state.id === item.id,
-                  )?.running
-                    ? "在线"
-                    : item.enabled
-                      ? "等待连接"
-                      : "已关闭"}
-                </span>
-              </div>
-              <p className="form-hint">
-                {item.source} · {item.application_id}
-              </p>
+            <article className="settings-section ch-account" key={item.id}>
+              <ChannelLive
+                key={item.source + ":" + item.application_id}
+                id={item.id}
+                platform={
+                  platforms.find(([k]) => k === item.source)?.[1] || item.source
+                }
+                enabled={item.enabled}
+                source={item.source}
+                bindings={live?.bindings?.[item.id] ?? []}
+                offline={offline}
+                refresh={refresh}
+                openChat={onOpenChat}
+                status={
+                  live?.connections?.find((s) => s.id === item.id) ||
+                  resource.value!.connections?.find((s) => s.id === item.id)
+                }
+              />
+              <p className="form-hint">{item.application_id}</p>
               <ReceptionDiagnostic
                 telegram={item.source === "telegram"}
                 value={
-                  resource.value!.connections?.find(
-                    (state) => state.id === item.id,
-                  )?.diagnostic
+                  (
+                    live?.connections?.find((s) => s.id === item.id) ||
+                    resource.value!.connections?.find((s) => s.id === item.id)
+                  )?.diagnostic as Diagnostic | undefined
                 }
-                reload={() =>
-                  void resource
-                    .reload()
-                    .catch((error) => setError((error as Error).message))
-                }
+                reload={() => void refresh()}
               />
               {item.source === "telegram" && (
                 <fieldset className="channel-options" disabled={busy}>
@@ -369,43 +436,38 @@ export default function ChannelSettings() {
                 >
                   删除连接
                 </Button>
-                {item.source !== "telegram" && (
-                  <Button
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() =>
-                      void perform(async () => {
-                        const value = await api<{
-                          code: string;
-                          expires_at: string;
-                        }>(
-                          `channels/${item.source}?connection=${encodeURIComponent(item.id)}`,
-                          {},
-                        );
-                        setPair(`${value.code} · 到期 ${value.expires_at}`);
-                      })
-                    }
-                  >
-                    生成配对码
-                  </Button>
-                )}
               </div>
             </article>
           ))}
-          {pair && <p role="status">{pair}</p>}
+
           <form
+            ref={formTarget}
             className="settings-section"
             onSubmit={(event) => {
               event.preventDefault();
               void perform(async () => {
-                await save(form);
+                const existing = resource.value?.config.connections?.find(
+                  (c) => c.id === form.id,
+                );
+                if (
+                  existing &&
+                  (existing.source !== form.source ||
+                    existing.application_id !== form.application_id)
+                )
+                  throw new Error("连接 ID 已被其他账号使用。请更换 ID。");
+                await save({
+                  ...existing,
+                  ...form,
+                  id: form.id || suggest(form.source),
+                });
                 clearFormDraft("channel-connection");
                 change({
                   ...form,
                   id: "",
+                  listen: "",
                   application_id: "",
                   credential: "",
-                  enabled: false,
+                  enabled: true,
                 });
                 clearFormDraft("channel-connection");
               });
@@ -414,16 +476,6 @@ export default function ChannelSettings() {
             <h2>添加渠道账号</h2>
             <fieldset disabled={busy}>
               <div className="form-grid">
-                <Field label="连接 ID">
-                  <input
-                    required
-                    value={form.id}
-                    onChange={(event) =>
-                      change({ ...form, id: event.target.value })
-                    }
-                    placeholder="telegram-main"
-                  />
-                </Field>
                 <Field label="平台">
                   <Choice
                     label="渠道平台"
@@ -433,12 +485,23 @@ export default function ChannelSettings() {
                       change({
                         ...form,
                         source,
+                        id: suggest(source),
                         application_id: "",
-                        credential: "",
+                        credential:
+                          keys.find((k) => k.protocol === source)?.id || "",
                         listen: "",
-                        enabled: false,
+                        enabled: true,
                       })
                     }
+                  />
+                </Field>
+                <Field label="连接 ID">
+                  <input
+                    value={form.id}
+                    onChange={(event) =>
+                      change({ ...form, id: event.target.value })
+                    }
+                    placeholder={suggest(form.source)}
                   />
                 </Field>
                 {form.source === "weixin" && (
@@ -455,10 +518,10 @@ export default function ChannelSettings() {
                       );
                       change({
                         ...form,
-                        id: existing?.id || form.id || "weixin-main",
+                        id: existing?.id || form.id || suggest("weixin"),
                         application_id,
                         credential,
-                        enabled: !!existing?.enabled,
+                        enabled: existing?.enabled ?? true,
                       });
                       setResult("微信已确认，凭据已保存。");
                     }}
@@ -486,7 +549,7 @@ export default function ChannelSettings() {
                     label="渠道凭据"
                     value={form.credential || "__none"}
                     options={[
-                      ["__none", "先读取或保存渠道凭据"],
+                      ["__none", "选择已保存的渠道凭据"],
                       ...keys
                         .filter((item) => item.protocol === form.source)
                         .map(
@@ -511,8 +574,24 @@ export default function ChannelSettings() {
                   )
                 }
               >
-                读取渠道凭据列表
+                刷新凭据列表
               </Button>
+              {!form.credential &&
+                form.source !== "weixin" &&
+                (!remote || form.source !== "lark") && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setPrefill(form.source);
+                      document
+                        .getElementById("credential-editor")
+                        ?.scrollIntoView({ block: "center" });
+                    }}
+                  >
+                    添加渠道凭据
+                  </Button>
+                )}
               {form.source === "qq" && (
                 <Field label="QQ 回调地址（留空使用长连接）">
                   <input
@@ -553,9 +632,33 @@ export default function ChannelSettings() {
         <Loading error={resource.error} />
       )}
       <ChannelCredentials
-        onChanged={async () =>
-          setKeys(await api<Credential[]>("channels/credentials"))
-        }
+        prefill={prefill}
+        clearPrefill={() => setPrefill("")}
+        onChanged={async () => {
+          const next = await api<Credential[]>("channels/credentials");
+          setKeys(next);
+          await refresh();
+          const created = next.find(
+            (k) => !keys.some((old) => old.id === k.id),
+          );
+          if (
+            created &&
+            !form.credential &&
+            (form.source === created.protocol || !form.application_id)
+          ) {
+            change({
+              ...form,
+              id:
+                form.source === created.protocol && form.id
+                  ? form.id
+                  : suggest(created.protocol),
+              source: created.protocol,
+              credential: created.id,
+              enabled: true,
+            });
+            formTarget.current?.scrollIntoView({ block: "center" });
+          }
+        }}
       />
       <Result error={error} text={result} />
       {error && (
@@ -566,7 +669,15 @@ export default function ChannelSettings() {
     </>
   );
 }
-function ChannelCredentials({ onChanged }: { onChanged: () => Promise<void> }) {
+function ChannelCredentials({
+  onChanged,
+  prefill,
+  clearPrefill,
+}: {
+  onChanged: () => Promise<void>;
+  prefill: string;
+  clearPrefill: () => void;
+}) {
   const resource = useResource<{ profiles: Credential[]; revision: number }>(
     "channels/credentials?revision=1",
   );
@@ -578,6 +689,12 @@ function ChannelCredentials({ onChanged }: { onChanged: () => Promise<void> }) {
     revision: undefined as number | undefined,
   });
   const [secret, setSecret] = useState("");
+  useEffect(() => {
+    if (!prefill) return;
+    if (!form.id && !secret && !dirty)
+      change({ ...form, protocol: prefill, base_url: origins[prefill] });
+    clearPrefill();
+  }, [prefill]);
   const [tested, setTested] = useState("");
   const [saved, setSaved] = useState("");
   const baseRevision = form.revision ?? (dirty && form.id ? 0 : undefined);
@@ -613,7 +730,7 @@ function ChannelCredentials({ onChanged }: { onChanged: () => Promise<void> }) {
     }
   }
   return (
-    <section className="settings-section">
+    <section className="settings-section" id="credential-editor">
       <h2>渠道凭据</h2>
       <p className="form-hint">
         独立于模型 Provider，Bot Token 不进入模型上下文。

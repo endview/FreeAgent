@@ -75,9 +75,10 @@ store can bypass it. Stop access retains history. Deleting the external space
 also revokes access and moves conversations to Local; reauthorization does not
 republish that old history.
 
-Desktop/interactive Owners launch the bundled channel process only after a
-connection is enabled; stopping the Owner stops that process. On servers, use
-the separate `deploy/freeagent-channel.service` after configuring the account.
+从 dev.16 起，桌面和 Linux 服务都按已启用账号管理独立渠道进程。修改连接或替换凭据只重连相关账号。新安装无需额外安装渠道服务；使用旧的独立服务时请先看[升级说明](SERVER_DEPLOYMENT.md)。关闭最后一个连接后不再运行渠道进程。
+
+「服务进程」表示本机渠道与 Core 的通信；「已连接」还要求收到平台确认。QQ 回调模式显示「回调监听中」，不代表外部路由已验证。页面显示本次连接的最近收件、投递结果和已绑定会话。配对码十分钟内一次有效，重新生成或重启后旧码失效。配对后点击「打开会话」，多个聊天分别配对。Telegram 仍使用 /start 和管理员批准。
+
 The generated bootstrap is private, generation-bound and not a database
 connection. Progress files contain platform cursors; durable input adoption and
 reply receipts remain in Core. Never run the same Bot in two polling processes.

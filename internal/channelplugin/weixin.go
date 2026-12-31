@@ -19,6 +19,7 @@ func runWeixin(parent context.Context, c *Client, key channelwire.Credential, pa
 	}
 	cursor, err := loadCursor(path, c.Bootstrap)
 	if err != nil {
+		c.report(parent, "cursor_failed")
 		return err
 	}
 	ctx, cancel := context.WithCancel(parent)
@@ -54,8 +55,10 @@ func runWeixin(parent context.Context, c *Client, key channelwire.Credential, pa
 		if e != nil {
 			var remote *channels.APIError
 			if errors.As(e, &remote) && (remote.Code == -14 || remote.Status == 401 || remote.Status == 403) {
+				c.report(ctx, "token_expired")
 				return errors.New("weixin: session expired, scan again")
 			}
+			c.report(ctx, "poll_failed")
 			if !wait(ctx, delay) {
 				break
 			}
@@ -63,6 +66,7 @@ func runWeixin(parent context.Context, c *Client, key channelwire.Credential, pa
 			continue
 		}
 		delay = time.Second
+		c.report(ctx, "poll_ok")
 		for _, m := range batch.Messages {
 			id, text, ok := m.Text(cursor.Application)
 			if !ok {
@@ -81,6 +85,7 @@ func runWeixin(parent context.Context, c *Client, key channelwire.Credential, pa
 			windows[address{m.From, id}] = reply{m.Context, time.Now()}
 			mu.Unlock()
 			if e := c.Inbound(ctx, channelwire.Event{ID: id, Target: channelwire.Target{Source: "weixin", ApplicationID: cursor.Application, ChatID: m.From}, Person: "weixin:" + cursor.Application + ":" + m.From, Message: id, Kind: "private", Text: text, Trigger: true}); e != nil {
+				c.report(ctx, "input_failed")
 				return e
 			}
 		}
@@ -90,6 +95,7 @@ func runWeixin(parent context.Context, c *Client, key channelwire.Credential, pa
 			}
 			cursor.Weixin = batch.Cursor
 			if e := saveCursor(path, cursor); e != nil {
+				c.report(ctx, "cursor_failed")
 				return e
 			}
 		} else if !wait(ctx, time.Second) {

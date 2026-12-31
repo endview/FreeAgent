@@ -150,8 +150,8 @@ func startLocalOwnerMode(ctx context.Context, tasks *harness.TaskService, data s
 			return nil, err
 		}
 	}
-	if mode != "service" {
-		owner.channels = startChannelProcess(ctx, data)
+	if !oneShot && os.Getenv("FREEAGENT_CHANNEL_MANAGER") != "external" {
+		owner.channels = startChannelProcess(ctx, data, mode == "service", handler)
 	}
 	ready = true
 	return owner, nil
@@ -168,8 +168,8 @@ func (owner *localOwner) Close() error {
 		if owner.publicHandler != nil {
 			owner.publicHandler.Close()
 		}
-		owner.handler.Close()
 		owner.channels.Close()
+		owner.handler.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		err := owner.server.Shutdown(ctx)

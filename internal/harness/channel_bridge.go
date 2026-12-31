@@ -25,21 +25,24 @@ type ChannelBridge struct {
 	tasks                      *TaskService
 	mu                         sync.Mutex
 	connections                map[string]*channelConnection
+	unavailable                map[string]channelwire.Connection
 	coreID, generation, origin string
 	dispatch                   ChannelDispatch
 	lastRetention              time.Time
 }
 type channelConnection struct {
-	diagnostic   channelDiagnostic
-	capabilities channelwire.Capabilities
-	inboundMu    sync.Mutex
-	flightMu     sync.Mutex
-	currentEvent string
-	flights      map[string]bool
-	config       channelwire.Connection
-	token        string
-	session      *channelSession
-	lastSeen     time.Time
+	workerRevision, workerState string
+	keyUpdated                  time.Time
+	diagnostic                  channelDiagnostic
+	capabilities                channelwire.Capabilities
+	inboundMu                   sync.Mutex
+	flightMu                    sync.Mutex
+	currentEvent                string
+	flights                     map[string]bool
+	config                      channelwire.Connection
+	token                       string
+	session                     *channelSession
+	lastSeen                    time.Time
 }
 
 func NewChannelBridge(tasks *TaskService, origin, generation string, dispatch ChannelDispatch) (*ChannelBridge, error) {
@@ -58,17 +61,23 @@ func NewChannelBridge(tasks *TaskService, origin, generation string, dispatch Ch
 }
 
 func (b *ChannelBridge) Configure() error {
+	return b.ReconfigureCredential("")
+}
+
+func (b *ChannelBridge) ReconfigureCredential(changed string) error {
 	config := b.tasks.Config().Channels
 	if err := config.validate(); err != nil {
 		return err
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.unavailable = map[string]channelwire.Connection{}
 	for id, c := range b.connections {
 		keep := false
 		for _, next := range config.Connections {
 			if next == c.config && next.Enabled {
-				keep = true
+				view, err := b.tasks.ChannelKeys().Find(next.Credential)
+				keep = err == nil && view.UpdatedAt.Equal(c.keyUpdated) && changed != view.ID
 			}
 		}
 		if !keep {
@@ -84,11 +93,9 @@ func (b *ChannelBridge) Configure() error {
 			continue
 		}
 		profile, err := b.tasks.ChannelKeys().Find(c.Credential)
-		if err != nil {
-			return err
-		}
-		if profile.Protocol != c.Source {
-			return ErrPermissionDenied
+		if err != nil || profile.Protocol != c.Source {
+			b.unavailable[c.ID] = c
+			continue
 		}
 		conn := &channelConnection{config: c, token: newID() + newID(), flights: map[string]bool{}, diagnostic: newChannelDiagnostic()}
 		conn.session = newChannelSession(b.tasks, c.Source, func(ctx context.Context, target ChannelTarget, reply, text string, buttons []channelButton) (string, error) {
@@ -148,7 +155,7 @@ func (b *ChannelBridge) Configure() error {
 			}
 			return result.MessageID, err
 		}
-		b.connections[c.ID] = conn
+		conn.workerRevision, conn.keyUpdated = newID(), profile.UpdatedAt
 		bootstrap := channelwire.Bootstrap{Version: channelwire.Version, CoreID: b.coreID, Generation: b.generation, Origin: b.origin, Connection: c, Token: conn.token}
 		dir := filepath.Join(b.tasks.DataDir(), "channel-runtime")
 		if err := os.MkdirAll(dir, 0700); err != nil {
@@ -157,6 +164,7 @@ func (b *ChannelBridge) Configure() error {
 		if err := os.WriteFile(filepath.Join(dir, c.ID+".json"), mustJSON(bootstrap), 0600); err != nil {
 			return err
 		}
+		b.connections[c.ID] = conn
 	}
 	var bots []string
 	for _, conn := range b.connections {
@@ -359,13 +367,25 @@ func (b *ChannelBridge) Status(source string) any {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var states []map[string]any
+	for id, c := range b.unavailable {
+		if source == "" || source == c.Source {
+			states = append(states, map[string]any{"id": id, "source": c.Source, "enabled": true, "worker": "unavailable", "diagnostic": map[string]string{"problem": "auth_failed"}})
+		}
+	}
 	for id, c := range b.connections {
 		if source == "" || c.config.Source == source {
 			// Copy through JSON while locked: callers serialize after this lock
 			// is released and observations may arrive concurrently.
 			var diagnostic any
 			_ = json.Unmarshal(mustJSON(c.diagnostic.snapshot(time.Now())), &diagnostic)
-			states = append(states, map[string]any{"id": id, "source": c.config.Source, "application_id": c.config.ApplicationID, "enabled": true, "running": !c.lastSeen.IsZero() && time.Since(c.lastSeen) < 30*time.Second, "diagnostic": diagnostic})
+			live := !c.lastSeen.IsZero() && time.Since(c.lastSeen) < 30*time.Second
+			var until string
+			c.session.mu.Lock()
+			if p := c.session.pair; p.Code != "" && !p.Used && time.Now().Before(p.Expires) {
+				until = p.Expires.Format(time.RFC3339Nano)
+			}
+			c.session.mu.Unlock()
+			states = append(states, map[string]any{"pair_until": until, "id": id, "source": c.config.Source, "application_id": c.config.ApplicationID, "enabled": true, "running": live, "worker": c.workerState, "online": live && c.diagnostic.Platform == "connected", "diagnostic": diagnostic})
 		}
 	}
 	return map[string]any{"connections": states, "config": b.tasks.Config().Channels, "protocol_version": channelwire.Version}
@@ -582,6 +602,29 @@ func (b *ChannelBridge) perform(ctx context.Context, id string, op channelwire.O
 	}
 }
 
+func (b *ChannelBridge) Workers() map[string]string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var plans map[string]string
+	for id, c := range b.connections {
+		if plans == nil {
+			plans = make(map[string]string)
+		}
+		plans[id] = c.workerRevision
+	}
+	return plans
+}
+func (b *ChannelBridge) SetWorkerState(id, revision, state string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if c := b.connections[id]; c != nil && c.workerRevision == revision {
+		c.workerState = state
+		if state != "running" {
+			c.lastSeen = time.Time{}
+			c.diagnostic.Platform = "connecting"
+		}
+	}
+}
 func (b *ChannelBridge) BootstrapPaths() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()

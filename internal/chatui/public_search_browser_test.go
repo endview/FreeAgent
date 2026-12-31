@@ -28,6 +28,20 @@ func TestPublicSearchRealBrowser(t *testing.T) {
 	runPublicBrowser(t, "browser-public-search.cjs", nil, nil)
 }
 
+func TestPublicChannelPairingRealBrowser(t *testing.T) {
+	runPublicBrowser(t, "browser-public-channel-pair.cjs", nil, func(f *publicFixture) {
+		ui := f.ui
+		k, err := ui.tasks.ChannelKeys().Add(harness.KeyInput{Name: "Weixin fixture", Protocol: "weixin", BaseURL: "https://ilinkai.weixin.qq.com", Source: "saved", Secret: []byte("synthetic-fixture")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn := channelwire.Connection{ID: "weixin-main", Source: "weixin", Credential: k.ID, ApplicationID: "fixture@im.bot", Enabled: true}
+		if code, _ := ui.request(t, "PATCH", "/api/channels", harness.ChannelsConfig{Connections: []channelwire.Connection{conn}}); code != 200 {
+			t.Fatal(code)
+		}
+	})
+}
+
 func TestPublicSpacePermissionRealBrowser(t *testing.T) {
 	runPublicBrowser(t, "browser-public-permission.cjs", harness.EchoModel{}, func(f *publicFixture) {
 		_, err := f.ui.tasks.ConfigureRuntimePolicy(t.Context(), "", func(c *harness.Config) error {
@@ -163,6 +177,9 @@ func runPublicBrowser(t *testing.T, script string, model harness.ModelClient, co
 	defer server.Close()
 	command := exec.CommandContext(t.Context(), "node", filepath.Join("scripts", script))
 	command.Env = append(os.Environ(), "FREEAGENT_PUBLIC_SEARCH_ORIGIN="+server.URL)
+	if script == "browser-public-channel-pair.cjs" {
+		command.Env = append(command.Env, "FREEAGENT_QA_BOOT="+filepath.Join(f.ui.data, "channel-runtime", "weixin-main.json"))
+	}
 	if script == "browser-public-approval.cjs" {
 		command.Env = append(command.Env, "FREEAGENT_PUBLIC_APPROVAL_CHAT="+f.ui.create(t))
 	}

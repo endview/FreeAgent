@@ -15,6 +15,7 @@ import (
 )
 
 type LarkAPI struct {
+	OnConnected func()
 	api         appHTTP
 	app, secret string
 	mu          sync.Mutex
@@ -276,6 +277,9 @@ func (a *LarkAPI) Listen(ctx context.Context, receive func([]byte) (any, error))
 		return errors.New("lark: websocket connection failed")
 	}
 	defer socket.Close()
+	if a.OnConnected != nil {
+		a.OnConnected()
+	}
 	socket.SetReadLimit(1 << 20)
 	service, _ := strconv.Atoi(endpoint.Query().Get("service_id"))
 	ping := time.Duration(min(max(boot.Data.Config.Ping, 5), 300)) * time.Second

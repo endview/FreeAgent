@@ -32,6 +32,21 @@ func TestInstantChannelPairing(t *testing.T) {
 	defer b.Close()
 	for _, c := range cases {
 		t.Run(c.source, func(t *testing.T) {
+			rev := b.Workers()[c.source]
+			b.SetWorkerState(c.source, rev, "running")
+			if err := b.Observe(c.source, channelwire.Observation{Stage: "poll_failed", Count: 1}); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(mustJSON(b.Status(c.source))), `"online":true`) {
+				t.Fatal("Core heartbeat is not a platform connection")
+			}
+			if err := b.Observe(c.source, channelwire.Observation{Stage: "connected", Count: 1}); err != nil {
+				t.Fatal(err)
+			}
+			b.SetWorkerState(c.source, rev+"stale", "backoff")
+			if !strings.Contains(string(mustJSON(b.Status(c.source))), `"online":true`) {
+				t.Fatal("stale exit invalidated fresh worker")
+			}
 			code, _, err := b.PairCode(c.source, c.source)
 			if err != nil {
 				t.Fatal(err)
@@ -86,6 +101,10 @@ func TestInstantChannelPairing(t *testing.T) {
 				t.Fatalf("space %s %v", space.Source, err)
 			}
 			perm, err := tasks.SpacePermission(ctx, space.ID)
+			bindings, bindErr := tasks.ChannelBindings(ctx, c.source)
+			if bindErr != nil || len(bindings[c.source]) != 1 || bindings[c.source][0].Chat != space.DefaultConversationID || bindings[c.source][0].Space != space.ID {
+				t.Fatalf("wrong link: %v %v", bindings, bindErr)
+			}
 			if err != nil || perm.Mode != PermissionNone {
 				t.Fatalf("permission %s %v", perm.Mode, err)
 			}

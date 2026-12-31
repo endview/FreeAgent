@@ -2,32 +2,53 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"sync"
 	"time"
 
 	"github.com/endview/freeagent/internal/winlaunch"
 )
 
-// The desktop launcher manages only the optional bundled channel process.
-// Linux service deployment uses its separate systemd unit instead.
+type channelOwner interface {
+	ChannelWorkers() map[string]string
+	ChannelWorkerState(id, revision, state string)
+}
+
 type channelProcess struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 }
 
-func startChannelProcess(parent context.Context, data string) *channelProcess {
+func startChannelProcess(parent context.Context, data string, service bool, owner channelOwner) *channelProcess {
 	ctx, cancel := context.WithCancel(parent)
 	manager := &channelProcess{cancel: cancel, done: make(chan struct{})}
-	go func() { defer close(manager.done); manageChannelProcess(ctx, data) }()
+	go func() {
+		defer close(manager.done)
+		executable, err := os.Executable()
+		if err != nil {
+			return
+		}
+		name := "freeagent-channel"
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		program := filepath.Join(filepath.Dir(executable), name)
+		dir := filepath.Join(data, "channel-runtime")
+		cursors := filepath.Join(dir, "cursors")
+		// Installed services retain the cursor directory used by the original unit.
+		if home, err := os.UserHomeDir(); service && err == nil && filepath.Clean(data) == filepath.Join(home, "data", "Harness-pg-v1") {
+			cursors = filepath.Join(home, "channel-progress")
+		}
+		superviseChannels(ctx, owner.ChannelWorkers, time.Second, func(ctx context.Context, id, rev string) {
+			runChannelWorker(ctx, program, filepath.Join(dir, id+".json"), cursors, func(state string) { owner.ChannelWorkerState(id, rev, state) })
+		})
+	}()
 	return manager
 }
+
 func (m *channelProcess) Close() {
 	if m != nil {
 		m.cancel()
@@ -35,102 +56,96 @@ func (m *channelProcess) Close() {
 	}
 }
 
-func channelBootstraps(data string) ([]string, string) {
-	paths, _ := filepath.Glob(filepath.Join(data, "channel-runtime", "*.json"))
-	sort.Strings(paths)
-	h := sha256.New()
-	for _, path := range paths {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return nil, ""
+// Reconcile only live bridge entries. Never launch a stale file after a crash.
+// Wait for the old account to release its platform lock before replacing it.
+func superviseChannels(ctx context.Context, snapshot func() map[string]string, interval time.Duration, run func(context.Context, string, string)) {
+	type worker struct {
+		revision string
+		cancel   context.CancelFunc
+		done     chan struct{}
+	}
+	active := map[string]worker{}
+	defer func() {
+		for _, w := range active {
+			w.cancel()
 		}
-		h.Write([]byte(path))
-		h.Write(raw)
-	}
-	return paths, hex.EncodeToString(h.Sum(nil))
-}
-func manageChannelProcess(ctx context.Context, data string) {
-	executable, err := os.Executable()
-	if err != nil {
-		return
-	}
-	name := "freeagent-channel"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	program := filepath.Join(filepath.Dir(executable), name)
-	var child *winlaunch.Process
-	var exited chan struct{}
-	var signature string
-	stop := func() {
-		if child == nil {
-			return
+		for _, w := range active {
+			<-w.done
 		}
-		child.Terminate()
-		select {
-		case <-exited:
-		case <-time.After(5 * time.Second):
-			_ = child.Kill()
-			<-exited
-		}
-		_ = child.Close()
-		child = nil
-	}
-	defer stop()
-	ticker := time.NewTicker(time.Second)
+	}()
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	nextStart := time.Time{}
-	for {
-		paths, wanted := channelBootstraps(data)
-		if child != nil {
+	for ctx.Err() == nil {
+		desired := snapshot()
+		for id, w := range active {
+			if w.revision != desired[id] {
+				w.cancel()
+			}
 			select {
-			case <-exited:
-				_ = child.Close()
-				child = nil
-				nextStart = time.Now().Add(3 * time.Second)
+			case <-w.done:
+				delete(active, id)
 			default:
 			}
 		}
-		if child != nil && wanted != signature {
-			stop()
-		}
-		if len(paths) > 0 && child == nil && !time.Now().Before(nextStart) {
-			args := []string{"--state-dir", filepath.Join(data, "channel-runtime", "cursors")}
-			for _, p := range paths {
-				args = append(args, "--bootstrap-file", p)
+		for id, rev := range desired {
+			if _, exists := active[id]; exists {
+				continue
 			}
-			child, err = winlaunch.Start(ctx, winlaunch.Spec{Command: program, Args: args, Env: channelEnvironment(), Mode: winlaunch.ModeHost})
-			if err != nil {
-				nextStart = time.Now().Add(10 * time.Second)
-			} else {
-				signature = wanted
-				process := child
-				exited = make(chan struct{})
-				ended := exited
-				log, _ := os.OpenFile(filepath.Join(data, "channel.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
-				output := io.Writer(io.Discard)
-				if log != nil {
-					output = &channelLog{file: log, left: 1 << 20}
-				}
-				var readers sync.WaitGroup
-				readers.Add(2)
-				go func() { defer readers.Done(); _, _ = io.Copy(output, process.Stdout()) }()
-				go func() { defer readers.Done(); _, _ = io.Copy(output, process.Stderr()) }()
-				go func() {
-					_, _ = process.Wait(context.Background())
-					readers.Wait()
-					if log != nil {
-						_ = log.Close()
-					}
-					close(ended)
-				}()
-			}
+			child, cancel := context.WithCancel(ctx)
+			w := worker{rev, cancel, make(chan struct{})}
+			active[id] = w
+			go func() { defer close(w.done); defer cancel(); run(child, id, rev) }()
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
+	}
+}
+
+func runChannelWorker(ctx context.Context, program, path, cursors string, report func(string)) {
+	delay := time.Second
+	for ctx.Err() == nil {
+		started := time.Now()
+		report("starting")
+		child, err := winlaunch.Start(ctx, winlaunch.Spec{Command: program, Args: []string{"--state-dir", cursors, "--bootstrap-file", path}, Env: channelEnvironment(), Mode: winlaunch.ModeHost})
+		if err == nil {
+			report("running")
+			var wg sync.WaitGroup
+			for _, r := range []io.Reader{child.Stdout(), child.Stderr()} {
+				wg.Add(1)
+				go func() { defer wg.Done(); _, _ = io.Copy(io.Discard, r) }()
+			}
+			exited := make(chan struct{})
+			go func() { _, _ = child.Wait(context.Background()); close(exited) }()
+			select {
+			case <-ctx.Done():
+				child.Terminate()
+				select {
+				case <-exited:
+				case <-time.After(5 * time.Second):
+					_ = child.Kill()
+					<-exited
+				}
+			case <-exited:
+			}
+			wg.Wait()
+			_ = child.Close()
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		report("backoff")
+		if time.Since(started) > time.Minute {
+			delay = time.Second
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		delay = min(delay*2, 30*time.Second)
 	}
 }
 
@@ -144,25 +159,4 @@ func channelEnvironment() []string {
 		}
 	}
 	return env
-}
-
-type channelLog struct {
-	mu   sync.Mutex
-	file *os.File
-	left int
-}
-
-func (w *channelLog) Write(p []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	n := len(p)
-	if w.left > 0 {
-		take := min(len(p), w.left)
-		_, err := w.file.Write(p[:take])
-		w.left -= take
-		if err != nil {
-			return 0, err
-		}
-	}
-	return n, nil
 }

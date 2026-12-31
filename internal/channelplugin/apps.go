@@ -27,6 +27,7 @@ func runLark(parent context.Context, c *Client, key channelwire.Credential) (res
 	}
 	bot, err := api.BotOpenID(parent)
 	if err != nil {
+		c.report(parent, "auth_failed")
 		return errors.New("channel: Lark identity unavailable")
 	}
 	ctx, cancel := context.WithCancel(parent)
@@ -76,6 +77,7 @@ func runLark(parent context.Context, c *Client, key channelwire.Credential) (res
 		}
 	}()
 	for ctx.Err() == nil {
+		api.OnConnected = func() { c.report(ctx, "connected") }
 		err = api.Listen(ctx, func(raw []byte) (any, error) {
 			e, ok := channels.DecodeLarkEvent(raw, parts[0], bot)
 			if !ok {
@@ -98,6 +100,7 @@ func runLark(parent context.Context, c *Client, key channelwire.Credential) (res
 		if errors.Is(err, ErrCoreUnavailable) {
 			return err
 		}
+		c.report(ctx, "gateway_failed")
 		if !wait(ctx, time.Second) {
 			break
 		}
@@ -178,6 +181,7 @@ func runQQ(parent context.Context, c *Client, key channelwire.Credential) (resul
 			if json.Unmarshal(raw, &envelope) == nil {
 				switch envelope.T {
 				case "READY", "RESUMED":
+					c.report(ctx, "connected")
 					log.Print("qq: gateway ready")
 				case "C2C_MESSAGE_CREATE", "GROUP_AT_MESSAGE_CREATE":
 					log.Print("qq: unsupported or incomplete message")
@@ -213,6 +217,12 @@ func runQQ(parent context.Context, c *Client, key channelwire.Credential) (resul
 		for ctx.Err() == nil {
 			start := time.Now()
 			if err := api.Gateway(ctx, webhook.Handle); err != nil && ctx.Err() == nil {
+				var failure *channels.APIError
+				if errors.As(err, &failure) && (failure.Status == 401 || failure.Status == 403) {
+					c.report(ctx, "auth_failed")
+				} else {
+					c.report(ctx, "gateway_failed")
+				}
 				log.Print("qq: gateway disconnected, retrying")
 			}
 			if time.Since(start) > time.Minute {
@@ -227,8 +237,10 @@ func runQQ(parent context.Context, c *Client, key channelwire.Credential) (resul
 	}
 	listener, err := net.Listen("tcp", c.Bootstrap.Connection.Listen)
 	if err != nil {
+		c.report(ctx, "gateway_failed")
 		return errors.New("channel: QQ loopback port unavailable")
 	}
+	c.report(ctx, "webhook_ready")
 	server := &http.Server{Handler: webhook, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 90 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() { <-ctx.Done(); _ = server.Close() }()
 	err = server.Serve(listener)

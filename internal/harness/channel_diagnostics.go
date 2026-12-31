@@ -9,6 +9,44 @@ import (
 
 type callbackFeedbackKey struct{}
 
+type ChannelBinding struct {
+	Space string `json:"space_id"`
+	Title string `json:"title"`
+	Chat  string `json:"chat_id"`
+	Kind  string `json:"kind"`
+}
+
+// A read-only projection: opening Settings never creates a route or a chat.
+func (t *TaskService) ChannelBindings(ctx context.Context, source string) (map[string][]ChannelBinding, error) {
+	config := t.Config().Channels
+	out := map[string][]ChannelBinding{}
+	if len(config.Connections) == 0 {
+		return out, nil
+	}
+	rows, err := t.core.Store.db.QueryContext(ctx, `SELECT s.source,split_part(s.external_chat,'/',1),s.id,s.title,s.chat_kind,
+		CASE WHEN s.multi_conversation_enabled AND s.active_conversation_id<>'' THEN s.active_conversation_id ELSE s.default_conversation_id END
+		FROM fa.spaces s WHERE s.source<>'local' AND ($1::text='' OR s.source=$1) AND (s.source<>'telegram' OR EXISTS
+		(SELECT 1 FROM fa.meta WHERE key='telegram/access/'||s.external_chat AND document->>'enabled'='true' AND document->>'space_id'=s.id))
+		ORDER BY s.created_at DESC,s.id`, source)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var platform, app string
+		var v ChannelBinding
+		if err := rows.Scan(&platform, &app, &v.Space, &v.Title, &v.Kind, &v.Chat); err != nil {
+			return nil, err
+		}
+		for _, c := range config.Connections {
+			if c.Source == platform && c.ApplicationID == app {
+				out[c.ID] = append(out[c.ID], v)
+			}
+		}
+	}
+	return out, rows.Err()
+}
+
 func WithChannelFeedback(ctx context.Context, feedback *string) context.Context {
 	return context.WithValue(ctx, callbackFeedbackKey{}, feedback)
 }
@@ -26,12 +64,18 @@ func channelFeedbackFallback(ctx context.Context, text string) {
 // Diagnostics are a bounded, generation-local view. Durable execution and
 // delivery evidence continues to live in the existing journals.
 type channelDiagnostic struct {
-	Since      string                       `json:"since"`
-	Updated    string                       `json:"updated"`
-	Counts     map[string]uint64            `json:"counts"`
-	CanReadAll *bool                        `json:"can_read_all,omitempty"`
-	Groups     map[string]map[string]uint64 `json:"groups"`
-	Ingress    *channelIngressDiagnostic    `json:"ingress,omitempty"`
+	Platform      string                       `json:"platform,omitempty"`
+	PlatformAt    string                       `json:"platform_at,omitempty"`
+	Problem       string                       `json:"problem,omitempty"`
+	LastInbound   string                       `json:"last_inbound,omitempty"`
+	LastDelivery  string                       `json:"last_delivery,omitempty"`
+	DeliveryState string                       `json:"delivery_state,omitempty"`
+	Since         string                       `json:"since"`
+	Updated       string                       `json:"updated"`
+	Counts        map[string]uint64            `json:"counts"`
+	CanReadAll    *bool                        `json:"can_read_all,omitempty"`
+	Groups        map[string]map[string]uint64 `json:"groups"`
+	Ingress       *channelIngressDiagnostic    `json:"ingress,omitempty"`
 }
 
 type channelIngressDiagnostic struct {
@@ -70,6 +114,18 @@ func (c *channelConnection) recordObservation(chat, stage string, count int) {
 	d := &c.diagnostic
 	d.Updated = now.Format(time.RFC3339Nano)
 	d.Counts[stage] += uint64(count)
+	switch stage {
+	case "connected", "poll_ok":
+		d.Platform, d.PlatformAt, d.Problem = "connected", d.Updated, ""
+	case "webhook_ready":
+		d.Platform, d.PlatformAt, d.Problem = "listening", d.Updated, ""
+	case "auth_failed", "poll_failed", "gateway_failed", "input_failed", "cursor_failed", "token_expired", "account_busy":
+		d.Platform, d.PlatformAt, d.Problem = "error", d.Updated, stage
+	case "received", "triggered", "not_admitted", "admitted":
+		d.LastInbound = d.Updated
+	case "delivery_sent", "delivery_failed", "delivery_unknown", "delivery_cancelled":
+		d.LastDelivery, d.DeliveryState = d.Updated, stage[len("delivery_"):]
+	}
 	if c.config.Source == SpaceSourceTelegram {
 		if d.Ingress == nil {
 			d.Ingress = &channelIngressDiagnostic{}
@@ -109,6 +165,10 @@ func (b *ChannelBridge) Observe(id string, o channelwire.Observation) error {
 		return ErrPermissionDenied
 	}
 	switch o.Stage {
+	case "webhook_ready", "auth_failed", "gateway_failed", "input_failed", "cursor_failed", "token_expired", "account_busy":
+		if o.Count != 1 || o.Target != (channelwire.Target{}) || o.CanReadAll != nil {
+			return ErrPermissionDenied
+		}
 	case "connected", "poll_ok", "poll_failed", "received", "filtered", "other_bot_command", "backlog_ignored":
 	case channelwire.ObservationInboundRetry, channelwire.ObservationInboundAdvance:
 		if o.Count != 1 || o.Target != (channelwire.Target{}) || o.CanReadAll != nil {

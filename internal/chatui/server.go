@@ -71,6 +71,7 @@ type Server struct {
 	stopOnce        sync.Once
 	ownerInfo       handoff.EngineInfo
 	channelBridge   *harness.ChannelBridge
+	channelChange   sync.Mutex
 	channelConfig   harness.ChannelsConfig
 }
 

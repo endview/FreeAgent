@@ -122,6 +122,13 @@ func (c *Client) InboundAccepted(ctx context.Context, event channelwire.Event) (
 func (c *Client) Observe(ctx context.Context, observation channelwire.Observation) error {
 	return c.request(ctx, http.MethodPost, "observation", observation, nil)
 }
+
+// Only send fixed stage codes. Provider errors can contain sensitive payloads.
+func (c *Client) report(parent context.Context, stage string) {
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+	defer cancel()
+	_ = c.Observe(ctx, channelwire.Observation{Stage: stage, Count: 1})
+}
 func (c *Client) Outbox(ctx context.Context) ([]channelwire.Operation, error) {
 	var out []channelwire.Operation
 	err := c.request(ctx, http.MethodGet, "outbox", nil, &out)
@@ -252,10 +259,12 @@ func Run(ctx context.Context, bootstrap channelwire.Bootstrap, stateDir string) 
 	c := NewClient(bootstrap)
 	credential, err := c.Credential(ctx)
 	if err != nil {
+		c.report(ctx, "auth_failed")
 		return err
 	}
 	lock, err := claimConnection(bootstrap.Connection.Source, bootstrap.Connection.ApplicationID)
 	if err != nil {
+		c.report(ctx, "account_busy")
 		return err
 	}
 	defer lock()

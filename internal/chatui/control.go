@@ -167,6 +167,18 @@ func (server *Server) applyDirectKeyControl(ctx context.Context, request harness
 		Code: confirmation.Code, Capability: capability,
 	})
 	server.notifyControlApplied(result)
+	if err == nil && result.Applied && request.Namespace == "channels" {
+		server.channelChange.Lock()
+		server.mu.Lock()
+		bridge := server.channelBridge
+		server.mu.Unlock()
+		if bridge != nil {
+			if e := bridge.ReconfigureCredential(request.Ref); e != nil {
+				server.notify(harness.EventChannelError, "", "渠道凭据已保存，请检查连接状态。")
+			}
+		}
+		server.channelChange.Unlock()
+	}
 	return result, err
 }
 
