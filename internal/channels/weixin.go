@@ -102,6 +102,9 @@ func (m WXUpdate) Text(bot string) (string, string, bool) {
 			parts = append(parts, i.Content.Text)
 		}
 	}
+	if len(parts) == 0 && len(m.Items) == 1 && m.Items[0].Type == 3 {
+		return id, "/voice", true
+	}
 	s := strings.TrimSpace(strings.Join(parts, "\n"))
 	return id, s, s != "" && len(s) <= 32<<10
 }

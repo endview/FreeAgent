@@ -53,6 +53,9 @@
     },
     {
       "id": "attachments",
+      "lark": "handoff",
+      "qq": "handoff",
+      "weixin": "handoff",
       "owner": "Core",
       "scope": "instance",
       "entry": "web/local",
@@ -89,6 +92,9 @@
     },
     {
       "id": "model-routing",
+      "lark": "handoff",
+      "qq": "handoff",
+      "weixin": "handoff",
       "owner": "Core",
       "scope": "instance",
       "entry": "web/local",
@@ -299,6 +305,7 @@
     },
     {
       "id": "extension-options",
+      "admin_handoff": ["extensions.set_policy"],
       "owner": "Extension/Host",
       "scope": "instance",
       "entry": "web/local; local approval for code and trust",
@@ -380,6 +387,7 @@
     },
     {
       "id": "mcp",
+      "admin_handoff": ["mcp.set_policy"],
       "owner": "Host",
       "scope": "instance",
       "entry": "local approval for new code, restarts or trust changes",
@@ -437,6 +445,9 @@
     },
     {
       "id": "default-model",
+      "lark": "same_saved_provider",
+      "qq": "handoff",
+      "weixin": "handoff",
       "owner": "Provider",
       "scope": "instance",
       "entry": "web/local; TG only for exact same saved Provider",
@@ -604,14 +615,19 @@
     },
     {
       "id": "foreground-queue",
+      "lark": "task_concurrency",
+      "qq": "handoff",
+      "weixin": "handoff",
       "owner": "Core",
       "scope": "per Core",
-      "entry": "dedicated local advanced settings",
+      "entry": "dedicated local advanced settings; concurrent only via approved control proposal",
+      "operations": ["runtime.set_foreground"],
+      "telegram": "task_concurrency",
       "save": "PATCH /api/settings/foreground",
       "read": "GET /api/settings/foreground",
       "revision": "revision",
       "effect": "new admissions and future queue tickets",
-      "sensitive": "no credentials; trusted local user only",
+      "sensitive": "local-only API; verified administrator proposals never expose Provider identifiers",
       "why": "Live queue limits belong to the Owner, not a frozen model configuration.",
       "extras": [
         "foreground.concurrent",
@@ -623,6 +639,9 @@
     },
     {
       "id": "runtime-limits",
+      "lark": "auto_compact_percent",
+      "qq": "handoff",
+      "weixin": "handoff",
       "owner": "Core",
       "scope": "instance",
       "entry": "web/local; TG only for exact threshold",
@@ -649,6 +668,7 @@
     },
     {
       "id": "search",
+      "admin_handoff": ["search.set_policy"],
       "owner": "Core",
       "scope": "instance",
       "entry": "web/local",
@@ -681,6 +701,7 @@
     },
     {
       "id": "skills",
+      "admin_handoff": ["skills.set_policy"],
       "owner": "Host",
       "scope": "instance",
       "entry": "web/local; local approval for installation and trust",
@@ -698,6 +719,7 @@
     },
     {
       "id": "spaces",
+      "admin_handoff": ["space.set_permission"],
       "owner": "Core",
       "scope": "space",
       "entry": "web/local",
@@ -744,6 +766,9 @@
     },
     {
       "id": "tools",
+      "lark": "handoff",
+      "qq": "handoff",
+      "weixin": "handoff",
       "owner": "Core",
       "scope": "instance",
       "entry": "web/local; local approval for widening",
@@ -804,11 +829,11 @@
     },
     {
       "id": "connector-state",
-      "owner": "Telegram connector",
+      "owner": "Channel connectors",
       "scope": "Bot/chat",
       "entry": "web/local; reauth for confirmers/delegation",
-      "save": "POST /api/channels/telegram/{groups|confirmers|admin-binding}",
-      "read": "GET /api/channels/telegram/{groups|confirmers|admin-binding}",
+      "save": "POST /api/channels/admin-binding or /api/channels/telegram/{groups|confirmers|admin-binding}",
+      "read": "GET /api/channels/admin-binding or /api/channels/telegram/{groups|confirmers|admin-binding}",
       "revision": "module receipts and revision / account epoch",
       "effect": "immediate",
       "operations": [],
@@ -816,7 +841,8 @@
       "extras": [
         "telegram.group_settings",
         "telegram.confirmers",
-        "telegram.admin_binding"
+        "telegram.admin_binding",
+        "channel.admin_binding"
       ],
       "declared": "connector settings/contracts"
     },

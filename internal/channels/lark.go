@@ -182,7 +182,7 @@ func DecodeLarkEvent(raw []byte, app, bot string) (LarkEvent, bool) {
 	switch wire.Header.Type {
 	case "im.message.receive_v1":
 		m := wire.Event.Message
-		if (m.Type != "text" && m.Type != "file" && m.Type != "image") || wire.Event.Sender.Type != "user" || !validID(wire.Event.Sender.ID.Open) {
+		if (m.Type != "text" && m.Type != "file" && m.Type != "image" && m.Type != "audio") || wire.Event.Sender.Type != "user" || !validID(wire.Event.Sender.ID.Open) {
 			return e, false
 		}
 		var content struct {
@@ -194,7 +194,13 @@ func DecodeLarkEvent(raw []byte, app, bot string) (LarkEvent, bool) {
 		if json.Unmarshal([]byte(m.Content), &content) != nil || len(content.Text) > 32<<10 {
 			return e, false
 		}
-		if m.Type == "file" {
+		if m.Type == "audio" {
+			if m.Kind != "p2p" || !validID(content.File) {
+				return e, false
+			}
+			e.Media = []MediaRef{{ID: content.File, Name: "voice.ogg"}}
+			content.Text = "/voice"
+		} else if m.Type == "file" {
 			if !validID(content.File) {
 				return e, false
 			}

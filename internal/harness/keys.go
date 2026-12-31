@@ -250,6 +250,9 @@ func SuggestedModelCapabilities(key KeyProfileView, model string) ModelCapabilit
 	} else if key.Protocol != KeyProtocolOpenAICompatible {
 		return ModelCapabilities{}
 	}
+	if strings.EqualFold(parsed.Hostname(), "api.deepseek.com") && !OfficialDeepSeekEndpoint(key.BaseURL) {
+		return ModelCapabilities{}
+	}
 	for _, preset := range KeyPresets() {
 		origin, _ := url.Parse(preset.BaseURL)
 		if !strings.EqualFold(parsed.Hostname(), origin.Hostname()) || key.Protocol != preset.Protocol {
@@ -267,6 +270,11 @@ func SuggestedModelCapabilities(key KeyProfileView, model string) ModelCapabilit
 	return ModelCapabilities{}
 }
 
+func OfficialDeepSeekEndpoint(base string) bool {
+	u, err := url.Parse(base)
+	return err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, "api.deepseek.com") && u.User == nil && u.RawQuery == "" && u.Fragment == "" && (strings.TrimSuffix(u.EscapedPath(), "/") == "" || strings.TrimSuffix(u.EscapedPath(), "/") == "/v1")
+}
+
 func KeyPresets() []KeyPreset {
 	presets := []KeyPreset{
 		{ID: "openai", Name: "OpenAI", BaseURL: "https://api.openai.com/v1", Protocol: KeyProtocolOpenAICompatible, Provider: "openai-compatible", Model: "gpt-6.1-sol", Capabilities: ModelCapabilities{Protocol: "responses"}},
@@ -277,7 +285,7 @@ func KeyPresets() []KeyPreset {
 		{ID: "kimi", Name: "Kimi", BaseURL: "https://api.moonshot.cn/v1", Protocol: KeyProtocolOpenAICompatible, Provider: "openai-compatible", Model: "kimi-k3.1-pro"},
 		{ID: "minimax", Name: "MiniMax", BaseURL: "https://api.minimax.cn/v1", Protocol: KeyProtocolOpenAICompatible, Provider: "openai-compatible", Model: "MiniMax-M3.1-Flash"},
 		{ID: "muse", Name: "Muse", BaseURL: "https://api.meta.ai/v1", Protocol: KeyProtocolOpenAICompatible, Provider: "openai-compatible", Model: "muse-spark-1.3"},
-		{ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com", Protocol: KeyProtocolOpenAICompatible, Provider: "openai-compatible", Model: "deepseek-flash"},
+		{ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com", Protocol: KeyProtocolOpenAICompatible, Provider: "openai-compatible", Model: "deepseek-flash", Capabilities: ModelCapabilities{Protocol: "responses", WebSearch: "supported", Vision: VisionCapabilities{Enabled: true, PNG: true, JPEG: true, MaxImageBytes: 16 << 20, MaxImages: 16, MaxSide: 8192, MaxRequestBytes: 48 << 20}}},
 	}
 	for i := range presets {
 		presets[i].Capabilities.Reasoning = suggestedReasoning(ModelConfig{Provider: presets[i].Provider, Model: presets[i].Model})

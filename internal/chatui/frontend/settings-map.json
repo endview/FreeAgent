@@ -244,6 +244,7 @@
     "prompt.set_policy": "advanced",
     "providers.set_enabled": "providers",
     "public_web.set_policy": "public",
+    "runtime.set_foreground": "advanced",
     "runtime.set_limits": "advanced",
     "search.set_policy": "search",
     "server.set_policy": "data",

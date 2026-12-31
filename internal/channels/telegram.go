@@ -175,6 +175,7 @@ type TelegramMessage struct {
 	MigrateFrom     int64             `json:"migrate_from_chat_id"`
 	Sticker         *TelegramSticker  `json:"sticker"`
 	Document        *TelegramDocument `json:"document"`
+	Voice           *TelegramDocument `json:"voice"`
 	Photo           []TelegramPhoto   `json:"photo"`
 	Caption         string            `json:"caption"`
 	CaptionEntities []TelegramEntity  `json:"caption_entities"`
@@ -515,6 +516,14 @@ func TelegramEventFromUpdate(update TelegramUpdate, bot TelegramUser) (TelegramE
 			copy.Text += " [没有可用预览；只能读取元信息]"
 		}
 		m = &copy
+	}
+	if m != nil && m.Voice != nil && m.Chat.Type == "private" {
+		voice := *m.Voice
+		voice.Name = "voice.ogg"
+		clone := *m
+		clone.Text = "/voice"
+		clone.Document = &voice
+		m = &clone
 	}
 	if m != nil && (m.Document != nil || len(m.Photo) > 0) {
 		copy := *m

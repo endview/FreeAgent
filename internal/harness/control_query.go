@@ -22,6 +22,17 @@ type controlStateQuery struct {
 // Read only the requested domain. A normal settings inquiry must never fetch
 // optional extension state or pay for the entire operation schema catalog.
 func (tools *controlTools) readState(ctx context.Context, query controlStateQuery) (ToolResult, error) {
+	if query.Domain == "diagnostics" {
+		run, err := tools.service.Store.GetRun(ctx, tools.runID)
+		if err != nil {
+			return ToolResult{}, err
+		}
+		report, err := tools.adminDiagnostics(ctx, run)
+		if err != nil {
+			return ToolResult{}, err
+		}
+		return ToolResult{Content: string(mustJSON(report))}, nil
+	}
 	if query.Domain == "agents" || query.Operation == ControlManageAgent {
 		s := tools.service
 		if s.restrictedManagement() || s.remoteEntry != nil || s.channel != nil || s.guard != nil || s.member != nil || s.analysisOnly || mailboxRequireLocal(ctx) != nil {
@@ -73,6 +84,9 @@ func (tools *controlTools) readState(ctx context.Context, query controlStateQuer
 	} else {
 		kinds := []string{}
 		for _, operation := range ControlOperationCatalog() {
+			if operation.Kind == ControlSetForeground && (tools.service.restrictedManagement() || tools.service.remoteEntry != nil) {
+				continue
+			}
 			if operation.Kind == ControlManageAgent && (tools.service.restrictedManagement() || tools.service.channel != nil || tools.service.remoteEntry != nil) {
 				continue
 			}
@@ -104,7 +118,7 @@ func (tools *controlTools) readState(ctx context.Context, query controlStateQuer
 				EnabledTools: tools.service.activeToolPolicy().EnabledTools}
 		}
 		state.Pending = slices.DeleteFunc(state.Pending, func(op ControlOperation) bool {
-			return op.ConversationID != run.ConversationID || op.RequestEntry == telegramAdminEntry
+			return op.ConversationID != run.ConversationID || isAdminEntry(op.RequestEntry)
 		})
 		if scope := tools.service.controlProposalScope; scope != nil {
 			allowed := []string{}
@@ -132,9 +146,13 @@ func (tools *controlTools) readState(ctx context.Context, query controlStateQuer
 					global = append(global, operation.Kind)
 				}
 			}
-			if len(global) != 0 {
+			if len(global) == 1 && global[0] == ControlSetRuntimeLimits {
+				allowed = append(allowed, global...)
+				output["group_admin_policy"] = "Only auto_compact_percent (50..95), original administrator must confirm. Do not disclose configuration."
+			} else if len(global) != 0 {
 				allowed = append(allowed, global...)
 				config := tools.service.currentConfig()
+				output["foreground"] = NewTaskService(tools.service).ForegroundLimits().controlView()
 				output["delegated_global_settings"] = map[string]any{
 					"operations": global, "approval": "The host decides which exact proposals can be confirmed here; other eligible proposals go to authenticated settings.",
 					"auto_compact_percent": autoCompactPercent(config), "default_model": config.DefaultModel,
@@ -145,6 +163,9 @@ func (tools *controlTools) readState(ctx context.Context, query controlStateQuer
 				output["operation_supported_here"] = slices.Contains(allowed, query.Operation)
 			}
 		}
+	}
+	if tools.service.controlProposalScope == nil && !tools.service.restrictedManagement() && tools.service.remoteEntry == nil && (state.CurrentRun == nil || state.CurrentRun.PersonID == "") && (query.Domain == "runtime" || query.Operation == ControlSetForeground) {
+		output["foreground"] = NewTaskService(tools.service).ForegroundLimits().controlView()
 	}
 	if query.ModelID != "" {
 		state.Config.Models = slices.DeleteFunc(state.Config.Models, func(model ControlModelState) bool { return model.ID != query.ModelID })

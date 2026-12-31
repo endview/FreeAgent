@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 )
 
 type remoteTool struct {
+	desktop *dshConsent
 	server  string
 	name    string
 	session *mcp.ClientSession
@@ -201,16 +203,27 @@ func (tools *RuntimeTools) connectServer(parent context.Context, name string, co
 		safeName := strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(name)
 		logPath = filepath.Join(tools.logDir, "mcp-"+safeName+".log")
 	}
+	var desktop *dshConsent
+	plainTransport, loggedTransport := mcpstdio.NewTransport, mcpstdio.NewTransportWithLog
+	options := &mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if isDesktopProfile(name, config) {
+		if runtime.GOOS != "windows" || !validDesktopProfile(config) {
+			return errors.New("DSH desktop requires a local dsh.exe --profile cua-mcp with interactive consent")
+		}
+		desktop = &dshConsent{}
+		options.ElicitationHandler = desktop.ask
+		plainTransport, loggedTransport = mcpstdio.NewBidirectionalTransport, mcpstdio.NewBidirectionalTransportWithLog
+	}
 	var transport mcp.Transport
 	var closeTransport func() error
 	if logPath != "" {
-		logged, transportErr := mcpstdio.NewTransportWithLog(config.Command, config.Args, cwd, env, logPath, tools.Redact)
+		logged, transportErr := loggedTransport(config.Command, config.Args, cwd, env, logPath, tools.Redact)
 		if transportErr != nil {
 			return errors.New("invalid process configuration")
 		}
 		transport, closeTransport = logged, logged.Close
 	} else {
-		plain, transportErr := mcpstdio.NewTransport(config.Command, config.Args, cwd, env)
+		plain, transportErr := plainTransport(config.Command, config.Args, cwd, env)
 		if transportErr != nil {
 			return errors.New("invalid process configuration")
 		}
@@ -220,7 +233,7 @@ func (tools *RuntimeTools) connectServer(parent context.Context, name string, co
 	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
 	client := mcp.NewClient(&mcp.Implementation{Name: "freeagent-harness", Version: "4.0.0-dev.1"},
-		&mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		options)
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
 		return errors.New("initialization failed or timed out")
@@ -270,7 +283,7 @@ func (tools *RuntimeTools) connectServer(parent context.Context, name string, co
 				return errors.New("tool alias conflict")
 			}
 			tools.definitions = append(tools.definitions, definition)
-			tools.remote[definition.Name] = remoteTool{server: name, name: tool.Name, input: input, session: session, effect: definition.Effect}
+			tools.remote[definition.Name] = remoteTool{desktop: desktop, server: name, name: tool.Name, input: input, session: session, effect: definition.Effect}
 		}
 		if result.NextCursor == "" {
 			tools.connected[name] = true
@@ -377,6 +390,22 @@ func (tools *RuntimeTools) Prepare(ctx context.Context, call ToolCall) (Prepared
 	if json.Unmarshal(call.Arguments, &args) != nil || args == nil || tool.input.Validate(args) != nil {
 		return PreparedTool{}, errors.New("MCP arguments do not satisfy the input schema")
 	}
+	inv, _ := ctx.Value(commandInvocationKey{}).(commandInvocation)
+	var run Run
+	if tool.desktop != nil {
+		if inv.service == nil || inv.service.roomTurn != nil || inv.service.mailboxDelivery != nil || inv.service.member != nil || inv.service.guard != nil || inv.service.analysisOnly {
+			return PreparedTool{}, ErrPermissionDenied
+		}
+		var err error
+		run, err = inv.service.Store.GetRun(ctx, inv.run)
+		if err != nil {
+			return PreparedTool{}, err
+		}
+		scope, err := inv.service.extensionToolScope(ctx, run)
+		if err != nil || !scope.Local || !scope.Vision {
+			return PreparedTool{}, ErrPermissionDenied
+		}
+	}
 	return PreparedTool{Effect: tool.effect, Preview: tool.server + "/" + tool.name + "\n" + string(call.Arguments),
 		Items: []ApprovalItem{{Kind: "mcp", Target: tool.server + "/" + tool.name,
 			Fields: map[string]string{"arguments": string(call.Arguments)}}},
@@ -384,7 +413,15 @@ func (tools *RuntimeTools) Prepare(ctx context.Context, call ToolCall) (Prepared
 			if err := parent.Err(); err != nil {
 				return ToolResult{}, &CallError{Certain: true, Message: "cancelled before MCP call"}
 			}
-			ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+			timeout := 30 * time.Second
+			if tool.desktop != nil {
+				if !tool.desktop.active.CompareAndSwap(false, true) {
+					return ToolResult{}, ErrActiveRun
+				}
+				defer func() { tool.desktop.generation.Add(1); tool.desktop.active.Store(false) }()
+				timeout = 120 * time.Second
+			}
+			ctx, cancel := context.WithTimeout(parent, timeout)
 			defer cancel()
 			result, err := tool.session.CallTool(ctx, &mcp.CallToolParams{Name: tool.name, Arguments: args})
 			if err != nil || result == nil {
@@ -392,7 +429,16 @@ func (tools *RuntimeTools) Prepare(ctx context.Context, call ToolCall) (Prepared
 			}
 			var text strings.Builder
 			unsupported := false
+			var images []extensionToolArtifact
 			for _, content := range result.Content {
+				if im, ok := content.(*mcp.ImageContent); ok && tool.desktop != nil && (im.MIMEType == "image/png" || im.MIMEType == "image/jpeg") {
+					suffix := ".png"
+					if im.MIMEType == "image/jpeg" {
+						suffix = ".jpg"
+					}
+					images = append(images, extensionToolArtifact{Name: fmt.Sprintf("desktop-%d%s", len(images)+1, suffix), Base64: base64.StdEncoding.EncodeToString(im.Data), Image: true})
+					continue
+				}
 				if part, ok := content.(*mcp.TextContent); ok {
 					text.WriteString(part.Text)
 					text.WriteByte('\n')
@@ -410,7 +456,17 @@ func (tools *RuntimeTools) Prepare(ctx context.Context, call ToolCall) (Prepared
 			if unsupported {
 				text.WriteString("\nUnsupported non-text content was omitted. Operation may have completed; do not repeat automatically.")
 			}
-			return ToolResult{Content: tools.Redact(text.String()), IsError: result.IsError || unsupported}, nil
+			out := ToolResult{Content: tools.Redact(text.String()), IsError: result.IsError || unsupported}
+			if len(images) > 0 {
+				out.Attachments, err = inv.service.extensionArtifacts(ctx, run, "dsh-cua", images)
+				if err != nil {
+					return ToolResult{}, &CallError{Message: "desktop image rejected; do not repeat the action"}
+				}
+				if out.Content == "" {
+					out.Content = "Desktop observation attached."
+				}
+			}
+			return out, nil
 		}}, nil
 }
 

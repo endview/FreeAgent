@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 )
 
 // AdministratorEpoch is supplied by the Owner's account service. Neither
@@ -27,6 +26,7 @@ func (tasks *TaskService) lockAdministrator() (AdministratorEpoch, func(), error
 }
 
 type telegramAdminBinding struct {
+	Site     string `json:"site,omitempty"`
 	User     string `json:"user,omitempty"`
 	Account  string `json:"account,omitempty"`
 	Epoch    string `json:"epoch,omitempty"`
@@ -44,9 +44,13 @@ type TelegramAdminView struct {
 func telegramAdminKey(bot string) string { return "connector/telegram/" + bot + "/admin-binding" }
 
 func (tasks *TaskService) telegramAdminBinding(ctx context.Context, bot string) (telegramAdminBinding, error) {
+	return tasks.channelAdminBinding(ctx, ChannelTarget{Source: SpaceSourceTelegram, ApplicationID: bot})
+}
+
+func (tasks *TaskService) channelAdminBinding(ctx context.Context, target ChannelTarget) (telegramAdminBinding, error) {
 	result := telegramAdminBinding{State: "unbound"}
 	var raw string
-	err := tasks.core.Store.db.QueryRowContext(ctx, `SELECT value FROM fa.meta WHERE key=$1`, telegramAdminKey(bot)).Scan(&raw)
+	err := tasks.core.Store.db.QueryRowContext(ctx, `SELECT value FROM fa.meta WHERE key=$1`, adminBindingKey(target)).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, nil
 	}
@@ -55,7 +59,7 @@ func (tasks *TaskService) telegramAdminBinding(ctx context.Context, bot string) 
 	}
 	if json.Unmarshal([]byte(raw), &result) != nil || result.Revision <= 0 ||
 		(result.State != "active" && result.State != "paused" && result.State != "unbound") ||
-		(result.State != "unbound" && (!telegramNumeric(result.User, true) || result.Account == "" || result.Epoch == "")) {
+		(result.State != "unbound" && (result.User == "" || target.Source == SpaceSourceTelegram && !telegramNumeric(result.User, true) || result.Account == "" || result.Epoch == "")) {
 		return result, ErrStoreFormat
 	}
 	return result, nil
@@ -201,20 +205,30 @@ func (tasks *TaskService) ApplyTelegramAdminBinding(ctx context.Context, bot, ac
 
 func (tasks *TaskService) telegramAdminRunAuthority(ctx context.Context, run Run, identity AdministratorEpoch) (telegramAdminBinding, error) {
 	origin := channelOriginFromJSON(run.ConfigJSON)
-	if origin == nil || !validTelegramTarget(origin.ChannelTarget) || origin.ThreadID != "" || run.Permission == nil ||
-		!telegramNumeric(origin.ChatID, true) || run.Permission.PersonID != "telegram:user:"+origin.ChatID {
+	if origin == nil || run.Permission == nil {
 		return telegramAdminBinding{}, ErrPermissionDenied
 	}
-	grant, err := tasks.CheckTelegramAccess(ctx, origin.ChannelTarget, run.Permission.PersonID)
-	if err != nil || grant.Kind != "private" || grant.Revision != origin.AccessRevision {
+	target := origin.ChannelTarget
+	user, ok := adminUser(target, run.Permission.PersonID)
+	if !ok {
 		return telegramAdminBinding{}, ErrPermissionDenied
 	}
-	binding, err := tasks.telegramAdminBinding(ctx, origin.ApplicationID)
+	space, err := tasks.ChannelSpace(ctx, target)
+	if err != nil || space.ID != run.Permission.SpaceID || !(space.ChatKind == "private" && origin.ThreadID == "" || space.ChatKind == "group" && (target.Source == SpaceSourceTelegram || target.Source == SpaceSourceLark)) {
+		return telegramAdminBinding{}, ErrPermissionDenied
+	}
+	if target.Source == SpaceSourceTelegram {
+		grant, err := tasks.CheckTelegramAccess(ctx, target, run.Permission.PersonID)
+		if err != nil || grant.Kind != space.ChatKind || grant.Kind == "private" && user != target.ChatID || grant.Revision != origin.AccessRevision {
+			return telegramAdminBinding{}, ErrPermissionDenied
+		}
+	}
+	site, err := tasks.adminSite(target)
 	if err != nil {
 		return telegramAdminBinding{}, err
 	}
-	if binding.State != "active" || binding.User != strings.TrimPrefix(run.Permission.PersonID, "telegram:user:") ||
-		binding.Account != identity.AccountID || binding.Epoch != identity.Epoch {
+	binding, err := tasks.channelAdminBinding(ctx, target)
+	if err != nil || !binding.current(identity, site) || binding.User != user {
 		return telegramAdminBinding{}, ErrPermissionDenied
 	}
 	return binding, nil

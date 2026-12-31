@@ -24,7 +24,10 @@ func TestDeepSeekNativeEndpointPayloadAndRouting(t *testing.T) {
 	if strings.Join(types, ",") != "function,deepseek_web_search,deepseek_read_url" {
 		t.Fatalf("wrong native tools: %v", types)
 	}
-	if _, e := responsesRequestForEndpoint(r, "deepseek-v4-pro", caps, true, "https://api.deepseek.com"); e == nil {
+	if pro, e := responsesRequestForEndpoint(r, "deepseek-v4-pro", caps, true, "https://api.deepseek.com"); e != nil || len(pro.Tools) != 2 || pro.Tools[1].Type != "web_search" {
+		t.Fatal("Pro should use web_search", e)
+	}
+	if _, e := responsesRequestForEndpoint(r, "unsupported", caps, true, "https://api.deepseek.com"); e == nil {
 		t.Fatal("unsupported official model guessed")
 	}
 	model := ModelConfig{Provider: "openai-compatible", Model: "deepseek-flash", Capabilities: caps}

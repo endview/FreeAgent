@@ -86,6 +86,7 @@ import { DeliveryPanel } from "./DeliveryPanel";
 import { UnresolvedPanel } from "./UnresolvedPanel";
 import { SourceAnalysis } from "./SourceAnalysis";
 import { MailboxPanel } from "./MailboxPanel";
+import { DeepSeekTools } from "./DeepSeekTools";
 import { MemberPanel } from "./MemberPanel";
 import { StickerPanel } from "./StickerPanel";
 import { Capabilities } from "./Capabilities";
@@ -1707,6 +1708,11 @@ export default function ConversationPage({
                     >
                       <Paperclip size={18} />
                     </button>
+                    {state.environment?.models?.[nextModel]?.deepseek_tools && (
+                      <DeepSeekTools key={JSON.stringify([state.selected, nextModel])} model={nextModel}
+                        flash={state.environment.models[nextModel].model === "deepseek-flash"} draft={draft}
+                        insert={(value) => changeDraft([draft, value].filter(Boolean).join("\n\n"))} />
+                    )}
                     {!remote && <MemberPanel key={state.selected} chat={state.selected} openChat={onOpenChat} />}
                     {canDelegate && (
                       <button type="button" title="委派核对" aria-label="委派核对"

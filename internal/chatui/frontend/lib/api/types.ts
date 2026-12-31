@@ -189,6 +189,8 @@ export interface Model {
   key?: string;
   enabled?: boolean;
   provider_enabled?: boolean;
+  deepseek_tools?: boolean;
+  deepseek_status?: Record<string,string>;
   missing?: boolean;
   capabilities?: Record<string, unknown>;
 }

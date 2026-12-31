@@ -17,8 +17,9 @@ type frontendSettingsMap struct {
 }
 
 type settingsContractGroup struct {
+	AdminHandoff                                          []string `json:"admin_handoff"`
 	ID, Owner, Scope, Entry, Save, Read, Revision, Effect string
-	Telegram, Why, Sensitive, Declared                    string
+	Telegram, Lark, QQ, Weixin, Why, Sensitive, Declared  string
 	Fields, Operations, Extras                            []string
 }
 
@@ -86,12 +87,15 @@ func TestSettingsContractCoverage(t *testing.T) {
 			}
 			delete(ops, op)
 			rule := harness.SettingsEntryRules(op)
-			want := rule.TelegramDecide
-			if want == "" && rule.TelegramPropose {
-				want = "handoff"
-			}
-			if row.Telegram != want {
-				t.Errorf("%s: TG policy %q does not match Core %q", op, row.Telegram, want)
+			for source, policy := range map[string]string{"telegram": row.Telegram, "lark": row.Lark, "qq": row.QQ, "weixin": row.Weixin} {
+				for _, kind := range row.AdminHandoff {
+					if op == kind {
+						policy = "handoff"
+					}
+				}
+				if want := rule.PrivateChatDecision(source); policy != want {
+					t.Errorf("%s: %s policy %q does not match Core %q", op, source, policy, want)
+				}
 			}
 		}
 		for _, extra := range row.Extras {
@@ -112,7 +116,7 @@ func TestSettingsContractCoverage(t *testing.T) {
 	}
 	for _, extra := range []string{"account.identity", "account.password", "account.sessions", "connector.credentials",
 		"foreground.concurrent", "foreground.waiting", "foreground.minutes", "foreground.model_concurrent", "foreground.provider_limits",
-		"telegram.group_settings", "telegram.confirmers", "telegram.admin_binding", "control.result", "control.revert", "instance.identity", "instance.lifecycle", "mailbox.members", "mailbox.delegation"} {
+		"telegram.group_settings", "telegram.confirmers", "telegram.admin_binding", "channel.admin_binding", "control.result", "control.revert", "instance.identity", "instance.lifecycle", "mailbox.members", "mailbox.delegation"} {
 		if !extras[extra] {
 			t.Errorf("settings contract missing dedicated entry %s", extra)
 		}

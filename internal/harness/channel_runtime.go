@@ -52,6 +52,7 @@ type channelSession struct {
 	mu                  sync.Mutex
 	pair                telegramPair
 	callbacks           map[string]channelApproval
+	voice               map[string]voiceRequest
 	dispatch            ChannelDispatch
 	send                channelSend
 	source, application string
@@ -130,6 +131,7 @@ func (s *channelSession) reset(application string) {
 	s.generation = newID()
 	s.application = application
 	s.callbacks = map[string]channelApproval{}
+	s.voice = nil
 	s.busy = map[ChannelTarget]string{}
 	s.mu.Unlock()
 }
@@ -278,6 +280,9 @@ func (s *channelSession) handle(ctx context.Context, e channelEvent) error {
 			}
 		}
 		return nil
+	}
+	if e.Trigger && (cmd == "/voice" || cmd == "/asr") {
+		return s.voiceCommand(ctx, e, space, words)
 	}
 	purpose := "background"
 	if e.Trigger {
@@ -626,7 +631,7 @@ func (s *channelSession) callback(ctx context.Context, e channelEvent) error {
 		return ErrPermissionDenied
 	}
 	if item.Confirmation.ControlOperationID != "" {
-		if s.source == SpaceSourceTelegram {
+		if s.source == SpaceSourceTelegram || s.source == SpaceSourceLark {
 			control, err := s.tasks.Control()
 			if err != nil {
 				return err

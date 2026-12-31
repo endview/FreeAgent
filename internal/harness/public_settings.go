@@ -53,7 +53,7 @@ func (service *ControlService) beginPublicControlDecision(ctx context.Context, r
 
 func needsRecentPassword(record controlRecord, operations map[string]controlRecord) bool {
 	switch record.Operation.Kind {
-	case ControlSetKeyProfile, ControlRemoveKey, ControlSetPublicWeb, ControlSetChannelPolicy, ControlTelegramAccess,
+	case ControlSetForeground, ControlSetKeyProfile, ControlRemoveKey, ControlSetPublicWeb, ControlSetChannelPolicy, ControlTelegramAccess,
 		ControlSetSpacePermission, ControlPersonPermission, ControlSetPermission, ControlSetExecutionProfile, ControlSetSandbox,
 		ControlSetFileScope, ControlSetTool, ControlSetCommandPolicy, ControlSetHTTPPolicy, ControlSetNetwork,
 		ControlSetMCPProfile, ControlRemoveMCP, ControlSetMCPPolicy, ControlSetSkillPolicy, ControlMoveConversation, ControlSetDeliveryPolicy:

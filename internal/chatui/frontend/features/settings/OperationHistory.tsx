@@ -162,7 +162,7 @@ function Proposal({
   const [busy, setBusy] = useState(false);
   if (item.status !== "pending") {
     const canPreview =
-      item.request_entry === "telegram_admin" &&
+      (item.request_entry === "telegram_admin" || item.request_entry === "channel_admin") &&
       item.status === "stale" &&
       ["expired", "stale_revision"].includes(item.error_code || "");
     return (

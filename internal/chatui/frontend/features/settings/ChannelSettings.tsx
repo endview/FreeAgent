@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/Choice";
 import { TelegramGroupPolicy } from "./TelegramGroupPolicy";
 import { TelegramAdminBinding } from "./TelegramAdminBinding";
+import { ChatAdminBinding } from "./ChatAdminBinding";
 import {
   Field,
   Loading,
@@ -913,6 +914,9 @@ export default function ChannelSettings({
                             value={status?.diagnostic as Diagnostic | undefined}
                             reload={() => void refresh()}
                           />
+                          {item.enabled && (
+                            <ChatAdminBinding key={item.source + ":" + item.application_id} connection={item.id} />
+                          )}
                           {item.source === "telegram" && (
                             <fieldset
                               className="channel-options"

@@ -65,6 +65,14 @@ func (b *ChannelBridge) rejectTelegramRoute(ctx context.Context, connection stri
 func (b *ChannelBridge) acceptInbound(ctx context.Context, c *channelConnection, id string, event channelwire.Event, e channelEvent) (returnErr error) {
 	key := channelInboundKey(id, event.ID)
 	fingerprint := contentHash(mustJSON(event))
+	admin := event.Callback == "" && adminCommand(event.Text) != ""
+	var notice string
+	if event.Callback == "" && event.Trigger && len(event.Media) == 0 && (strings.TrimSpace(e.Text) == "确认" || strings.TrimSpace(e.Text) == "取消") {
+		notice = c.session.adminDecisionNotice(ctx, e)
+	}
+	if admin {
+		event.Text = "/" + adminCommand(event.Text)
+	}
 	state := channelInputIntent{Event: event, Generation: b.generation, Fingerprint: fingerprint, State: "pending"}
 	var raw string
 	err := b.tasks.core.Store.db.QueryRowContext(ctx, `SELECT value FROM fa.meta WHERE key=$1`, key).Scan(&raw)
@@ -109,7 +117,11 @@ func (b *ChannelBridge) acceptInbound(ctx context.Context, c *channelConnection,
 			// Keep the whole intent and expose the interruption; a transport
 			// retry cannot authorize replaying it under a new Owner.
 			state.State = "interrupted"
-			if err := c.session.plain(ctx, e, "上次控制操作在重启时中断；操作内容已保留，请先 /status 核对后重新操作。未重复执行。"); err != nil {
+			message := "上次控制操作在重启时中断；请先 /status 核对后重新操作。未重复执行。"
+			if admin || notice != "" {
+				message = "上次管理操作中断，未重复执行。请通过 /whoami 或管理页面核对，必要时重新生成绑定码。"
+			}
+			if err := c.session.adminReply(ctx, e, message); err != nil {
 				return err
 			}
 			_, err = b.tasks.core.Store.db.ExecContext(ctx, `UPDATE fa.meta SET value=$1 WHERE key=$2`, string(mustJSON(state)), key)
@@ -132,14 +144,14 @@ func (b *ChannelBridge) acceptInbound(ctx context.Context, c *channelConnection,
 			} else if !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-		} else if !errors.Is(err, sql.ErrNoRows) && !(e.Target.Source != SpaceSourceTelegram && errors.Is(err, ErrSpaceNotFound)) {
+		} else if !errors.Is(err, sql.ErrNoRows) && !((e.Target.Source != SpaceSourceTelegram || admin) && errors.Is(err, ErrSpaceNotFound)) {
 			return err
 		}
 		if _, err := b.tasks.core.Store.db.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING`, key, string(mustJSON(state))); err != nil {
 			return err
 		}
 	}
-	if event.Callback != "" || strings.HasPrefix(strings.TrimSpace(event.Text), "/") {
+	if notice != "" || event.Callback != "" || strings.HasPrefix(strings.TrimSpace(event.Text), "/") {
 		state.CommandStarted = true
 		if _, err := b.tasks.core.Store.db.ExecContext(ctx, `UPDATE fa.meta SET value=$1 WHERE key=$2`, string(mustJSON(state)), key); err != nil {
 			return err
@@ -155,7 +167,13 @@ func (b *ChannelBridge) acceptInbound(ctx context.Context, c *channelConnection,
 	inFlight := c.flights[event.ID]
 	c.flightMu.Unlock()
 	if !inFlight {
-		err = c.session.handle(ctx, e)
+		if notice != "" {
+			err = c.session.replyAdminDecision(ctx, e, notice)
+		} else if admin {
+			err = c.session.adminMessage(ctx, e)
+		} else {
+			err = c.session.handle(ctx, e)
+		}
 	}
 	if event.Callback != "" && err != nil {
 		channelFeedbackFallback(ctx, "未授权或此确认已失效，请核对原卡。")
@@ -188,7 +206,7 @@ func (b *ChannelBridge) acceptInbound(ctx context.Context, c *channelConnection,
 		} else {
 			return err
 		}
-	} else if !event.Trigger || event.Callback != "" || strings.HasPrefix(strings.TrimSpace(event.Text), "/") {
+	} else if !event.Trigger || state.CommandStarted {
 		state.State = "accepted"
 		c.flightMu.Lock()
 		if c.flights[event.ID] {

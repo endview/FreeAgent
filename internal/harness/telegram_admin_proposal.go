@@ -8,14 +8,78 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 )
 
 const telegramAdminEntry = "telegram_admin"
+const channelAdminEntry = "channel_admin"
+
+func isAdminEntry(entry string) bool {
+	return entry == telegramAdminEntry || entry == channelAdminEntry
+}
+func adminScope(target ChannelTarget) string { return contentHash(mustJSON(target)) }
+
+// The durable planned entry is the replacement point, even after its decision.
+// A failed journal append must never displace the preceding proposal.
+func (service *ControlService) latestAdminLocked(scope string) string {
+	for i := len(service.entries) - 1; i >= 0; i-- {
+		entry := service.entries[i]
+		if entry.Action == "planned" && entry.Record.AdminScope == scope {
+			return entry.Record.Operation.ID
+		}
+	}
+	return ""
+}
+func (service *ControlService) supersededLocked(record controlRecord) bool {
+	return isAdminEntry(record.Operation.RequestEntry) && (record.AdminScope == "" || service.latestAdminLocked(record.AdminScope) != record.Operation.ID)
+}
+
+func (service *ControlService) visibleOperationLocked(record controlRecord) ControlOperation {
+	op := cloneControlOperation(record.Operation)
+	if op.Status == ControlPending && service.supersededLocked(record) {
+		op.Status, op.ErrorCode = ControlStale, "superseded"
+	}
+	return op
+}
+
+func (service *ControlService) hasChatProposal(target ChannelTarget) bool {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	r, ok := service.operations[service.latestAdminLocked(adminScope(target))]
+	if !ok || r.Operation.Status != ControlPending || !r.Operation.Detached {
+		return false
+	}
+	until, err := time.Parse(time.RFC3339Nano, r.Operation.ExpiresAt)
+	return err == nil && time.Now().Before(until)
+}
+
+func (service *ControlService) pendingAdmin(ctx context.Context, target ChannelTarget, person string) (ControlOperation, bool) {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	record, ok := service.operations[service.latestAdminLocked(adminScope(target))]
+	if !ok || record.Operation.Status != ControlPending || !record.Operation.Detached {
+		return ControlOperation{}, false
+	}
+	until, err := time.Parse(time.RFC3339Nano, record.Operation.ExpiresAt)
+	if err != nil || !time.Now().Before(until) {
+		return ControlOperation{}, false
+	}
+	run, origin, err := service.telegramAdminOrigin(ctx, record)
+	if err != nil || origin.ChannelTarget != target || run.Permission == nil || run.Permission.PersonID != person {
+		return ControlOperation{}, false
+	}
+	release, err := service.lockTelegramAdminDecision(ctx, record, false, false)
+	if err != nil {
+		return ControlOperation{}, false
+	}
+	release()
+	return cloneControlOperation(record.Operation), true
+}
 
 func recordTelegramAdminDecision(record *controlRecord, auth ControlAuthorization) {
 	if auth.telegramAdmin {
 		record.Operation.DecidedBy = record.Operation.RequestedBy
-		record.Operation.DecisionEntry = telegramAdminEntry
+		record.Operation.DecisionEntry = record.Operation.RequestEntry
 	}
 }
 
@@ -33,10 +97,13 @@ func (service *ControlService) telegramAdminOperation(id, attempt string) (contr
 	service.mu.Lock()
 	defer service.mu.Unlock()
 	record, ok := service.operations[id]
-	return record, ok && attempt != "" && record.Operation.AttemptID == attempt && record.Operation.RequestEntry == telegramAdminEntry
+	return record, ok && attempt != "" && record.Operation.AttemptID == attempt && isAdminEntry(record.Operation.RequestEntry)
 }
 
 func adminProposalKey(target ChannelTarget, operation string) string {
+	if target.Source != SpaceSourceTelegram {
+		return adminBindingKey(target) + "/proposal/" + operation
+	}
 	return "connector/telegram/" + target.ApplicationID + "/admin-proposal/" + operation
 }
 
@@ -47,7 +114,7 @@ func (tasks *TaskService) readAdminProposal(ctx context.Context, target ChannelT
 		return result, err
 	}
 	if json.Unmarshal([]byte(raw), &result) != nil || result.BindingRevision <= 0 || result.Epoch == "" || result.Digest == "" ||
-		(result.Route != "telegram" && result.Route != "web" && result.Route != "local") {
+		(result.Route != "lark" && result.Route != "telegram" && result.Route != "web" && result.Route != "local") {
 		return result, ErrStoreFormat
 	}
 	return result, nil
@@ -68,24 +135,49 @@ func (service *ControlService) bindAdminProposalLocked(ctx context.Context, run 
 	if err := tasks.checkChannelRunDestination(ctx, run, origin.ChannelTarget); err != nil {
 		return err
 	}
-	if !SettingsEntryRules(record.Operation.Kind).TelegramPropose {
+	decision := SettingsEntryRules(record.Operation.Kind).PrivateChatDecision(origin.Source)
+	if decision == "" {
 		return ErrPermissionDenied
+	}
+	space, err := tasks.ChannelSpace(ctx, origin.ChannelTarget)
+	if err != nil {
+		return err
 	}
 	route := "web"
 	ok, _, provider := service.telegramAdminDirectDiff(*record)
-	if ok {
-		route = "telegram"
+	if space.ChatKind == "group" && (!ok || !publicAdminChange(record.Operation.Kind, record.Arguments)) {
+		return ErrPermissionDenied
+	}
+	if ok && decision != "handoff" {
+		route = origin.Source
 	}
 	if hostSettingsWiden(*record, service.core.currentConfig()) {
 		route = "local"
 		record.Operation.LocalApproval = true
 	}
 	record.Operation.RequestedBy, record.Operation.RequestEntry = "account:"+identity.AccountID, telegramAdminEntry
+	if origin.Source != SpaceSourceTelegram {
+		record.Operation.RequestEntry = channelAdminEntry
+	}
+	record.AdminScope = adminScope(origin.ChannelTarget)
 	bound := telegramAdminProposal{BindingRevision: binding.Revision, Epoch: identity.Epoch,
 		Digest: record.Operation.Digest, Route: route, Provider: provider}
 	_, err = tasks.core.Store.db.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES($1,$2)`,
 		adminProposalKey(origin.ChannelTarget, record.Operation.ID), string(mustJSON(bound)))
 	return err
+}
+
+func publicAdminChange(kind string, args json.RawMessage) bool {
+	if kind != ControlSetRuntimeLimits {
+		return false
+	}
+	if len(args) == 0 {
+		return true
+	}
+	var v struct {
+		Percent int `json:"auto_compact_percent"`
+	}
+	return oneSettingArg(args, "auto_compact_percent") && json.Unmarshal(args, &v) == nil && v.Percent >= 50 && v.Percent <= 95
 }
 
 func oneSettingArg(raw json.RawMessage, field string) bool {
@@ -115,6 +207,11 @@ func onlyChanges(before, after json.RawMessage, names ...string) (map[string]jso
 
 func (service *ControlService) telegramAdminDirectDiff(record controlRecord) (bool, string, string) {
 	switch SettingsEntryRules(record.Operation.Kind).TelegramDecide {
+	case "task_concurrency":
+		if record.Operation.Kind != ControlSetForeground || !oneSettingArg(record.Arguments, "concurrent") {
+			return false, "", ""
+		}
+		return true, record.Operation.Preview, ""
 	case "auto_compact_percent":
 		if !oneSettingArg(record.Arguments, "auto_compact_percent") {
 			return false, "", ""
@@ -176,7 +273,7 @@ func (service *ControlService) telegramAdminOrigin(ctx context.Context, record c
 }
 
 func (service *ControlService) lockTelegramAdminDecision(ctx context.Context, record controlRecord, channel bool, apply bool) (func(), error) {
-	if record.Operation.RequestEntry != telegramAdminEntry {
+	if !isAdminEntry(record.Operation.RequestEntry) {
 		if channel {
 			return nil, ErrPermissionDenied
 		}
@@ -188,6 +285,9 @@ func (service *ControlService) lockTelegramAdminDecision(ctx context.Context, re
 		return nil, ErrTelegramAdminChanged
 	}
 	fail := func(err error) (func(), error) { release(); return nil, err }
+	if service.supersededLocked(record) {
+		return fail(ErrTelegramAdminChanged)
+	}
 	if !record.Operation.Detached || record.Operation.RequestedBy != "account:"+identity.AccountID {
 		return fail(ErrTelegramAdminChanged)
 	}
@@ -215,12 +315,16 @@ func (service *ControlService) lockTelegramAdminDecision(ctx context.Context, re
 	if err != nil || bound.BindingRevision != active.Revision || bound.Epoch != identity.Epoch || bound.Digest != record.Operation.Digest {
 		return fail(ErrTelegramAdminChanged)
 	}
+	space, err := tasks.ChannelSpace(ctx, origin.ChannelTarget)
+	if err != nil || space.ChatKind == "group" && !publicAdminChange(record.Operation.Kind, record.Arguments) {
+		return fail(ErrPermissionDenied)
+	}
 	if channel {
-		if bound.Route != "telegram" || record.Operation.LocalApproval {
+		if bound.Route != origin.Source || record.Operation.LocalApproval {
 			return fail(ErrPermissionDenied)
 		}
 	}
-	if apply && bound.Route == "telegram" {
+	if apply && (bound.Route == "telegram" || bound.Route == "lark") {
 		ok, _, fingerprint := service.telegramAdminDirectDiff(record)
 		if !ok || bound.Provider != fingerprint {
 			return fail(ErrControlStaleRevision)

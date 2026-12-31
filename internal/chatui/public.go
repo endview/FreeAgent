@@ -152,6 +152,8 @@ func publicRoute(path, method string) (string, bool) {
 		"/api/channels/telegram/access":        "GET POST",
 		"/api/channels/telegram/confirmers":    "GET POST",
 		"/api/channels/telegram/admin-binding": "GET POST",
+		"/api/attachments/deepseek":            "POST",
+		"/api/channels/admin-binding":          "GET POST",
 		"/api/channels/telegram/groups":        "GET POST",
 		"/api/spaces/capabilities":             "GET POST",
 		"/api/control/catalog":                 "GET", "/api/control/config": "GET", "/api/control/state": "GET", "/api/control/operations": "GET", "/api/control/plan": "POST", "/api/control/confirmation": "GET", "/api/control/confirm": "POST", "/api/control/reject": "POST", "/api/control/revert-plan": "POST",

@@ -99,6 +99,48 @@ func (client *ResponsesClient) Generate(ctx context.Context, request ModelReques
 	if err != nil {
 		return ModelResponse{}, err
 	}
+	catalog := prepareDeepSeekTools(&wire, request, client.baseURL)
+	result, err := client.generateWire(ctx, wire, emit)
+	if err == nil && len(catalog) != 0 {
+		output, handled, discoveryErr := discoveredTools(result, catalog)
+		if discoveryErr != nil {
+			return ModelResponse{}, discoveryErr
+		}
+		if handled {
+			wire.Input = append(wire.Input, result.ProviderItems...)
+			wire.Input = append(wire.Input, output...)
+			wire.Tools = wire.Tools[:len(wire.Tools)-1]
+			first := result.Usage
+			result, err = client.generateWire(ctx, wire, emit)
+			if result.Usage != nil && first != nil {
+				result.Usage.InputTokens += first.InputTokens
+				result.Usage.OutputTokens += first.OutputTokens
+				result.Usage.TotalTokens += first.TotalTokens
+			}
+		}
+	}
+	if err == nil && client.caps.Usage == "required" && result.Usage == nil {
+		err = &CallError{Certain: true, Category: "usage", Message: "Responses omitted required token usage; no tool was dispatched"}
+	}
+	if err == nil && client.caps.ParallelTools == "none" && len(result.ToolCalls) > 1 {
+		err = &CallError{Certain: true, Category: "capability", Message: "Responses returned unsupported parallel tools; no tool was dispatched"}
+	}
+	if err != nil {
+		result.ToolCalls = nil
+	}
+	if result.Provider != nil && client.caps.Reasoning.Control != "" && client.caps.Reasoning.Control != "none" {
+		result.Provider.RequestedReasoning = &selection
+	}
+	if len(result.ProviderItems) > 0 {
+		result.ProviderSource = source
+	}
+	if err == nil && result.Provider != nil && !result.Provider.Streamed && emit != nil {
+		emit(result.Content)
+	}
+	return result, err
+}
+
+func (client *ResponsesClient) generateWire(ctx context.Context, wire responsesRequest, emit func(string)) (ModelResponse, error) {
 	body, err := json.Marshal(wire)
 	if err != nil {
 		return ModelResponse{}, &CallError{Certain: true, Category: "request", Message: "cannot encode Responses request"}
@@ -150,24 +192,7 @@ func (client *ResponsesClient) Generate(ctx context.Context, request ModelReques
 	default:
 		return ModelResponse{}, &CallError{Category: "protocol", Message: "unsupported Responses response content type"}
 	}
-	if err == nil && client.caps.Usage == "required" && result.Usage == nil {
-		err = &CallError{Certain: true, Category: "usage", Message: "Responses omitted required token usage; no tool was dispatched"}
-	}
-	if err == nil && client.caps.ParallelTools == "none" && len(result.ToolCalls) > 1 {
-		err = &CallError{Certain: true, Category: "capability", Message: "Responses returned unsupported parallel tools; no tool was dispatched"}
-	}
-	if err != nil {
-		result.ToolCalls = nil
-	}
-	if result.Provider != nil && client.caps.Reasoning.Control != "" && client.caps.Reasoning.Control != "none" {
-		result.Provider.RequestedReasoning = &selection
-	}
-	if len(result.ProviderItems) > 0 {
-		result.ProviderSource = source
-	}
-	if err == nil && result.Provider != nil && !result.Provider.Streamed && emit != nil {
-		emit(result.Content)
-	}
+
 	return result, err
 }
 
@@ -187,6 +212,7 @@ type responsesReasoning struct {
 }
 
 type responsesTool struct {
+	Execution   string          `json:"execution,omitempty"`
 	Type        string          `json:"type"`
 	Name        string          `json:"name,omitempty"`
 	Description string          `json:"description,omitempty"`
@@ -226,8 +252,11 @@ func responsesRequestForEndpoint(request ModelRequest, model string, caps ModelC
 	}
 	u, _ := url.Parse(base)
 	if u != nil && u.Hostname() == "api.deepseek.com" && requestNativeSearch(request, search) {
-		if model != "deepseek-flash" {
-			return responsesRequest{}, &CallError{Certain: true, Category: "capability", Message: "DeepSeek native web tools require the officially supported deepseek-flash model; use a search API for other models"}
+		if OfficialDeepSeekEndpoint(base) && model == "deepseek-v4-pro" {
+			return wire, nil
+		}
+		if !OfficialDeepSeekEndpoint(base) || model != "deepseek-flash" {
+			return responsesRequest{}, &CallError{Certain: true, Category: "capability", Message: "DeepSeek native web tools require an official Flash or V4 Pro model; use a search API for other models"}
 		}
 		for i := range wire.Tools {
 			if wire.Tools[i].Type == "web_search" {
@@ -356,7 +385,7 @@ type responsesOutputItem struct {
 	Role      string             `json:"role,omitempty"`
 	CallID    string             `json:"call_id,omitempty"`
 	Name      string             `json:"name,omitempty"`
-	Arguments string             `json:"arguments,omitempty"`
+	Arguments json.RawMessage    `json:"arguments,omitempty"`
 	Query     string             `json:"query,omitempty"`
 	Content   []responsesContent `json:"content,omitempty"`
 	Action    *responsesAction   `json:"action,omitempty"`
@@ -611,7 +640,11 @@ func normalizeResponsesEnvelope(envelope responsesEnvelope, raw []byte, key stri
 			if item.CallID == "" || !validResponsesFunctionName(item.Name) || len(item.Arguments) > 2*maxFileBytes {
 				return ModelResponse{}, &CallError{Category: "protocol", Message: "invalid Responses function call"}
 			}
-			arguments := json.RawMessage(item.Arguments)
+			var encoded string
+			if json.Unmarshal(item.Arguments, &encoded) != nil {
+				return ModelResponse{}, &CallError{Category: "protocol", Message: "invalid function arguments"}
+			}
+			arguments := json.RawMessage(encoded)
 			if !json.Valid(arguments) {
 				arguments = json.RawMessage(`null`)
 			}

@@ -144,7 +144,7 @@ func (s *channelSession) settingCard(ctx context.Context, run Run, confirmation 
 	if !ok {
 		return "", nil, ErrControlOperationNotFound
 	}
-	if record.Operation.RequestEntry == telegramAdminEntry {
+	if isAdminEntry(record.Operation.RequestEntry) {
 		return s.telegramAdminCard(ctx, run, confirmation, record)
 	}
 	if !s.supportsButtons() || s.tasks.channelSettingRecordEligible(ctx, run, record) != nil {

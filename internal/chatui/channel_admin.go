@@ -6,6 +6,43 @@ import (
 	"github.com/endview/freeagent/internal/harness"
 )
 
+func (server *Server) channelAdministratorAPI(w http.ResponseWriter, r *http.Request) bool {
+	w.Header().Set("Cache-Control", "no-store")
+	if !server.isInteractiveAttachRequest(r) {
+		server.writeError(w, 403, "user_interaction_required", "管理绑定需要认证管理入口。")
+		return true
+	}
+	var body struct {
+		Connection string `json:"connection"`
+		Action     string `json:"action"`
+		Revision   *int64 `json:"expected_revision"`
+	}
+	var rev int64
+	switch r.Method {
+	case http.MethodGet:
+		body.Connection = r.URL.Query().Get("connection")
+	case http.MethodPost:
+		if !server.readBody(w, r, &body) {
+			return true
+		}
+		if body.Revision == nil || body.Action == "" {
+			server.writeError(w, 400, "revision_required", "请先读取绑定状态。")
+			return true
+		}
+		rev = *body.Revision
+	default:
+		w.WriteHeader(405)
+		return true
+	}
+	view, err := server.tasks.ChannelAdministrator(r.Context(), body.Connection, body.Action, rev)
+	if err != nil {
+		server.fail(w, err)
+		return true
+	}
+	server.writeJSON(w, 200, view)
+	return true
+}
+
 func (server *Server) telegramAdminAPI(w http.ResponseWriter, r *http.Request) bool {
 	if !server.isInteractiveAttachRequest(r) {
 		server.writeError(w, 403, "user_interaction_required", "管理绑定需要认证管理入口。")

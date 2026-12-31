@@ -13,6 +13,10 @@ import (
 
 func (server *Server) attachmentsAPI(w http.ResponseWriter, r *http.Request) bool {
 	path := r.URL.Path
+	if path == "/api/attachments/deepseek" {
+		server.deepSeekAction(w, r)
+		return true
+	}
 	if path == "/api/attachment-policy" {
 		if r.Method == http.MethodPut {
 			var policy struct {

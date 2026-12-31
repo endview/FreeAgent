@@ -258,6 +258,13 @@
 .settings-detail .setting-field .choice{gap:8px;min-width:0}
 .settings-detail .setting-field .choice > span:first-child {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .settings-detail .settings-content :is(.check-line,.provider-actions){margin-block:4px}
+.settings-detail .ch-account-details .provider-actions.admin-binding-row {
+  justify-content:flex-start;
+  align-items:center;
+  gap:8px;
+  min-width:0;
+}
+.admin-binding-row code { overflow-wrap:anywhere; user-select:all; }
 .settings-detail .settings-content .check-line{align-items:center;line-height:1.6}
 .settings-detail .check-line input[type=checkbox]{margin:0;flex-shrink:0}
 .settings-detail .settings-content .settings-savebar{

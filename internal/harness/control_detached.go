@@ -15,7 +15,7 @@ func localWebHandoff(record controlRecord) bool {
 }
 
 func detachesBeforeDelivery(record controlRecord) bool {
-	return localWebHandoff(record) || record.Operation.RequestEntry == telegramAdminEntry
+	return localWebHandoff(record) || isAdminEntry(record.Operation.RequestEntry)
 }
 
 // A host can hand off a declarative proposal without retaining the execution
@@ -65,7 +65,7 @@ func (service *ControlService) settleDetachedProposal(ctx context.Context, recor
 		output = fmt.Sprintf("提案已保存，设置尚未修改。需要在服务器本机批准：\n\n%s",
 			"freeagent control confirm --operation "+record.Operation.ID)
 	}
-	if record.Operation.RequestEntry == telegramAdminEntry {
+	if isAdminEntry(record.Operation.RequestEntry) {
 		output = "全局设置提案已保留，尚未修改。请在认证管理入口确认。" +
 			adminProposalLink(service.core.currentPublicPolicy(), record.Operation.ID)
 		if record.Operation.LocalApproval && !service.core.currentPublicPolicy().Enabled {

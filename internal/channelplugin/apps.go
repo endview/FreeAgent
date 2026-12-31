@@ -119,8 +119,12 @@ func runLark(parent context.Context, c *Client, key channelwire.Credential, stat
 			if e.Callback != "" {
 				event.ID = e.Callback
 			}
-			if err := c.Inbound(ctx, event); err != nil {
+			ack, err := c.InboundAccepted(ctx, event)
+			if err != nil {
 				return nil, err
+			}
+			if e.Callback != "" && ack.Feedback != "" {
+				return map[string]any{"toast": map[string]string{"type": "info", "content": ack.Feedback}}, nil
 			}
 			return map[string]string{"status": "ok"}, nil
 		})

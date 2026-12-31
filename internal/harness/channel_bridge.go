@@ -256,6 +256,9 @@ func (b *ChannelBridge) Inbound(ctx context.Context, id string, event channelwir
 		}
 	}
 	if admission, _ := ctx.Value(channelAdmissionKey{}).(bool); admission {
+		if event.Kind == "private" && event.Trigger && event.Callback == "" && adminCommand(event.Text) == "su" && event.Target.ThreadID == "" && event.Person == "telegram:user:"+event.Target.ChatID && telegramNumeric(event.Target.ChatID, true) {
+			return b.acceptInbound(ctx, conn, id, event, e)
+		}
 		if event.Callback != "" {
 			channelFeedback(ctx, "当前账号未获准处理这张确认卡。")
 		}
@@ -291,6 +294,9 @@ func (b *ChannelBridge) Inbound(ctx context.Context, id string, event channelwir
 		if policy.ReplyAll && validTelegramPerson(e.Person) {
 			e.Trigger, event.Trigger = true, true
 		} else if policy.SaveBackground {
+			if adminCommand(e.Text) != "" {
+				return nil
+			}
 			if err = b.tasks.saveTelegramBackground(ctx, e, event.ID); err != nil {
 				return err
 			}

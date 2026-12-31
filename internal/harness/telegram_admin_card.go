@@ -2,7 +2,9 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -16,12 +18,27 @@ func (s *channelSession) telegramAdminCard(ctx context.Context, run Run, confirm
 	if err != nil {
 		return "", nil, err
 	}
+	control.mu.Lock()
+	defer control.mu.Unlock()
 	release, err := control.lockTelegramAdminDecision(ctx, record, true, true)
 	if err != nil {
 		return alternative, nil, nil
 	}
 	ok, text, _ := control.telegramAdminDirectDiff(record)
 	release()
+	space, err := s.tasks.ChannelSpace(ctx, origin.ChannelTarget)
+	if err != nil {
+		return "", nil, err
+	}
+	if space.ChatKind == "group" {
+		var args struct {
+			Percent int `json:"auto_compact_percent"`
+		}
+		if !publicAdminChange(record.Operation.Kind, record.Arguments) || json.Unmarshal(record.Arguments, &args) != nil {
+			return "", nil, ErrPermissionDenied
+		}
+		text = fmt.Sprintf("将本 Core 自动压缩触发比例设为 %d%%，下一轮生效。仅限发起人确认。", args.Percent)
+	}
 	expires, err := time.Parse(time.RFC3339Nano, record.Operation.ExpiresAt)
 	if err != nil || !ok || !time.Now().Before(expires) {
 		return alternative, nil, nil
@@ -43,7 +60,7 @@ func (s *channelSession) telegramAdminCard(ctx context.Context, run Run, confirm
 
 func (s *channelSession) confirmTelegramAdmin(ctx context.Context, event channelEvent, item channelApproval, record controlRecord) error {
 	validCard := func(context.Context) error {
-		if s.source != SpaceSourceTelegram || item.Person != event.Person || item.Target != event.Target ||
+		if (s.source != SpaceSourceTelegram && s.source != SpaceSourceLark) || item.Person != event.Person || item.Target != event.Target ||
 			item.Confirmation.ControlOperationID != record.Operation.ID || item.Message != event.CallbackMessage ||
 			item.Generation != s.sessionGeneration() || item.Withdraw || !time.Now().Before(item.Expires) {
 			return ErrPermissionDenied
@@ -117,6 +134,9 @@ func (s *channelSession) confirmTelegramAdmin(ctx context.Context, event channel
 	text := "已拒绝，设置未修改。"
 	if item.Approved {
 		text = "全局设置已保存，下一轮生效。"
+		if record.Operation.Kind == ControlSetForeground {
+			text = foregroundReceipt(s.tasks, record)
+		}
 	}
 	channelFeedback(ctx, text)
 	return nil

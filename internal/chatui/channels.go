@@ -96,6 +96,9 @@ func (server *Server) channelsAPI(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	source := strings.TrimPrefix(path, "channels/")
+	if source == "admin-binding" {
+		return server.channelAdministratorAPI(w, r)
+	}
 	if source == "weixin/login" {
 		server.weixinLogin(w, r)
 		return true

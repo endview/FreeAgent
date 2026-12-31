@@ -346,7 +346,7 @@ func (service *ControlService) ReadControlStateForModel(ctx context.Context) (Co
 	for index := range state.Pending {
 		state.Pending[index].RequestedBy = ""
 		state.Pending[index].DecidedBy = ""
-		if state.Pending[index].RequestEntry == telegramAdminEntry {
+		if isAdminEntry(state.Pending[index].RequestEntry) {
 			state.Pending[index].Preview = "Global setting proposal pending review at an authenticated management entry."
 		}
 		state.Pending[index].RemotePrincipal = ""
@@ -371,6 +371,7 @@ type controlConfirmationState struct {
 }
 
 type controlRecord struct {
+	AdminScope          string `json:"admin_scope,omitempty"`
 	pendingMCP          *MCPServerConfig
 	FullAccess          *FullAccessReview          `json:"full_access,omitempty"`
 	Operation           ControlOperation           `json:"operation"`
@@ -684,6 +685,7 @@ func (tasks *TaskService) Control() (*ControlService, error) {
 
 func ControlOperationCatalog() []ControlCatalogEntry {
 	entries := []ControlCatalogEntry{
+		{Kind: ControlSetForeground, ResourceFamily: foregroundResource, Risk: ControlRiskOrdinary, ModelProposable: true, Description: "Set only this Core's maximum concurrent tasks (1..32). Preserve queue, provider overrides and manual model limit. Automatic model capacity follows twice this value.", InputSchema: json.RawMessage(`{"type":"object","properties":{"concurrent":{"type":"integer","minimum":1,"maximum":32}},"required":["concurrent"],"additionalProperties":false}`)},
 		{Kind: ControlSetStickerSets, ResourceFamily: "telegram.sticker_sets", Risk: ControlRiskAuthority, Description: "Replace the exact space-scoped available Telegram sticker-set list (at most 32 names). Arguments: conversation_id, expected_revision, sets. Bound to the current Bot/chat and access grant; persistent confirmation is required. Removed collection references become invalid; received/explicit lookup references expire independently after 24h.", ModelProposable: true, Reversible: false, InputSchema: json.RawMessage(`{"type":"object","properties":{"conversation_id":{"type":"string"},"expected_revision":{"type":"integer","minimum":0},"sets":{"type":"array","maxItems":32,"items":{"type":"string"}}},"required":["conversation_id","expected_revision","sets"],"additionalProperties":false}`)},
 		{Kind: ControlTelegramAccess, ResourceFamily: "telegram.access", Risk: ControlRiskAuthority, Description: "Set Telegram chat admission for a verified numeric Bot/chat and people. Grants chat only. Arguments: request_code or request_id (optional pending application; server resolves its bound identity), target {source:telegram,application_id,chat_id}, kind (private/group), enabled, whole_group, members (telegram:user:ID). Administrator confirmation is always required.", ModelProposable: true},
 		{Kind: ControlSetAttachmentPolicy, ResourceFamily: "config.attachments", Risk: ControlRiskAuthority, Description: "Change bounded attachment input/export/storage limits for future uploads.", ModelProposable: true, Reversible: true},
@@ -783,7 +785,7 @@ func (service *ControlService) ListControlOperations(ctx context.Context) ([]Con
 		return nil, err
 	}
 	for _, record := range service.operations {
-		result = append(result, cloneControlOperation(record.Operation))
+		result = append(result, service.visibleOperationLocked(record))
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].CreatedAt < result[j].CreatedAt })
 	return result, nil
@@ -898,7 +900,7 @@ func (service *ControlService) ReadControlState(ctx context.Context) (ControlSta
 	}
 	service.baselineMu.Unlock()
 	for _, record := range service.operations {
-		if record.Operation.Status == ControlPending {
+		if record.Operation.Status == ControlPending && !service.supersededLocked(record) {
 			state.Pending = append(state.Pending, cloneControlOperation(record.Operation))
 		}
 	}
@@ -1597,7 +1599,7 @@ func (service *ControlService) renderConfirmation(ctx context.Context, operation
 	if _, remote := PublicEntryFrom(ctx); remote && record.Operation.LocalApproval {
 		return ControlConfirmation{}, &LocalSettingsApproval{OperationID: record.Operation.ID, ConversationID: record.Operation.ConversationID}
 	}
-	if record.Operation.RequestEntry == telegramAdminEntry {
+	if isAdminEntry(record.Operation.RequestEntry) {
 		release, err := service.lockTelegramAdminDecision(ctx, record, boundDecision, false)
 		if err != nil {
 			return ControlConfirmation{}, err
@@ -1885,7 +1887,7 @@ func (service *ControlService) decideControlChange(ctx context.Context, operatio
 	if err := service.checkDetachedExpiryLocked(ctx, &record); err != nil {
 		return result, err
 	}
-	if record.Operation.Detached && auth.revalidate == nil && record.Operation.RequestEntry != telegramAdminEntry {
+	if record.Operation.Detached && auth.revalidate == nil && !isAdminEntry(record.Operation.RequestEntry) {
 		if err := service.checkDetachedDestination(ctx, record); err != nil {
 			return result, err
 		}
@@ -1989,6 +1991,12 @@ func (service *ControlService) decideControlChange(ctx context.Context, operatio
 	recordSettingsDecision(ctx, &record, auth.Principal)
 	recordTelegramAdminDecision(&record, auth)
 	if err := service.applyRecordLocked(ctx, &record); err != nil {
+		if errors.Is(err, ErrControlStaleRevision) && record.Operation.Kind == ControlSetForeground {
+			if e := service.invalidateProposalLocked(ctx, &record, "stale_revision"); e != nil {
+				return result, e
+			}
+			return ControlResult{Operation: cloneControlOperation(record.Operation), ErrorCode: "stale_revision"}, err
+		}
 		if errors.Is(err, ErrControlMCPReentryRequired) {
 			return ControlResult{Operation: cloneControlOperation(record.Operation), ErrorCode: "mcp_reentry_required"}, err
 		}
@@ -2016,6 +2024,17 @@ func (service *ControlService) decideControlChange(ctx context.Context, operatio
 	}
 	record.Operation.Status = ControlApplied
 	record.Operation.AppliedAt = nowText()
+	applied := func() ControlResult {
+		result := ControlResult{Operation: cloneControlOperation(record.Operation), Applied: true, NextRunRequired: true, Result: "applied_to_future_runs", Data: append(json.RawMessage(nil), record.ResultData...)}
+		if record.Operation.Kind == ControlSetForeground {
+			result.NextRunRequired, result.Result = false, "saved"
+			var expected foregroundView
+			if json.Unmarshal(record.ResultData, &expected) == nil && NewTaskService(service.core).ForegroundLimits().controlView() == expected {
+				result.Result = "applied_immediately"
+			}
+		}
+		return result
+	}
 	if err := service.refreshBaseline(); err != nil {
 		service.clearKeySecretLocked(operationID)
 		service.clearMCPProfileLocked(operationID)
@@ -2033,8 +2052,7 @@ func (service *ControlService) decideControlChange(ctx context.Context, operatio
 	delete(service.confirmations, operationID)
 	service.clearKeySecretLocked(operationID)
 	service.clearMCPProfileLocked(operationID)
-	return ControlResult{Operation: cloneControlOperation(record.Operation), Applied: true,
-		NextRunRequired: true, Result: "applied_to_future_runs", Data: append(json.RawMessage(nil), record.ResultData...)}, nil
+	return applied(), nil
 }
 
 func (service *ControlService) validateCapabilityLocked(auth ControlAuthorization) error {
@@ -2107,6 +2125,9 @@ func (service *ControlService) newControlCodeLocked(operationID, conversationID 
 func (service *ControlService) applyRecordLocked(ctx context.Context, record *controlRecord) error {
 	if err := service.validatePublicOperation(ctx, *record); err != nil {
 		return err
+	}
+	if record.Operation.Kind == ControlSetForeground {
+		return service.applyForeground(ctx, record)
 	}
 	if record.Operation.Kind == ControlManageAgent {
 		return service.applyMemberChange(ctx, record)
@@ -2580,7 +2601,11 @@ func (service *ControlService) buildRecordLocked(ctx context.Context, request Co
 		record.Arguments = json.RawMessage(`{}`)
 	}
 	config := cloneConfig(service.core.currentConfig())
-	if isSafeProfileControl(request.Kind) {
+	if request.Kind == ControlSetForeground {
+		if err := service.buildForeground(ctx, &record); err != nil {
+			return controlRecord{}, err
+		}
+	} else if isSafeProfileControl(request.Kind) {
 		if err := service.buildSafeProfileControl(ctx, &record); err != nil {
 			return controlRecord{}, err
 		}
@@ -3243,6 +3268,24 @@ func applyConfigControl(config *Config, kind string, raw json.RawMessage, ctx co
 		}
 		config.HTTP = args
 	case ControlSetSearchPolicy:
+		if oneSettingArg(raw, "mode") {
+			var patch struct {
+				Mode string `json:"mode"`
+			}
+			if err := decodeControlJSON(raw, &patch); err != nil {
+				return err
+			}
+			next := webaccess.DefaultConfig()
+			if config.WebSearch != nil {
+				next = *config.WebSearch
+			}
+			next.Mode = patch.Mode
+			if err := next.Validate(); err != nil {
+				return err
+			}
+			config.WebSearch = &next
+			return nil
+		}
 		var args webaccess.Config
 		if err := decodeControlJSON(raw, &args); err != nil {
 			return err

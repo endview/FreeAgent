@@ -24,7 +24,7 @@ func (service *ControlService) ReadControlOperation(ctx context.Context, id stri
 			return ControlOperation{}, err
 		}
 	}
-	return cloneControlOperation(record.Operation), nil
+	return service.visibleOperationLocked(record), nil
 }
 
 // RepreviewTelegramHandoff uses the original intent but never extends or
@@ -34,7 +34,7 @@ func (service *ControlService) RepreviewTelegramHandoff(ctx context.Context, id 
 	if err != nil {
 		return ControlOperation{}, err
 	}
-	if op.RequestEntry != telegramAdminEntry || op.Status != ControlStale || op.ErrorCode != "expired" && op.ErrorCode != "stale_revision" {
+	if !isAdminEntry(op.RequestEntry) || op.Status != ControlStale || op.ErrorCode != "expired" && op.ErrorCode != "stale_revision" {
 		return ControlOperation{}, ErrControlAlreadyUsed
 	}
 	service.mu.Lock()

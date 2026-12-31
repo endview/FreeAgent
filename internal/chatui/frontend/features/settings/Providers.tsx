@@ -218,7 +218,10 @@ function ProviderEditor({
     env &&
     !Object.keys(env.models || {}).length &&
     form.protocol !== "search";
-  const starterModel = starter.name.trim();
+  const officialDeepSeek =
+    form.protocol === "openai-compatible" &&
+    /^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/i.test(form.base_url.trim());
+  const starterModel = starter.name.trim() || (officialDeepSeek && presetID === "deepseek" ? "deepseek-flash" : "");
   const useModel = Boolean(firstModelSetup && starterModel);
   const models = Object.entries(env?.models || {}).filter(
     ([, model]) => model.key === profile?.id,
@@ -459,6 +462,9 @@ function ProviderEditor({
                 onChange={(id) => {
                   setPresetID(id);
                   const preset = presets.find((item) => item.id === id);
+                  if (id === "deepseek" && !profile) {
+                    setStarter({name: "deepseek-flash", fromProbe: true});
+                  }
                   if (preset)
                     updateForm({
                       ...form,
@@ -571,12 +577,25 @@ function ProviderEditor({
               />
             </Field>
           </details>
+          {officialDeepSeek && (
+            <div className="form-hint">
+              <span>DeepSeek · 按实际调用计费</span>
+              {models.map(([id,m])=>m.deepseek_status && (
+                <div key={id} className="flex flex-wrap gap-x-4 gap-y-1">
+                  <strong>{m.model}</strong>
+                  {Object.entries({vision:"视觉",files:"文件",ocr:"OCR",web:"联网",voice:"语音",desktop:"桌面"}).map(([key,name])=>(
+                    <span key={key}>{name} · {m.deepseek_status?.[key]}</span>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
           {firstModelSetup && (
             <div className="form-grid">
               <Field label="首个模型">
                 <input
                   name="initial_model"
-                  value={starter.name}
+                  value={starter.name || (officialDeepSeek && presetID === "deepseek" ? starterModel : "")}
                   onChange={(event) =>
                     setStarter({ name: event.target.value, fromProbe: false })
                   }

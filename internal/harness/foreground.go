@@ -80,6 +80,12 @@ func (tasks *TaskService) SaveForegroundLimits(ctx context.Context, l Foreground
 	if _, remote := PublicEntryFrom(ctx); remote {
 		return ForegroundLimits{}, ErrPermissionDenied
 	}
+	return tasks.saveForegroundLimits(ctx, l)
+}
+
+// Only the local settings entry and an already authorized control decision
+// may reach the shared revision-checked write.
+func (tasks *TaskService) saveForegroundLimits(ctx context.Context, l ForegroundLimits) (ForegroundLimits, error) {
 	if !l.valid() {
 		return ForegroundLimits{}, ErrForegroundSettings
 	}

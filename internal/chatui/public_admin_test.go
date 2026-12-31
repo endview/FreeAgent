@@ -10,9 +10,41 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/endview/freeagent/internal/channelwire"
 	"github.com/endview/freeagent/internal/harness"
 	"github.com/endview/freeagent/internal/publicweb"
 )
+
+func TestChatAdminPublicWeb(t *testing.T) {
+	f := newPublicFixture(t, nil)
+	tasks := f.ui.tasks
+	key, err := tasks.ChannelKeys().Add(harness.KeyInput{Name: "fixture", Protocol: "qq", BaseURL: "https://api.sgroup.qq.com", Source: harness.KeySourceSaved, Secret: []byte("synthetic-fixture")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := channelwire.Connection{ID: "qq-demo", Source: "qq", ApplicationID: "10002", Credential: key.ID, Enabled: true}
+	if err := tasks.ConfigureChannels(t.Context(), harness.ChannelsConfig{Connections: []channelwire.Connection{c}}); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/channels/admin-binding"
+	const issue = `{"connection":"qq-demo","action":"issue","expected_revision":0}`
+	if w := f.request(t, "POST", path, strings.NewReader(issue), nil); w.Code/100 == 2 {
+		t.Fatal("unauthenticated issue")
+	}
+	f.login(t)
+	if w := f.request(t, "POST", path, strings.NewReader(issue), map[string]string{"X-FreeAgent-CSRF": ""}); w.Code/100 == 2 {
+		t.Fatal("missing csrf accepted")
+	}
+	w := f.request(t, "POST", path, strings.NewReader(issue), nil)
+	var view harness.ChannelAdminView
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &view) != nil || view.Code == "" || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+		t.Fatal("issue failed", w.Code)
+	}
+	w = f.request(t, "GET", path+"?connection=qq-demo", nil, nil)
+	if w.Code != 200 || strings.Contains(w.Body.String(), view.Code) {
+		t.Fatal("binding state revealed code", w.Code)
+	}
+}
 
 func TestPublicAdministratorRoutesAndSessionRevocation(t *testing.T) {
 	first := newPublicFixture(t, nil)

@@ -25,7 +25,7 @@ func nativeSearchAvailable(model ModelConfig, base string, explicit bool) bool {
 		return false
 	}
 	if host == "api.deepseek.com" {
-		return model.Model == "deepseek-flash"
+		return OfficialDeepSeekEndpoint(base) && (model.Model == "deepseek-flash" || model.Model == "deepseek-v4-pro")
 	}
 	return explicit || host == "api.openai.com"
 }

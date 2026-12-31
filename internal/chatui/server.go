@@ -386,6 +386,10 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 					return
 				} else {
 					entry["key_name"] = profile.Name
+					if profile.Protocol == harness.KeyProtocolOpenAICompatible && harness.OfficialDeepSeekEndpoint(profile.BaseURL) && (model.Model == "deepseek-flash" || model.Model == "deepseek-v4-pro") {
+						entry["deepseek_tools"] = config.ProviderEnabled(model)
+						entry["deepseek_status"] = config.DeepSeekStatus(model)
+					}
 				}
 			}
 			models[id] = entry
@@ -1058,7 +1062,7 @@ func userError(err error) (string, string) {
 	case errors.Is(err, harness.ErrPublicReauthentication):
 		return "reauthentication_required", "此操作需要重新验证当前管理员密码，设置未保存。"
 	case errors.Is(err, harness.ErrTelegramAdminChanged):
-		return "telegram_admin_changed", "原 Telegram 管理绑定或准入已变化。此提案不能再使用。"
+		return "telegram_admin_changed", "管理绑定、准入或待确认提案已变化。请核对最新预览。"
 	case errors.Is(err, harness.ErrPublicSourceBlocked):
 		return "current_source_blocked", "此配置会挡住当前远程来源，未保存。请先将当前来源加入白名单。"
 	case errors.Is(err, harness.ErrInvalidExecutable):

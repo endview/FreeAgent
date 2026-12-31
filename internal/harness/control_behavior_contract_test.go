@@ -41,7 +41,7 @@ func TestControlBehaviorContract(t *testing.T) {
 		ControlSetStickerSets, ControlTelegramAccess, ControlSetAttachmentPolicy, ControlSetPublicWeb, ControlDeleteAttachment, ControlSetServerPolicy,
 		ControlSetPermission, ControlSetExecutionProfile, ControlSetSandbox, ControlSetNetwork, ControlSetFileScope, ControlSetTool, ControlSetCommandPolicy, ControlSetWorkspace,
 		ControlSetDefaultModel, ControlSetModelProfile, ControlSetProviderEnabled, ControlRemoveModel, ControlSetAutoPolicy, ControlSetHTTPPolicy, ControlSetSearchPolicy,
-		ControlSetChannelPolicy, ControlSetDeliveryPolicy, ControlScheduleDelivery, ControlSetMemoryPolicy, ControlSetPromptPolicy, ControlSetCollaboration, ControlSetRuntimeLimits,
+		ControlSetChannelPolicy, ControlSetDeliveryPolicy, ControlScheduleDelivery, ControlSetMemoryPolicy, ControlSetPromptPolicy, ControlSetCollaboration, ControlSetRuntimeLimits, ControlSetForeground,
 		ControlSetSkillPolicy, ControlSetExtensionPolicy, ControlSetMCPPolicy, ControlSetMCPProfile, ControlRemoveMCP, ControlRestartMCP, ControlSetKeyProfile, ControlRemoveKey, ControlProbeKey,
 		ControlImportSkill, ControlPublishSkill, ControlRemoveSkill, ControlImportExtension, ControlRemoveExtension, ControlRestartExtension, ControlClearExtensionData, ControlInitExtensionStorage, ControlChangeExtensionState,
 		ControlSetConversationModel, ControlSetSpacePermission, ControlCreateSpace, ControlRenameSpace, ControlDeleteSpace, ControlMoveConversation, ControlSpaceDefault, ControlSpaceActive, ControlSpaceMulti, ControlSpaceCapabilities,
@@ -244,6 +244,8 @@ func newControlBehaviorFixture(t *testing.T, kind string) controlBehaviorFixture
 		policy := config.Collaboration
 		policy.Mode = "ask"
 		set(policy, func() any { return core.Config.Collaboration.Mode }, "ask")
+	case ControlSetForeground:
+		set(map[string]any{"concurrent": 8}, func() any { return f.tasks.ForegroundLimits().Concurrent }, 8)
 	case ControlSetRuntimeLimits:
 		set(map[string]any{"history_page_size": 79}, func() any { return core.Config.HistoryPageSize }, 79)
 	case ControlSetSkillPolicy:

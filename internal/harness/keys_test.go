@@ -58,7 +58,7 @@ func TestSuggestedDeepSeekResponsesCapabilities(t *testing.T) {
 	if caps := SuggestedModelCapabilities(key, "deepseek-v4-pro"); caps.Protocol != "responses" || caps.WebSearch != "supported" {
 		t.Fatalf("v4 pro capabilities=%+v", caps)
 	}
-	if caps := SuggestedModelCapabilities(key, "deepseek-flash"); caps.Protocol != "" || caps.WebSearch != "" {
+	if caps := SuggestedModelCapabilities(key, "deepseek-flash"); caps.Protocol != "responses" || caps.WebSearch != "supported" || !caps.Vision.Enabled {
 		t.Fatalf("flash unexpectedly enabled Responses search=%+v", caps)
 	}
 	key.BaseURL = "https://provider.example"

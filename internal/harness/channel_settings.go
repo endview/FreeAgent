@@ -34,7 +34,7 @@ func (tasks *TaskService) channelSettingAgainst(ctx context.Context, run Run, ki
 	if web := tasks.Config().PublicWeb.Effective(); web.Enabled && web.Origin != "" {
 		unsupported.text += "\n" + web.Origin
 	}
-	if origin.Source != SpaceSourceTelegram || run.Permission == nil {
+	if run.Permission == nil {
 		return unsupported
 	}
 	space, err := tasks.ChannelSpace(ctx, origin.ChannelTarget)
@@ -44,11 +44,14 @@ func (tasks *TaskService) channelSettingAgainst(ctx context.Context, run Run, ki
 	if space.ChatKind != "private" && space.ChatKind != "group" {
 		return unsupported
 	}
-	if space.ChatKind == "group" && kind != ControlSetConversationCapabilities {
+	if origin.Source != SpaceSourceTelegram && (kind == ControlSetConversationModel || kind == ControlSetConversationCapabilities) {
+		return unsupported
+	}
+	if space.ChatKind == "group" && kind != ControlSetConversationCapabilities && !publicAdminChange(kind, arguments) {
 		return unsupported
 	}
 	if kind != ControlSetConversationModel && kind != ControlSetConversationCapabilities {
-		if space.ChatKind == "private" && SettingsEntryRules(kind).TelegramPropose {
+		if SettingsEntryRules(kind).PrivateChatDecision(origin.Source) != "" {
 			identity, release, err := tasks.lockAdministrator()
 			if err == nil {
 				defer release()

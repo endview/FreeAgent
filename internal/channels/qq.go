@@ -123,11 +123,14 @@ func DecodeQQEvent(raw []byte, app string) (QQEvent, bool) {
 	var w struct {
 		Type string `json:"t"`
 		D    struct {
-			ID      string          `json:"id"`
-			Content string          `json:"content"`
-			Time    json.RawMessage `json:"timestamp"`
-			Group   string          `json:"group_openid"`
-			Author  struct {
+			ID          string `json:"id"`
+			Content     string `json:"content"`
+			Attachments []struct {
+				Mime string `json:"content_type"`
+			} `json:"attachments"`
+			Time   json.RawMessage `json:"timestamp"`
+			Group  string          `json:"group_openid"`
+			Author struct {
 				User   string `json:"user_openid"`
 				Member string `json:"member_openid"`
 			} `json:"author"`
@@ -166,6 +169,9 @@ func DecodeQQEvent(raw []byte, app string) (QQEvent, bool) {
 		e.Person = "qq:" + app + ":group:" + w.D.Group + ":" + w.D.Author.Member
 	default:
 		return e, false
+	}
+	if e.Text == "" && e.Kind == "private" && len(w.D.Attachments) == 1 && strings.HasPrefix(w.D.Attachments[0].Mime, "audio/") {
+		e.Text = "/voice"
 	}
 	return e, e.Text != ""
 }

@@ -73,10 +73,10 @@ func (tools *controlTools) controlDefinitions() []ToolDefinition {
 
 	return append([]ToolDefinition{
 		{Name: controlReadTool, Effect: EffectRead,
-			Description: "For FreeAgent settings requests, read this current control state FIRST, then use control_plan_change with its available typed operations. Current runtime facts take precedence over old release files and conversation summaries. For model requests use domain=models. Distinguish current conversation, this Core's future default and one task only. Ask if unclear. Never use persistent settings for one task or for a different Core. On stale_revision, read again and request fresh approval. For local Core members read domain=agents and use agent.manage with the current roster revision. For named read-only assignments use domain=delegates to discover paired IDs when delegate_core_task is available. Pass operation for its exact input schema. Extension state is fetched only with extension_id and is bounded. Paths and secrets are redacted.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"domain":{"type":"string","enum":["overview","runtime","models","tools","extensions","conversations","delegates","agents"]},"operation":{"type":"string"},"model_id":{"type":"string"},"extension_id":{"type":"string"},"space_id":{"type":"string"},"q":{"type":"string"},"cursor":{"type":"string"},"view":{"type":"string","enum":["active","trash"]}},"additionalProperties":false}`)},
+			Description: "For FreeAgent settings requests, read this current control state FIRST, then use control_plan_change with its available typed operations. Current runtime facts take precedence over old release files and conversation summaries. For model requests use domain=models. Distinguish current conversation, this Core's future default and one task only. Ask if unclear. Never use persistent settings for one task or for a different Core. On stale_revision, read again and request fresh approval. For private administrator diagnosis of queue, channels, collaboration, delivery and recent changes here, read domain=diagnostics. For local Core members read domain=agents and use agent.manage with the current roster revision. For named read-only assignments use domain=delegates to discover paired IDs when delegate_core_task is available. Pass operation for its exact input schema. Extension state is fetched only with extension_id and is bounded. Paths and secrets are redacted.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"domain":{"type":"string","enum":["overview","runtime","models","tools","extensions","conversations","delegates","agents","diagnostics"]},"operation":{"type":"string"},"model_id":{"type":"string"},"extension_id":{"type":"string"},"space_id":{"type":"string"},"q":{"type":"string"},"cursor":{"type":"string"},"view":{"type":"string","enum":["active","trash"]}},"additionalProperties":false}`)},
 		{Name: controlPlanTool, Effect: EffectModify,
-			Description: "After control_read_state, prepare one typed persistent FreeAgent setting change using the current operation schema. Do not edit release files or config files to change product settings. This creates a pending proposal only; the user must confirm it. Query control_read_state(operation=kind) for the schema first. Examples: runtime.set_limits for context/summary/output budgets; model.set_profile for model capabilities and auxiliary_reasoning; tools.set_enabled for built-in tools. No file edit can substitute for confirmation.",
+			Description: "After control_read_state, prepare one typed persistent FreeAgent setting change using the current operation schema. Do not edit release files or config files to change product settings. This creates a pending proposal only; the user must confirm it. Query control_read_state(operation=kind) for the schema first. Examples: runtime.set_foreground with concurrent=1..32 for this Core's task concurrency only; runtime.set_limits for context/summary/output budgets; model.set_profile for model capabilities and auxiliary_reasoning; tools.set_enabled for built-in tools. For multiple runtime.set_limits fields send one arguments object, never separate calls. For different resources propose one at a time and wait for a decision. For a private administrator use only mode for search.set_policy or space.set_permission and only id, enabled for Skill, extension and MCP policies. No file edit can substitute for confirmation.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"kind":{"type":"string"},"arguments":{"type":"object"},"expected_revisions":{"type":"object","additionalProperties":{"type":"integer"}}},"required":["kind","arguments"],"additionalProperties":false}`)},
 	}, tools.service.coordinationDefinitions()...)
 }
@@ -126,6 +126,12 @@ func (tools *controlTools) Prepare(ctx context.Context, call ToolCall) (Prepared
 				return PreparedTool{}, err
 			}
 			channelAdmin = channelOriginFromJSON(run.ConfigJSON) != nil && SettingsEntryRules(args.Kind).TelegramPropose
+			if channelAdmin {
+				args.Arguments, err = adminSettingArgs(run, args.Kind, args.Arguments)
+				if err != nil {
+					return PreparedTool{}, &controlFlowNotice{"本次未修改。请在认证管理入口核对这项设置。"}
+				}
+			}
 		}
 		operation, err := tools.control.PlanControlChange(ctx, ControlPlanRequest{Kind: args.Kind, Arguments: args.Arguments,
 			Authorization: ControlModelProposed, ConversationID: run.ConversationID, originRunID: run.ID, channelAdmin: channelAdmin, ExpectedRevisions: args.ExpectedRevisions})
@@ -146,8 +152,11 @@ func (tools *controlTools) Prepare(ctx context.Context, call ToolCall) (Prepared
 
 func (tools *controlTools) preparedProposal(operation ControlOperation) PreparedTool {
 	content := fmt.Sprintf("control proposal %s is pending user confirmation; no setting has been applied. The change takes effect only in a new Run.", operation.ID)
+	if operation.Kind == ControlSetForeground {
+		content = "Task concurrency proposal pending user confirmation. No setting has been applied. On approval, queue capacity updates immediately."
+	}
 	preview := operation.Preview
-	if operation.RequestEntry == telegramAdminEntry {
+	if isAdminEntry(operation.RequestEntry) {
 		preview = "全局设置提案，等待管理员决定；尚未保存。"
 	}
 	return PreparedTool{Effect: EffectModify, Preview: preview, controlProposal: true,
