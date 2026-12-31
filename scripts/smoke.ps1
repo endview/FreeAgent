@@ -270,18 +270,17 @@ if ($keyList.Count -ne 1 -or $keyList[0].name -ne 'smoke' -or $keyList[0].source
 }
 $backupResult = Invoke-Harness -Arguments @('backup', '--data-dir', $data, '--out', $backup)
 $verify = Invoke-Harness -Arguments @('backup-verify', '--source', $backup)
-$restoreResult = Invoke-Harness -Arguments @('restore', '--source', $backup, '--data-dir', $restored)
-# A restored copy keeps the same ID. Refuse two directories on one host, then
-# inspect the restored database under a separate executable and private index.
+# Restore preflights the identity before creating a second store.
 $refusedCopy = $false
-try { $null = Invoke-Harness -Arguments @('doctor', '--data-dir', $restored) }
-catch { if ($_.Exception.Message -notmatch 'duplicate core identity') {throw}; $refusedCopy = $true }
-if (-not $refusedCopy) { throw 'Concurrent restored identity was not rejected' }
+try { $null = Invoke-Harness -Arguments @('restore', '--source', $backup, '--data-dir', $restored) }
+catch { if ($_.Exception.Message -notmatch 'restore identity conflicts') {throw}; $refusedCopy = $true }
+if (-not $refusedCopy -or (Test-Path -LiteralPath $restored)) { throw 'Restore failed to reject a duplicate Core before writing' }
 $restoreHost = New-Item -ItemType Directory -Path (Join-Path $Root 'restore-host')
 $restoreExecutable = Join-Path $restoreHost.FullName 'freeagent.exe'
 Copy-Item -LiteralPath $Executable -Destination $restoreExecutable
 $Executable = $restoreExecutable
 $fixtureConfig = 'restore-config'
+$restoreResult = Invoke-Harness -Arguments @('restore', '--source', $backup, '--data-dir', $restored)
 $restoredDoctor = Invoke-Harness -Arguments @('doctor', '--data-dir', $restored)
 $restoredPage = Invoke-Harness -Arguments @('sessions', '--data-dir', $restored, '--show', $session)
 $restoredHistory = @($restoredPage.items)
