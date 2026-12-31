@@ -62,6 +62,51 @@ func TestQQAppAndIdentityScopesAndUnsupportedTypes(t *testing.T) {
 		}
 	}
 }
+func TestQQOpaqueIDsRoundTrip(t *testing.T) {
+	const msg = "ROBOT1.0_A/b+c=="
+	for _, kind := range []string{"C2C_MESSAGE_CREATE", "GROUP_AT_MESSAGE_CREATE"} {
+		raw := []byte(fmt.Sprintf(`{"t":%q,"d":{"id":%q,"timestamp":1750000000,"author":{"user_openid":"A","member_openid":"B"},"group_openid":"g","content":"/pair FIXTURE"}}`, kind, msg))
+		e, ok := DecodeQQEvent(raw, "10001")
+		if !ok || e.Message != qqMessageKey(msg) || e.ReplyID != msg || e.Text != "/pair FIXTURE" || strings.ContainsAny(e.Message, "/+=") {
+			t.Fatal("invalid message mapping", kind)
+		}
+		if _, ok := DecodeQQEvent(raw, "app/id"); ok {
+			t.Fatal("relaxed account validation")
+		}
+	}
+	if qqMessageKey("old-msg") != "old-msg" || qqMessageKey(msg) == qqMessageKey(msg+"x") || qqMessageKey(msg) == qqMessageKey(qqMessageKey(msg)) {
+		t.Fatal("dedup key alias")
+	}
+	for _, bad := range []string{"", "x\r", "abc def", strings.Repeat("a", 1025)} {
+		if qqMessageKey(bad) != "" {
+			t.Fatal("unsafe id")
+		}
+	}
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app/getAppAccessToken":
+			fmt.Fprint(w, `{"access_token":"fixture","expires_in":"3600"}`)
+		case "/v2/users/A/messages":
+			var body struct {
+				Message string `json:"msg_id"`
+			}
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body.Message != msg {
+				t.Error("lost original QQ ID")
+			}
+			fmt.Fprint(w, `{"id":"ROBOT1.0_answer/abc="}`)
+		default:
+			t.Error("wrong route")
+		}
+	}))
+	defer s.Close()
+	api, err := NewQQAPI(s.URL, s.URL, "10001", "fixture", s.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := api.Send(t.Context(), "private", "A", msg, "reply", 1); err != nil || id != qqMessageKey("ROBOT1.0_answer/abc=") {
+		t.Fatal("reply", err)
+	}
+}
 func TestQQPassiveReplyTokenAndNoReplay(t *testing.T) {
 	var sends atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

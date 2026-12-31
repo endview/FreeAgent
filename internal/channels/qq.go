@@ -3,6 +3,7 @@ package channels
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -65,8 +66,27 @@ func (a *QQAPI) AccessToken(ctx context.Context) (string, error) {
 	a.expiry = time.Now().Add(time.Duration(max(seconds-60, 1)) * time.Second)
 	return a.token, nil
 }
+
+// QQ message IDs are opaque JSON fields, not account IDs or URL components.
+// Retain legacy keys for deduplication. The '~' prefix cannot alias validID.
+func qqMessageKey(id string) string {
+	if validID(id) {
+		return id
+	}
+	if len(id) == 0 || len(id) > 1024 {
+		return ""
+	}
+	for _, b := range []byte(id) {
+		if b < 0x21 || b > 0x7e {
+			return ""
+		}
+	}
+	h := sha256.Sum256([]byte(id))
+	return "~qq." + hex.EncodeToString(h[:])
+}
+
 func (a *QQAPI) Send(ctx context.Context, kind, target, reply, text string, seq int) (string, error) {
-	if !validID(target) || !validID(reply) || text == "" || len(text) > 16<<10 || seq < 1 || seq > 5 {
+	if !validID(target) || qqMessageKey(reply) == "" || text == "" || len(text) > 16<<10 || seq < 1 || seq > 5 {
 		return "", errors.New("qq: bounded passive reply required")
 	}
 	token, err := a.AccessToken(ctx)
@@ -86,14 +106,16 @@ func (a *QQAPI) Send(ctx context.Context, kind, target, reply, text string, seq 
 	if err != nil {
 		return "", err
 	}
-	if !validID(out.ID) {
+	key := qqMessageKey(out.ID)
+	if key == "" {
 		return "", &APIError{Platform: "qq", Status: 200, Uncertain: true}
 	}
-	return out.ID, nil
+	return key, nil
 }
 
 type QQEvent struct {
 	App, Chat, Person, Message, Kind, Text string
+	ReplyID                                string `json:"-"`
 	CreatedAt                              time.Time
 }
 
@@ -101,21 +123,27 @@ func DecodeQQEvent(raw []byte, app string) (QQEvent, bool) {
 	var w struct {
 		Type string `json:"t"`
 		D    struct {
-			ID      string `json:"id"`
-			Content string `json:"content"`
-			Time    string `json:"timestamp"`
-			Group   string `json:"group_openid"`
+			ID      string          `json:"id"`
+			Content string          `json:"content"`
+			Time    json.RawMessage `json:"timestamp"`
+			Group   string          `json:"group_openid"`
 			Author  struct {
 				User   string `json:"user_openid"`
 				Member string `json:"member_openid"`
 			} `json:"author"`
 		} `json:"d"`
 	}
-	if len(raw) > 1<<20 || json.Unmarshal(raw, &w) != nil || !validID(app) || !validID(w.D.ID) || len(w.D.Content) > 32<<10 {
+	if len(raw) > 1<<20 || json.Unmarshal(raw, &w) != nil || !validID(app) || len(w.D.Content) > 32<<10 {
 		return QQEvent{}, false
 	}
-	e := QQEvent{App: app, Message: w.D.ID, Text: strings.TrimSpace(w.D.Content)}
-	e.CreatedAt, _ = time.Parse(time.RFC3339Nano, w.D.Time)
+	e := QQEvent{App: app, Message: qqMessageKey(w.D.ID), ReplyID: w.D.ID, Text: strings.TrimSpace(w.D.Content)}
+	if e.Message == "" {
+		return QQEvent{}, false
+	}
+	var stamp string
+	if json.Unmarshal(w.D.Time, &stamp) == nil {
+		e.CreatedAt, _ = time.Parse(time.RFC3339Nano, stamp)
+	}
 	switch w.Type {
 	case "C2C_MESSAGE_CREATE":
 		if !validID(w.D.Author.User) {

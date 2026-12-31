@@ -12,6 +12,7 @@ import (
 )
 
 var errChannelInputRejected = errors.New("channel: input retained but not accepted for execution")
+var errPairNoticeQueued = errors.New("channel: pairing notice queued without a run")
 
 type channelReplayKey struct{}
 type channelInputIntent struct {
@@ -174,7 +175,11 @@ func (b *ChannelBridge) acceptInbound(ctx context.Context, c *channelConnection,
 	if isChannelQueued(err) {
 		err = nil
 	}
-	if err != nil {
+	if errors.Is(err, errPairNoticeQueued) {
+		// The notice is already durable. No model input can be adopted before
+		// pairing; blocking the cursor here would also block the /pair command.
+		state.State = "handled"
+	} else if err != nil {
 		if errors.Is(err, ErrInputQueueFull) {
 			b.observe(id, event.Target.ChatID, "queue_full", 1)
 		}

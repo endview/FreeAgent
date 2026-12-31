@@ -266,8 +266,16 @@ func (s *channelSession) handle(ctx context.Context, e channelEvent) error {
 	}
 	space, err := s.tasks.ChannelSpace(ctx, e.Target)
 	if err != nil {
+		if !errors.Is(err, ErrSpaceNotFound) {
+			return err
+		}
 		if e.Trigger {
-			return s.plain(ctx, e, "此聊天尚未配对。请在本机生成配对码，再发送 /pair <code>。")
+			if err := s.plain(ctx, e, "此聊天尚未配对。请在本机生成配对码，再发送 /pair <code>。"); err != nil {
+				return err
+			}
+			if s.remote && s.source != SpaceSourceTelegram {
+				return errPairNoticeQueued
+			}
 		}
 		return nil
 	}

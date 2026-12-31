@@ -2,7 +2,9 @@ package channelplugin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log"
 	"net"
 	"net/http"
 	"strings"
@@ -115,8 +117,9 @@ func runQQ(parent context.Context, c *Client, key channelwire.Credential) (resul
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	type window struct {
-		at  time.Time
-		seq int
+		at      time.Time
+		seq     int
+		replyID string
 	}
 	var mu sync.Mutex
 	windows := map[string]window{}
@@ -144,8 +147,16 @@ func runQQ(parent context.Context, c *Client, key channelwire.Credential) (resul
 			if parts[0] == "group" {
 				kind = "group"
 			}
-			id, err := api.Send(ctx, kind, parts[1], op.Reply, op.Text, w.seq)
+			id, err := api.Send(ctx, kind, parts[1], w.replyID, op.Text, w.seq)
 			r := receiptForError(err)
+			if err != nil {
+				var ae *channels.APIError
+				if errors.As(err, &ae) {
+					log.Printf("qq: reply %s status=%d code=%d", r.State, ae.Status, ae.Code)
+				} else {
+					log.Printf("qq: reply %s", r.State)
+				}
+			}
 			r.MessageID = id
 			return r
 		})
@@ -163,6 +174,15 @@ func runQQ(parent context.Context, c *Client, key channelwire.Credential) (resul
 	webhook := channels.QQWebhook{Secret: key.Secret, Handle: func(_ context.Context, raw []byte) error {
 		e, ok := channels.DecodeQQEvent(raw, c.Bootstrap.Connection.ApplicationID)
 		if !ok {
+			var envelope struct{ T string }
+			if json.Unmarshal(raw, &envelope) == nil {
+				switch envelope.T {
+				case "READY", "RESUMED":
+					log.Print("qq: gateway ready")
+				case "C2C_MESSAGE_CREATE", "GROUP_AT_MESSAGE_CREATE":
+					log.Print("qq: unsupported or incomplete message")
+				}
+			}
 			return nil
 		}
 		mu.Lock()
@@ -176,17 +196,25 @@ func runQQ(parent context.Context, c *Client, key channelwire.Credential) (resul
 			return errors.New("channel: passive reply capacity reached")
 		}
 		if _, ok := windows[e.Chat+"/"+e.Message]; !ok {
-			windows[e.Chat+"/"+e.Message] = window{at: time.Now()}
+			windows[e.Chat+"/"+e.Message] = window{at: time.Now(), replyID: e.ReplyID}
 		}
 		mu.Unlock()
-		return c.Inbound(ctx, channelwire.Event{ID: e.Message, Target: channelwire.Target{Source: "qq", ApplicationID: e.App, ChatID: e.Chat}, Person: e.Person, Message: e.Message, Kind: e.Kind, Text: e.Text, Trigger: true})
+		err := c.Inbound(ctx, channelwire.Event{ID: e.Message, Target: channelwire.Target{Source: "qq", ApplicationID: e.App, ChatID: e.Chat}, Person: e.Person, Message: e.Message, Kind: e.Kind, Text: e.Text, Trigger: true})
+		if err != nil {
+			log.Print("qq: Core did not acknowledge inbound message")
+		} else if strings.EqualFold(strings.Fields(e.Text)[0], "/pair") {
+			log.Printf("qq: pairing command acknowledged, normalized_id=%t", e.Message != e.ReplyID)
+		}
+		return err
 	}}
 	key.Secret = ""
 	if c.Bootstrap.Connection.Listen == "" {
 		delay := time.Second
 		for ctx.Err() == nil {
 			start := time.Now()
-			_ = api.Gateway(ctx, webhook.Handle)
+			if err := api.Gateway(ctx, webhook.Handle); err != nil && ctx.Err() == nil {
+				log.Print("qq: gateway disconnected, retrying")
+			}
 			if time.Since(start) > time.Minute {
 				delay = time.Second
 			}
