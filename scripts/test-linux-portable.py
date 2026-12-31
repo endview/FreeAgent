@@ -266,6 +266,8 @@ def main():
         run('config', 'commands', '--enabled', '--allow', shell, '--timeout', '20', '--output-bytes', '4096',
             input_text='y\n')
         api('PUT', '/api/commands/rules', {'rules': [{'program': shell, 'decision': 'allow'}]})
+        run('control', 'plan', '--kind', 'execution.set_permission', '--arguments',
+            json.dumps({'mode': 'workspace'}), '--json', input_text='y\n')
         run('spaces', 'permission', '--space', 'local', '--mode', 'workspace', '--yes')
         arguments = {'command': shell, 'args': ['-c', 'printf sandbox-proof > portable-sandbox.txt'], 'cwd': '.'}
         refused = run('commands', 'start', '--session', chat, '--arguments', json.dumps(arguments), '--json',
