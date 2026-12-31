@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { api, apiText, remote } from "@/lib/api/client";
+import { useResourceList } from "./ResourceList";
 import { loadEnvironment } from "@/lib/store/runtime";
 import { clearFormDraft } from "@/lib/drafts";
 import { extensionStatus } from "@/lib/presentation/capabilities.mjs";
@@ -8,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/Choice";
 import {
   Field,
+  SettingsFold,
   Loading,
   Result,
   lines,
@@ -76,41 +78,74 @@ interface Extension {
 
 export function MCPSettings() {
   const resource = useResource<{ servers: MCP[] }>("mcp");
+  const list = useResourceList(
+    resource.value?.servers ?? [],
+    "MCP 服务",
+    (s) => [s.id, ...(s.tools || []).map((t) => t.name)].join(" "),
+    [
+      ["已启用", (s) => s.enabled],
+      ["已连接", (s) => !!s.connected],
+      ["已停用", (s) => !s.enabled],
+    ],
+  );
   const [selected, setSelected] = useState("");
+  const [creating, setCreating] = useState(false);
   if (!resource.value) return <Loading error={resource.error} />;
   const server = resource.value.servers.find((item) => item.id === selected);
   return (
     <>
-      <p className="settings-intro">
-        默认不信任 MCP 声明的只读属性。
-      </p>
-      <div className={`providers-layout${resource.value.servers.length ? "" : " resource-empty"}`}>
+      <p className="settings-intro">默认不信任 MCP 声明的只读属性。</p>
+      {list.controls}
+      <div className="providers-layout resource-overview">
         <nav className="provider-list" aria-label="MCP 服务">
-          {resource.value.servers.map((item) => (
+          {list.rows.map((item) => (
             <button
               key={item.id}
+              aria-current={item.id === selected || undefined}
               className={item.id === selected ? "selected" : ""}
-              onClick={() => setSelected(item.id)}
+              onClick={() => {
+                setCreating(false);
+                setSelected(item.id);
+              }}
             >
               <strong>{item.id}</strong>
               <small>
-                {item.state} · {item.tool_count || 0} 个工具
+                {!item.enabled
+                  ? "已停用"
+                  : item.connected
+                    ? "已连接"
+                    : "未连接"}{" "}
+                · {item.tool_count || 0} 个工具
               </small>
             </button>
           ))}
-          <Button variant="outline" onClick={() => setSelected("")}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setCreating(true);
+              setSelected("");
+            }}
+          >
             新增 MCP
           </Button>
         </nav>
-        <MCPEditor
-          key={server?.id || "new"}
-          server={server}
-          onSaved={async (id) => {
-            await resource.reload();
-            setSelected(id);
-            await loadEnvironment();
-          }}
-        />
+        {creating || server || !resource.value.servers.length ? (
+          <MCPEditor
+            key={server?.id || "new"}
+            server={server}
+            onSaved={async (id) => {
+              await resource.reload();
+              list.reset();
+              setCreating(false);
+              setSelected(id);
+              await loadEnvironment();
+            }}
+          />
+        ) : (
+          <p className="form-hint resource-editor-empty">
+            选择一个 MCP 服务查看配置，或点击“新增 MCP”。
+          </p>
+        )}
       </div>
     </>
   );
@@ -231,40 +266,49 @@ function MCPEditor({
             onChange={(event) => change({ ...form, cwd: event.target.value })}
           />
         </Field>
-        <Field
-          label="环境变量映射（JSON）"
-          hint="仅填写已有环境变量的名称，不在这里填写秘密。"
+        <SettingsFold
+          title="环境变量与工具过滤"
+          summary={
+            form.environmentJSON
+              ? "有未提交的环境变量"
+              : `已保存 ${server?.env_names?.length ?? 0} 个变量 · 隐藏 ${lines(form.hiddenTools).length} 个工具`
+          }
         >
-          <textarea
-            rows={4}
-            value={form.envFrom}
-            onChange={(event) =>
-              change({ ...form, envFrom: event.target.value })
-            }
-          />
-        </Field>
-        <Field
-          label="直接环境变量（JSON；留空保留）"
-          hint={`仅当前内存保存草稿，已保存值不回读。已有名称：${(server?.env_names || []).join("、") || "无"}；提交 {} 可清除。AI 不能填写这些秘密。`}
-        >
-          <input
-            type="password"
-            autoComplete="off"
-            value={form.environmentJSON}
-            onChange={(event) =>
-              change({ ...form, environmentJSON: event.target.value })
-            }
-          />
-        </Field>
-        <Field label="隐藏工具（每行一个）">
-          <textarea
-            rows={3}
-            value={form.hiddenTools}
-            onChange={(event) =>
-              change({ ...form, hiddenTools: event.target.value })
-            }
-          />
-        </Field>
+          <Field
+            label="环境变量映射（JSON）"
+            hint="仅填写已有环境变量的名称，不在这里填写秘密。"
+          >
+            <textarea
+              rows={4}
+              value={form.envFrom}
+              onChange={(event) =>
+                change({ ...form, envFrom: event.target.value })
+              }
+            />
+          </Field>
+          <Field
+            label="直接环境变量（JSON；留空保留）"
+            hint={`仅当前内存保存草稿，已保存值不回读。已有名称：${(server?.env_names || []).join("、") || "无"}；提交 {} 可清除。AI 不能填写这些秘密。`}
+          >
+            <input
+              type="password"
+              autoComplete="off"
+              value={form.environmentJSON}
+              onChange={(event) =>
+                change({ ...form, environmentJSON: event.target.value })
+              }
+            />
+          </Field>
+          <Field label="隐藏工具（每行一个）">
+            <textarea
+              rows={3}
+              value={form.hiddenTools}
+              onChange={(event) =>
+                change({ ...form, hiddenTools: event.target.value })
+              }
+            />
+          </Field>
+        </SettingsFold>
         <label className="check-line">
           <input
             type="checkbox"
@@ -372,6 +416,16 @@ function MCPEditor({
 
 export function SkillSettings() {
   const resource = useResource<{ skills: Skill[] }>("skills");
+  const list = useResourceList(
+    resource.value?.skills ?? [],
+    "Skill",
+    (s) => [s.name, s.description, s.source, s.trigger].join(" "),
+    [
+      ["已开启", (s) => s.enabled],
+      ["已关闭", (s) => !s.enabled],
+      ["不可用", (s) => !s.available],
+    ],
+  );
   const [selected, setSelected] = useState("");
   const [detail, setDetail] = useState<Skill | null>(null);
   const [path, setPath] = useState(""),
@@ -397,39 +451,52 @@ export function SkillSettings() {
   if (!resource.value) return <Loading error={resource.error} />;
   return (
     <>
-      <p className="settings-intro">
-        工作区 Skill 需单独授权。
-      </p>
-      <form
-        className="inline-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void perform(async () => {
-            const item = await api<Skill>("skills", { path });
-            setSelected(item.name);
-            setDetail(item);
-            setPath("");
-          });
-        }}
+      <p className="settings-intro">工作区 Skill 需单独授权。</p>
+      <details
+        className="extension-import"
+        open={!resource.value.skills.length}
       >
-        <Field label="Skill 文件夹绝对路径（Core 所在机器）">
-          <input
-            required
-            value={path}
-            onChange={(event) => setPath(event.target.value)}
-            disabled={busy}
-          />
-        </Field>
-        <Button type="submit" variant="outline" disabled={busy || !path.trim()}>
-          导入 Skill
-        </Button>
-      </form>
+        <summary>导入新的 Skill</summary>
+        <form
+          className="inline-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void perform(async () => {
+              const item = await api<Skill>("skills", { path });
+              list.reset();
+              setSelected(item.name);
+              setDetail(item);
+              setPath("");
+            });
+          }}
+        >
+          <Field label="Skill 文件夹绝对路径（Core 所在机器）">
+            <input
+              required
+              value={path}
+              onChange={(event) => setPath(event.target.value)}
+              disabled={busy}
+            />
+          </Field>
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={busy || !path.trim()}
+          >
+            导入 Skill
+          </Button>
+        </form>
+      </details>
       <Result error={error} />
-      <div className={`providers-layout${resource.value.skills.length ? "" : " resource-empty"}`}>
+      {list.controls}
+      <div
+        className={`providers-layout resource-overview${resource.value.skills.length ? "" : " resource-empty"}`}
+      >
         <nav className="provider-list" aria-label="Skill 列表">
-          {resource.value.skills.map((item) => (
+          {list.rows.map((item) => (
             <button
               key={item.name}
+              aria-current={item.name === selected || undefined}
               className={selected === item.name ? "selected" : ""}
               onClick={() => {
                 setSelected(item.name);
@@ -440,7 +507,12 @@ export function SkillSettings() {
             >
               <strong>{item.name}</strong>
               <small>
-                {item.enabled ? "已开启" : "已关闭"} · {item.source}
+                {!item.available
+                  ? "不可用"
+                  : item.enabled
+                    ? "已开启"
+                    : "已关闭"}{" "}
+                · {item.source}
               </small>
             </button>
           ))}
@@ -522,7 +594,9 @@ export function SkillSettings() {
             </>
           ) : (
             <p className="form-hint">
-              {resource.value.skills.length ? "选择一个 Skill 查看内容和状态。" : "暂无 Skill"}
+              {resource.value.skills.length
+                ? "选择一个 Skill 查看内容和状态。"
+                : "暂无 Skill"}
             </p>
           )}
         </section>
@@ -533,6 +607,16 @@ export function SkillSettings() {
 
 export function ExtensionSettings() {
   const resource = useResource<{ extensions: Extension[] }>("extensions");
+  const list = useResourceList(
+    resource.value?.extensions ?? [],
+    "扩展",
+    (s) => [s.name, s.id, s.description, s.source].join(" "),
+    [
+      ["已启用", (s) => s.enabled],
+      ["未启用", (s) => !s.enabled],
+      ["需处理", (s) => ["warning", "error"].includes(extensionStatus(s).tone)],
+    ],
+  );
   const [selected, setSelected] = useState("");
   const [path, setPath] = useState(""),
     [error, setError] = useState("");
@@ -546,9 +630,7 @@ export function ExtensionSettings() {
   }
   return (
     <>
-      <p className="settings-intro">
-        停用保留数据，启用不扩大工具权限。
-      </p>
+      <p className="settings-intro">停用保留数据，启用不扩大工具权限。</p>
       <details
         className="extension-import"
         open={resource.value.extensions.length === 0}
@@ -562,6 +644,7 @@ export function ExtensionSettings() {
             try {
               const item = await api<Extension>("extensions", { path });
               await reload();
+              list.reset();
               setSelected(item.id);
               setPath("");
             } catch (error) {
@@ -582,16 +665,22 @@ export function ExtensionSettings() {
         </form>
       </details>
       <Result error={error} />
-      <div className={`providers-layout${resource.value.extensions.length ? "" : " resource-empty"}`}>
+      {list.controls}
+      <div
+        className={`providers-layout resource-overview${resource.value.extensions.length ? "" : " resource-empty"}`}
+      >
         <nav className="provider-list" aria-label="扩展列表">
-          {resource.value.extensions.map((item) => (
+          {list.rows.map((item) => (
             <button
               key={item.id}
+              aria-current={item.id === selected || undefined}
               className={selected === item.id ? "selected" : ""}
               onClick={() => setSelected(item.id)}
             >
               <strong>{item.name || item.id}</strong>
-              <small>{extensionStatus(item).label}</small>
+              <small data-tone={extensionStatus(item).tone}>
+                {extensionStatus(item).label}
+              </small>
             </button>
           ))}
         </nav>
@@ -604,7 +693,9 @@ export function ExtensionSettings() {
             />
           ) : (
             <p className="form-hint">
-              {resource.value.extensions.length ? "选择一个扩展查看状态和配置。" : "暂无扩展"}
+              {resource.value.extensions.length
+                ? "选择一个扩展查看状态和配置。"
+                : "暂无扩展"}
             </p>
           )}
         </section>

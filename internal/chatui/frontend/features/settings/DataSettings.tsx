@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, remote } from "@/lib/api/client";
 import { saveBlob } from "@/lib/api/download";
 import { Button } from "@/components/ui/button";
-import { Field, Loading, Result, useResource } from "./shared";
+import { Field, Loading, Result, SettingsFold, useResource } from "./shared";
 import OperationHistory from "./OperationHistory";
 import { useManagement } from "@/features/conversations/Management";
 
@@ -38,7 +38,7 @@ export default function DataSettings({
   const [error, setError] = useState(""),
     [result, setResult] = useState(""),
     [port, setPort] = useState<number | null>(null);
-  const {environment} = useRuntime();
+  const { environment } = useRuntime();
   function exportStatus() {
     if (!database.value || !server.value) return;
     const {
@@ -227,16 +227,33 @@ export default function DataSettings({
       </div>
       <section className="settings-section">
         <h2>{diagnosis ? "诊断与更新检查" : "备份与恢复"}</h2>
-        {diagnosis && <dl className="form-grid"><div><dt>FreeAgent 版本</dt><dd>{environment?.server_version || "未知"}</dd></div><div><dt>构建提交</dt><dd>{environment?.server_commit?.slice(0,12) || "未知"}</dd></div></dl>}
-        <p className="form-hint">
-          在{remote ? "服务器 SSH" : "本机终端"}
-          执行。备份可在运行中取得一致快照；附件按快照引用复制。凭据和工作区分开保管，恢复使用新目录。
-        </p>
-        <pre className="settings-output">
-          {diagnosis
-            ? "freeagent doctor\nfreeagent doctor --export <新诊断包.zip>\nfreeagent doctor --preflight --backup <已验证的备份目录>"
-            : "freeagent backup --out <新备份目录>\nfreeagent backup-verify --source <备份目录>\nfreeagent restore --source <备份目录> --data-dir <新数据目录>"}
-        </pre>
+        {diagnosis && (
+          <dl className="form-grid">
+            <div>
+              <dt>FreeAgent 版本</dt>
+              <dd>{environment?.server_version || "未知"}</dd>
+            </div>
+            <div>
+              <dt>构建提交</dt>
+              <dd>{environment?.server_commit?.slice(0, 12) || "未知"}</dd>
+            </div>
+          </dl>
+        )}
+        <SettingsFold
+          title={diagnosis ? "诊断命令" : "备份与恢复命令"}
+          summary={remote ? "服务器 SSH" : "本机终端"}
+        >
+          {!diagnosis && (
+            <p className="form-hint">
+              备份可在运行中取得一致快照。凭据和工作区分开保管，恢复使用新目录。
+            </p>
+          )}
+          <pre className="settings-output">
+            {diagnosis
+              ? "freeagent doctor\nfreeagent doctor --export <新诊断包.zip>\nfreeagent doctor --preflight --backup <已验证的备份目录>"
+              : "freeagent backup --out <新备份目录>\nfreeagent backup-verify --source <备份目录>\nfreeagent restore --source <备份目录> --data-dir <新数据目录>"}
+          </pre>
+        </SettingsFold>
         {diagnosis && (
           <p className="form-hint">
             更新前检查是观察结果。实际替换文件前仍需立即核对任务、待确认操作和备份，UNKNOWN

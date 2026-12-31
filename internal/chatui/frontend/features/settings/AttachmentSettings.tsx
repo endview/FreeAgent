@@ -7,10 +7,12 @@ import { clearFormDraft } from "@/lib/drafts";
 import { Button } from "@/components/ui/button";
 import {
   DraftStatus,
+  SettingsFold,
   Field,
   Loading,
   Result,
   useFormDraft,
+  useListWindow,
   useResource,
 } from "./shared";
 
@@ -56,6 +58,22 @@ function Editor({ initial }: { initial: Policy }) {
   const [files, setFiles] = useState<
     { ref: Attachment & { sha256: string }; state?: string }[] | null
   >(null);
+  const list = useListWindow(files?.length ?? 0);
+  const limits = numbers.map(([id, label, max]) => (
+    <Field key={id} label={label}>
+      <input
+        type="number"
+        required
+        min={1}
+        max={max}
+        step={1}
+        value={form[id]}
+        onChange={(event) =>
+          change({ ...form, [id]: Number(event.target.value) })
+        }
+      />
+    </Field>
+  ));
   async function read() {
     if (state.selected)
       setFiles(
@@ -66,9 +84,7 @@ function Editor({ initial }: { initial: Policy }) {
   }
   return (
     <>
-      <p className="settings-intro">
-        删除后无法通过历史链接恢复，请先备份。
-      </p>
+      <p className="settings-intro">删除后无法通过历史链接恢复，请先备份。</p>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -103,23 +119,13 @@ function Editor({ initial }: { initial: Policy }) {
               允许{label}
             </label>
           ))}
-          <div className="form-grid">
-            {numbers.map(([id, label, max]) => (
-              <Field key={id} label={label}>
-                <input
-                  type="number"
-                  required
-                  min={1}
-                  max={max}
-                  step={1}
-                  value={form[id]}
-                  onChange={(event) =>
-                    change({ ...form, [id]: Number(event.target.value) })
-                  }
-                />
-              </Field>
-            ))}
-          </div>
+          <div className="form-grid">{limits.slice(0, 3)}</div>
+          <SettingsFold
+            title="导出、图片与存储限制"
+            summary={`暂存 ${form.staging_hours} 小时`}
+          >
+            <div className="form-grid">{limits.slice(3)}</div>
+          </SettingsFold>
           <div className="settings-savebar">
             <DraftStatus dirty={dirty} busy={busy} />
             <Button type="submit">保存附件策略</Button>
@@ -159,8 +165,8 @@ function Editor({ initial }: { initial: Policy }) {
           读取附件
         </Button>
         {!state.selected && <p className="form-hint">先打开一个对话。</p>}
-        {files?.map((file) => (
-          <div className="setting-line" key={file.ref.id}>
+        {files?.slice(0, list.limit).map((file) => (
+          <div className="setting-line attachment-record" key={file.ref.id}>
             <span>
               {file.ref.name} · {(file.ref.bytes / 1024).toFixed(1)} KiB
             </span>
@@ -204,6 +210,7 @@ function Editor({ initial }: { initial: Policy }) {
             </Button>
           </div>
         ))}
+        {list.toggle}
       </section>
     </>
   );

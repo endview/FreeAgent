@@ -1,10 +1,19 @@
 import { clearFormDraft } from "@/lib/drafts";
 import { useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { useRuntime, loadEnvironment, notify } from "@/lib/store/runtime";
 import { ControlPreview } from "@/components/ControlPreview";
 import { Button } from "@/components/ui/button";
-import { Field, Loading, Result, useFormDraft, useResource } from "./shared";
+import {
+  Field,
+  Loading,
+  Result,
+  SettingsFold,
+  useFormDraft,
+  useListWindow,
+  useResource,
+} from "./shared";
 interface Rule {
   generation?: boolean;
   resource?: string;
@@ -27,7 +36,7 @@ interface Rule {
   max_delay_seconds: number;
 }
 interface Policy extends Record<string, unknown> {
-  next_slots?:Record<string,string>;
+  next_slots?: Record<string, string>;
   generation_enabled: Record<string, boolean>;
   sticker_limit: number;
   interval_ms: number;
@@ -109,8 +118,13 @@ function Editor({
     "delivery-policy",
     savedPolicy(initial),
   );
-  const { expected_revisions, next_slots: _nextSlots, ...argumentsPolicy } = policy;
-  const [selected, setSelected] = useState(0);
+  const {
+    expected_revisions,
+    next_slots: _nextSlots,
+    ...argumentsPolicy
+  } = policy;
+  const [selected, setSelected] = useState<number | null>(null);
+  const list = useListWindow(policy.rules.length);
   const [reloadBusy, setReloadBusy] = useState(false),
     [reloadError, setReloadError] = useState("");
   function update(index: number, patch: Partial<Rule>) {
@@ -123,27 +137,27 @@ function Editor({
   }
   return (
     <>
-      <p className="settings-intro">
-        主动投递默认关闭，需按目标单独授权。
-      </p>
-      {(
-        [
-          ["sticker_limit", "本轮贴纸选择上限", 1, 3],
-          ["interval_ms", "各部分最短间隔（毫秒）", 0, 2000],
-        ] as const
-      ).map(([field, label, min, max]) => (
-        <Field key={field} label={label}>
-          <input
-            type="number"
-            min={min}
-            max={max}
-            value={policy[field]}
-            onChange={(event) =>
-              change({ ...policy, [field]: Number(event.target.value) })
-            }
-          />
-        </Field>
-      ))}
+      <p className="settings-intro">主动投递默认关闭，需按目标单独授权。</p>
+      <div className="form-grid">
+        {(
+          [
+            ["sticker_limit", "本轮贴纸选择上限", 1, 3],
+            ["interval_ms", "各部分最短间隔（毫秒）", 0, 2000],
+          ] as const
+        ).map(([field, label, min, max]) => (
+          <Field key={field} label={label}>
+            <input
+              type="number"
+              min={min}
+              max={max}
+              value={policy[field]}
+              onChange={(event) =>
+                change({ ...policy, [field]: Number(event.target.value) })
+              }
+            />
+          </Field>
+        ))}
+      </div>
       <label className="check-line">
         <input
           type="checkbox"
@@ -201,62 +215,81 @@ function Editor({
             max_delay_seconds: 86400,
           };
           setSelected(policy.rules.length);
+          if (policy.rules.length >= 5) list.expand();
           change({ ...policy, rules: [...policy.rules, rule] });
         }}
       >
         新增跟进规则
       </Button>
-      {policy.rules.map((rule, index) => (
+      {policy.rules.slice(0, list.limit).map((rule, index) => (
         <details
-          key={rule.id}
+          className="settings-fold delivery-rule"
+          key={index}
           open={selected === index}
           onToggle={(event) => {
-            if (event.currentTarget.open) setSelected(index);
+            const open = event.currentTarget.open;
+            setSelected((current) =>
+              open ? index : current === index ? null : current,
+            );
           }}
         >
           <summary>
-            {rule.id} · {rule.enabled ? "开启" : "关闭"}
+            <ChevronRight size={16} aria-hidden="true" />
+            <span>{rule.id || "未命名规则"}</span>
+            <small>
+              {state.chats.find((c) => c.id === rule.conversation_id)?.title ||
+                rule.conversation_id ||
+                "未选对话"}{" "}
+              · 每日上限 {rule.daily_max} · {rule.enabled ? "开启" : "关闭"}
+            </small>
           </summary>
           {rule.generation && initial.next_slots?.[rule.id] && (
-            <p className="form-hint">下次计划 · {new Date(initial.next_slots[rule.id]).toLocaleString()}</p>
+            <p className="form-hint">
+              下次计划 ·{" "}
+              {new Date(initial.next_slots[rule.id]).toLocaleString()}
+            </p>
           )}
-          <Field label="规则标识">
-            <input
-              value={rule.id}
-              onChange={(event) => update(index, { id: event.target.value })}
-            />
-          </Field>
-          <Field label="扩展标识">
-            <input
-              value={rule.extension}
-              onChange={(event) =>
-                update(index, { extension: event.target.value })
-              }
-            />
-          </Field>
-          <Field label="目标对话">
-            <input
-              value={rule.conversation_id}
-              onChange={(event) =>
-                update(index, { conversation_id: event.target.value })
-              }
-            />
-            <Button
-              variant="outline"
-              disabled={!state.selected}
-              onClick={() => update(index, { conversation_id: state.selected })}
-            >
-              使用当前对话
-            </Button>
-          </Field>
-          <Field label="时区">
-            <input
-              value={rule.timezone}
-              onChange={(event) =>
-                update(index, { timezone: event.target.value })
-              }
-            />
-          </Field>
+          <div className="form-grid">
+            <Field label="规则标识">
+              <input
+                value={rule.id}
+                onChange={(event) => update(index, { id: event.target.value })}
+              />
+            </Field>
+            <Field label="扩展标识">
+              <input
+                value={rule.extension}
+                onChange={(event) =>
+                  update(index, { extension: event.target.value })
+                }
+              />
+            </Field>
+            <Field label="目标对话">
+              <input
+                value={rule.conversation_id}
+                onChange={(event) =>
+                  update(index, { conversation_id: event.target.value })
+                }
+              />
+              <Button
+                variant="outline"
+                disabled={!state.selected}
+                onClick={() =>
+                  update(index, { conversation_id: state.selected })
+                }
+              >
+                使用当前对话
+              </Button>
+            </Field>
+            <Field label="时区">
+              <input
+                value={rule.timezone}
+                onChange={(event) =>
+                  update(index, { timezone: event.target.value })
+                }
+              />
+            </Field>
+          </div>
           {extensions.some((x) => x.id === rule.extension) && (
             <label className="check-line">
               <input
@@ -360,43 +393,50 @@ function Editor({
               </Button>
             </>
           )}
-          <Field label="静默开始">
-            <input
-              type="time"
-              value={rule.quiet_start}
-              onChange={(event) =>
-                update(index, { quiet_start: event.target.value })
-              }
-            />
-          </Field>
-          <Field label="静默结束">
-            <input
-              type="time"
-              value={rule.quiet_end}
-              onChange={(event) =>
-                update(index, { quiet_end: event.target.value })
-              }
-            />
-          </Field>
-          {(
-            [
-              ["daily_max", "目标每日上限", 1, 24],
-              ["cooldown_hours", "目标冷却（小时）", 1, 168],
-              ["max_delay_seconds", "最长预约间隔（秒）", 1, 604800],
-            ] as const
-          ).map(([field, label, min, max]) => (
-            <Field key={field} label={label}>
-              <input
-                type="number"
-                min={min}
-                max={max}
-                value={rule[field]}
-                onChange={(event) =>
-                  update(index, { [field]: Number(event.target.value) })
-                }
-              />
-            </Field>
-          ))}
+          <SettingsFold
+            title="静默与频率"
+            summary={`${rule.quiet_start} 至 ${rule.quiet_end} · 冷却 ${rule.cooldown_hours} 小时`}
+          >
+            <div className="form-grid">
+              <Field label="静默开始">
+                <input
+                  type="time"
+                  value={rule.quiet_start}
+                  onChange={(event) =>
+                    update(index, { quiet_start: event.target.value })
+                  }
+                />
+              </Field>
+              <Field label="静默结束">
+                <input
+                  type="time"
+                  value={rule.quiet_end}
+                  onChange={(event) =>
+                    update(index, { quiet_end: event.target.value })
+                  }
+                />
+              </Field>
+              {(
+                [
+                  ["daily_max", "目标每日上限", 1, 24],
+                  ["cooldown_hours", "目标冷却（小时）", 1, 168],
+                  ["max_delay_seconds", "最长预约间隔（秒）", 1, 604800],
+                ] as const
+              ).map(([field, label, min, max]) => (
+                <Field key={field} label={label}>
+                  <input
+                    type="number"
+                    min={min}
+                    max={max}
+                    value={rule[field]}
+                    onChange={(event) =>
+                      update(index, { [field]: Number(event.target.value) })
+                    }
+                  />
+                </Field>
+              ))}
+            </div>
+          </SettingsFold>
           {(
             [
               ["enabled", "启用规则"],
@@ -417,17 +457,19 @@ function Editor({
           ))}
           <Button
             variant="ghost"
-            onClick={() =>
+            onClick={() => {
+              setSelected(null);
               change({
                 ...policy,
                 rules: policy.rules.filter((_, i) => i !== index),
-              })
-            }
+              });
+            }}
           >
             删除此规则
           </Button>
         </details>
       ))}
+      {list.toggle}
       <details>
         <summary>主动记录与只生成预览</summary>
         <Button variant="ghost" onClick={() => void records.reload()}>
@@ -438,9 +480,25 @@ function Editor({
           .map((o) => (
             <details key={o.id}>
               <summary>
-                {o.state==="queued"?(Date.parse(o.not_before)>Date.now()?"等待触发":"等待执行位"):
-                  ({generating:"执行中",generated:"待投递",delivery_queued:"待投递",delivered:"已送达",skipped:"已跳过",cancelled:"已取消",unknown:"结果待核实",failed:"失败",previewed:"已预览"} as Record<string,string>)[o.state]||o.state}
-                {" · "}{o.delivery_state || new Date(o.not_before).toLocaleString()}
+                {o.state === "queued"
+                  ? Date.parse(o.not_before) > Date.now()
+                    ? "等待触发"
+                    : "等待执行位"
+                  : (
+                      {
+                        generating: "执行中",
+                        generated: "待投递",
+                        delivery_queued: "待投递",
+                        delivered: "已送达",
+                        skipped: "已跳过",
+                        cancelled: "已取消",
+                        unknown: "结果待核实",
+                        failed: "失败",
+                        previewed: "已预览",
+                      } as Record<string, string>
+                    )[o.state] || o.state}
+                {" · "}
+                {o.delivery_state || new Date(o.not_before).toLocaleString()}
               </summary>
               <p>{o.reason}</p>
               {o.text && <p>{o.text}</p>}

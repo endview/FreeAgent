@@ -3,6 +3,187 @@ const { chromium } = require("playwright");
 const fs = require("node:fs"),
   path = require("node:path"),
   assert = require("node:assert/strict");
+
+// Only this page sees the synthetic fleet. The following tests use the live fixture.
+async function overview(browser, url, artifacts) {
+  const p = await browser.newPage({ colorScheme: "dark" });
+  p.setDefaultTimeout(7000);
+  const connections = [
+    "qq",
+    "telegram",
+    "weixin",
+    "lark",
+    "telegram",
+    "qq",
+  ].map((source, i) => ({
+    source,
+    id: source + "-" + ["main", "main", "main", "team", "alerts", "lab"][i],
+    application_id: String(2001 + i),
+    enabled: i !== 5,
+    credential: "fixture-" + i,
+  }));
+  const health = connections.map(({ id, enabled }, i) => ({
+    id,
+    running: enabled && i !== 4,
+    online: enabled && i !== 4,
+    diagnostic:
+      i === 4
+        ? { problem: "auth_failed" }
+        : i === 0
+          ? {}
+          : { last_delivery: "2026-12-31T10:28:00Z", delivery_state: "sent" },
+  }));
+  const bindings = Object.fromEntries(
+    connections.slice(0, 3).map(({ id }, i) => [
+      id,
+      [
+        {
+          space_id: "sample-" + i,
+          chat_id: "chat-" + i,
+          title: ["产品讨论", "日常助手", "研发小组"][i],
+          kind: "group",
+        },
+      ],
+    ]),
+  );
+  await p.route("**/api/channels", (r) =>
+    r.fulfill({
+      json: {
+        config: { connections },
+        connections: health,
+        expected_revisions: {},
+      },
+    }),
+  );
+  await p.route("**/api/channels?status=1", (r) =>
+    r.fulfill({ json: { connections: health, bindings } }),
+  );
+  await p.goto(url);
+  const rows = p.locator(".ch-account:visible");
+  await p.getByText("研发小组", { exact: true }).waitFor();
+  assert.equal(await rows.count(), 6);
+  assert.match(await rows.first().innerText(), /telegram-alerts/);
+  assert.equal(await rows.getByRole("button", { name: "打开会话" }).count(), 3);
+  assert.equal(await p.locator(".channel-search:visible").count(), 0);
+  assert.equal(
+    await p
+      .locator(
+        ".ch-live:visible, #credential-editor:visible, #channel-add:visible",
+      )
+      .count(),
+    0,
+  );
+  for (const width of [2560, 1920, 1440, 768, 390, 320]) {
+    await p.setViewportSize({ width, height: 844 });
+    const area = p.locator(".settings-detail");
+    if (width > 760) {
+      const title = await area.locator(".settings-heading").boundingBox();
+      const crumb = await p
+        .locator(".workspace-header .breadcrumb")
+        .boundingBox();
+      assert(
+        Math.abs(title.x - crumb.x) < 2,
+        "misaligned heading: " + width + " " + title.x + " vs " + crumb.x,
+      );
+      assert(
+        title.width > (await area.boundingBox()).width - 80,
+        "unused channel width",
+      );
+    }
+    assert(
+      await area.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      "channel overflow: " + width,
+    );
+    await p.screenshot({
+      path: path.join(artifacts, "overview-" + width + ".png"),
+    });
+  }
+  await p.getByRole("button", { name: "搜索和筛选渠道" }).click();
+  for (const [filter, count] of [
+    ["在线", 4],
+    ["异常", 1],
+    ["待配对", 2],
+    ["已停用", 1],
+    ["全部", 6],
+  ]) {
+    await p
+      .locator(".channel-filters button")
+      .filter({ hasText: filter })
+      .click();
+    assert.equal(await rows.count(), count, filter);
+  }
+  const field = p.getByLabel("搜索渠道、账号或连接 ID");
+  await field.fill("研发小组");
+  assert.equal(await rows.count(), 1);
+  await rows.first().getByRole("button", { name: "更多", exact: true }).click();
+  await field.fill("未找到");
+  await p.locator(".channel-empty").waitFor();
+  await field.fill("");
+  await p.getByRole("button", { name: /飞书/ }).click();
+  assert.equal(await p.locator(".ch-live:visible").count(), 1);
+  await p.unroute("**/api/channels");
+  const mainAccounts = [
+    connections[0],
+    connections[2],
+    connections[3],
+    connections[1],
+  ];
+  const chats = ["个人助理", "日常记录", "产品讨论组", "项目通知"];
+  for (const [i, conn] of mainAccounts.entries()) {
+    bindings[conn.id] = [
+      {
+        space_id: "s" + i,
+        chat_id: "chat" + i,
+        title: chats[i],
+        kind: i > 1 ? "group" : "private",
+      },
+    ];
+  }
+  await p.route("**/api/channels", (r) =>
+    r.fulfill({
+      json: {
+        config: { connections: mainAccounts },
+        connections: health,
+        expected_revisions: {},
+      },
+    }),
+  );
+  await p.goto("about:blank");
+  await p.goto(url);
+  await p.getByText("个人助理", { exact: true }).waitFor();
+  assert.equal(await rows.count(), 4);
+  assert.equal(await p.locator(".ch-live:visible").count(), 0);
+  assert.equal(
+    await p.getByRole("button", { name: "打开会话", exact: true }).count(),
+    4,
+  );
+  for (const width of [1920, 1440, 390, 320]) {
+    await p.setViewportSize({ width, height: 900 });
+    const actions = p.locator(".channel-actions");
+    assert(
+      await actions.evaluate((el) => el.offsetHeight < 65),
+      "action bar wrapped: " + width,
+    );
+    await p.screenshot({
+      path: path.join(artifacts, "channel-a-" + width + ".png"),
+    });
+  }
+  bindings[mainAccounts[0].id].push({
+    space_id: "sample-2",
+    chat_id: "chat-2",
+    title: "第二个聊天",
+    kind: "group",
+  });
+  await p.reload();
+  const qq = p.locator(".ch-account").filter({ hasText: "QQ 官方机器人" });
+  await qq.getByRole("button", { name: "查看会话", exact: true }).click();
+  assert.equal(
+    await qq.getByRole("button", { name: "打开会话", exact: true }).count(),
+    2,
+  );
+  await p.close();
+}
+
 (async () => {
   const root = process.env.FREEAGENT_UI_TEST_ROOT,
     artifacts = process.env.FREEAGENT_UI_ARTIFACTS;
@@ -99,8 +280,24 @@ const fs = require("node:fs"),
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   try {
+    await overview(
+      browser,
+      info.origin + "/?view=settings&section=channels#key=" + key,
+      artifacts,
+    );
     await page.goto(
       info.origin + "/?view=settings&section=channels#key=" + key,
+    );
+    const channelOverview = page.locator(".channel-overview");
+    const summary = channelOverview.getByRole("button", {
+      name: /Telegram.*fixture/,
+    });
+    await summary.waitFor();
+    assert.equal(await summary.getAttribute("aria-expanded"), "false");
+    await summary.click();
+    assert.equal(
+      await page.locator(".channel-account-list .ch-account").count(),
+      1,
     );
     await page.getByText("接收与投递诊断", { exact: true }).click();
     await page.getByText("聊天 -100", { exact: true }).click();
@@ -133,6 +330,7 @@ const fs = require("node:fs"),
           .textContent()
       ).includes("不会授予工具权限"),
     );
+    await page.getByText("Telegram 管理", { exact: true }).click();
     const confirmers = page.getByRole("textbox", {
       name: "设置确认人员（每行一个 TG 数字用户 ID）",
       exact: true,
@@ -174,9 +372,9 @@ const fs = require("node:fs"),
       .waitFor();
     assert.equal(await confirmers.inputValue(), "7");
     await page.getByText("群回复与背景", { exact: true }).click();
-    const groupPanel = page.locator("details").filter({
-      has: page.locator("summary").getByText("群回复与背景", { exact: true }),
-    });
+    const groupPanel = page
+      .getByText("群回复与背景", { exact: true })
+      .locator("xpath=ancestor::details[1]");
     const replyAll = groupPanel.getByRole("checkbox").nth(0),
       background = groupPanel.getByRole("checkbox").nth(1);
     assert.equal(await replyAll.isChecked(), false);
@@ -272,6 +470,9 @@ const fs = require("node:fs"),
     const spaceSection = page.locator("section.settings-section").filter({
       has: page.getByRole("heading", { name: "Telegram -100", exact: true }),
     });
+    await spaceSection
+      .getByRole("button", { name: "Telegram -100", exact: true })
+      .click();
     const defaultPanel = spaceSection.locator("details").filter({
       has: page.getByText("新会话的默认能力", { exact: true }),
     });

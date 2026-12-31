@@ -172,7 +172,7 @@ func DecodeLarkEvent(raw []byte, app, bot string) (LarkEvent, bool) {
 			} `json:"context"`
 		} `json:"event"`
 	}
-	if len(raw) > 1<<20 || json.Unmarshal(raw, &wire) != nil || wire.Header.App != app || !validID(wire.Header.Tenant) {
+	if len(raw) > 1<<20 || json.Unmarshal(raw, &wire) != nil || wire.Header.App != app || !validID(wire.Header.Tenant) || strings.Contains(wire.Header.Tenant, ":") {
 		return LarkEvent{}, false
 	}
 	e := LarkEvent{App: app, Tenant: wire.Header.Tenant}

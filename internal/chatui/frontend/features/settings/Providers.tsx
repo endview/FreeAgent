@@ -18,6 +18,7 @@ import { clearFormDraft } from "@/lib/drafts";
 import { ControlPreview } from "@/components/ControlPreview";
 import { Button } from "@/components/ui/button";
 import { Choice, Toggle } from "@/components/Choice";
+import { useResourceList } from "./ResourceList";
 import {
   DraftStatus,
   Field,
@@ -72,6 +73,22 @@ let lastSelected = "";
 
 export default function Providers({ onUseModel }: { onUseModel: () => void }) {
   const resource = useResource<Keys>("keys");
+  const env = useRuntime().environment;
+  const models = Object.values(env?.models ?? {});
+  const list = useResourceList(
+    resource.value?.profiles ?? [],
+    "Provider 或模型",
+    (p) =>
+      [
+        p.name,
+        p.protocol,
+        ...models.filter((m) => m.key === p.id).map((m) => m.model),
+      ].join(" "),
+    [
+      ["已启用", (p) => !!env?.providers?.[p.id]],
+      ["需补凭据", (p) => !!p.needs_reentry],
+    ],
+  );
   const [selected, setSelected] = useState(lastSelected);
   function choose(id: string) {
     lastSelected = id;
@@ -81,23 +98,41 @@ export default function Providers({ onUseModel }: { onUseModel: () => void }) {
   const profile = resource.value.profiles.find((item) => item.id === selected);
   return (
     <>
+      {list.controls}
       <div
         className={`providers-layout ${!resource.value.profiles.length ? "resource-empty" : ""}`}
       >
         <nav className="provider-list" aria-label="Provider 配置">
-          <strong className="resource-heading">Provider <span>{resource.value.profiles.length}</span></strong>
-          {resource.value.profiles.map((item) => (
+          <strong className="resource-heading">
+            Provider <span>{resource.value.profiles.length}</span>
+          </strong>
+          {list.rows.map((item) => (
             <button
               key={item.id}
               className={selected === item.id ? "selected" : ""}
               aria-current={selected === item.id ? "true" : undefined}
-              onClick={() => {if (selected === item.id || allowProviderExit()) choose(item.id)}}
+              onClick={() => {
+                if (selected === item.id || allowProviderExit())
+                  choose(item.id);
+              }}
             >
               <strong>{item.name}</strong>
-              <small>{item.base_url}</small>
+              <small
+                className="provider-address"
+                title={item.base_url}
+                data-tone={item.needs_reentry ? "warning" : undefined}
+              >
+                {item.needs_reentry ? "需补凭据" : item.base_url}
+              </small>
             </button>
           ))}
-          <Button variant="outline" aria-pressed={!profile} onClick={() => {if (!profile || allowProviderExit()) choose("")}}>
+          <Button
+            variant="outline"
+            aria-pressed={!profile}
+            onClick={() => {
+              if (!profile || allowProviderExit()) choose("");
+            }}
+          >
             <Plus size={15} />
             新增 Provider
           </Button>
@@ -111,6 +146,7 @@ export default function Providers({ onUseModel }: { onUseModel: () => void }) {
           onUseModel={onUseModel}
           onSaved={async (id) => {
             await resource.reload();
+            list.reset();
             choose(id);
           }}
         />
@@ -154,9 +190,15 @@ function ProviderEditor({
   useEffect(() => {
     if (!secret) return;
     markProviderSecret(true);
-    const warn = (e: BeforeUnloadEvent) => {e.preventDefault(); e.returnValue = true};
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
     window.addEventListener("beforeunload", warn);
-    return () => {markProviderSecret(false); window.removeEventListener("beforeunload", warn)};
+    return () => {
+      markProviderSecret(false);
+      window.removeEventListener("beforeunload", warn);
+    };
   }, [Boolean(secret)]);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -395,7 +437,8 @@ function ProviderEditor({
             {profile && (
               <button
                 type="button"
-                title="删除 Provider" aria-label="删除 Provider"
+                title="删除 Provider"
+                aria-label="删除 Provider"
                 onClick={removeProvider}
               >
                 <Trash2 size={16} />
@@ -431,9 +474,7 @@ function ProviderEditor({
             <div className="setting-line">
               <span>
                 启用此 Provider
-                <small className="form-hint">
-                  即时生效
-                </small>
+                <small className="form-hint">即时生效</small>
               </span>
               <Toggle
                 label="启用此 Provider"
@@ -519,14 +560,17 @@ function ProviderEditor({
               无需 Key（仅回环服务）
             </label>
           )}
-          <details className="provider-notes" open={Boolean(form.note)}><summary>备注</summary><Field label="备注">
-            <textarea
-              rows={2}
-              maxLength={200}
-              value={form.note}
-              onChange={(event) => field("note", event.target.value)}
-            />
-          </Field></details>
+          <details className="provider-notes" open={Boolean(form.note)}>
+            <summary>备注</summary>
+            <Field label="备注">
+              <textarea
+                rows={2}
+                maxLength={200}
+                value={form.note}
+                onChange={(event) => field("note", event.target.value)}
+              />
+            </Field>
+          </details>
           {firstModelSetup && (
             <div className="form-grid">
               <Field label="首个模型">
@@ -641,7 +685,8 @@ function ProviderEditor({
             <h2>模型</h2>
             {profile && (
               <button
-                title="重新获取模型" aria-label="重新获取模型"
+                title="重新获取模型"
+                aria-label="重新获取模型"
                 disabled={busy}
                 onClick={() =>
                   void perform(async () => {
@@ -725,9 +770,7 @@ function ProviderEditor({
               ))}
           </ul>
           {!profile && (
-            <p className="form-hint">
-              保存 Provider 后可添加模型。
-            </p>
+            <p className="form-hint">保存 Provider 后可添加模型。</p>
           )}
           {recommendations.length > 0 && (
             <div className="inline-form">
@@ -901,9 +944,7 @@ function ModelOptions({
           </Button>
         </p>
       )}
-      <p className="form-hint">
-        能力声明未经服务商验证。
-      </p>
+      <p className="form-hint">能力声明未经服务商验证。</p>
       <div className="form-grid">
         {(
           [

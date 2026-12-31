@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -15,20 +16,39 @@ import (
 	"github.com/endview/freeagent/internal/channelwire"
 )
 
-func runLark(parent context.Context, c *Client, key channelwire.Credential) (result error) {
-	parts := strings.SplitN(c.Bootstrap.Connection.ApplicationID, ":", 2)
-	if len(parts) != 2 {
-		return errors.New("channel: Lark requires an explicit app:tenant binding")
+func runLark(parent context.Context, c *Client, key channelwire.Credential, stateDir string) (result error) {
+	identity := c.Bootstrap.Connection.ApplicationID
+	app, tenant, explicit := strings.Cut(identity, ":")
+	if app == "" || explicit && (tenant == "" || strings.Contains(tenant, ":")) {
+		return errors.New("channel: invalid Lark app or tenant")
 	}
-	api, err := channels.NewLarkAPI(key.BaseURL, parts[0], key.Secret, nil)
+	api, err := channels.NewLarkAPI(key.BaseURL, app, key.Secret, nil)
 	key.Secret = ""
 	if err != nil {
 		return err
 	}
 	bot, err := api.BotOpenID(parent)
 	if err != nil {
+		var failure *channels.APIError
+		if errors.As(err, &failure) && failure.Platform == "lark" && failure.Code == 11205 {
+			c.report(parent, "lark_bot_missing")
+			return errors.New("channel: Lark app has no bot (11205)")
+		}
 		c.report(parent, "auth_failed")
 		return errors.New("channel: Lark identity unavailable")
+	}
+	// Internal apps need only App ID and App Secret. Bind the first trusted
+	// WebSocket tenant across restarts; never learn it from user text.
+	var pin cursor
+	var pinPath string
+	if !explicit {
+		pinPath = filepath.Join(stateDir, "lark-"+app+".tenant.json")
+		pin, err = loadCursor(pinPath, c.Bootstrap)
+		if err != nil {
+			c.report(parent, "cursor_failed")
+			return err
+		}
+		tenant = pin.LarkTenant
 	}
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -79,16 +99,23 @@ func runLark(parent context.Context, c *Client, key channelwire.Credential) (res
 	for ctx.Err() == nil {
 		api.OnConnected = func() { c.report(ctx, "connected") }
 		err = api.Listen(ctx, func(raw []byte) (any, error) {
-			e, ok := channels.DecodeLarkEvent(raw, parts[0], bot)
+			e, ok := channels.DecodeLarkEvent(raw, app, bot)
 			if !ok {
 				return map[string]string{"status": "ignored"}, nil
 			}
-			if e.Tenant != parts[1] {
+			if !explicit && tenant == "" {
+				pin.LarkTenant = e.Tenant
+				if err := saveCursor(pinPath, pin); err != nil {
+					c.report(ctx, "cursor_failed")
+					return nil, err
+				}
+				tenant = e.Tenant
+			}
+			if e.Tenant != tenant {
 				return nil, errors.New("channel: Lark tenant does not match this connection")
 			}
-			event := channelwire.Event{ID: e.Message + "/" + e.Callback, Target: channelwire.Target{Source: "lark", ApplicationID: e.App + ":" + e.Tenant, ChatID: e.Chat}, Person: e.Person, Message: e.Message, Kind: e.Kind, Text: e.Text, Trigger: e.Trigger, Callback: e.Callback, CallbackMessage: e.CallbackMessage, Media: e.Media, ReplyTo: e.ReplyTo}
+			event := channelwire.Event{ID: e.Message, Target: channelwire.Target{Source: "lark", ApplicationID: identity, ChatID: e.Chat}, Person: e.Person, Message: e.Message, Kind: e.Kind, Text: e.Text, Trigger: e.Trigger, Callback: e.Callback, CallbackMessage: e.CallbackMessage, Media: e.Media, ReplyTo: e.ReplyTo}
 			// ID must remain one opaque part in the Core protocol.
-			event.ID = e.Message
 			if e.Callback != "" {
 				event.ID = e.Callback
 			}

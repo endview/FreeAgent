@@ -56,6 +56,7 @@ const fs = require("node:fs"),
     await btn("进入工作台").click();
     await btn("讨论室").waitFor();
     await p.goto(origin + "/?view=settings&section=channels");
+    await p.getByRole("button", { name: /微信 ClawBot/ }).click();
     await btn("生成配对码").click();
     await btn("复制配对命令").click();
     const command = await p.evaluate(() => window.lastCopy);
@@ -94,6 +95,8 @@ const fs = require("node:fs"),
     });
     await btn("打开会话").waitFor();
     await p.locator(".ch-command").waitFor({ state: "detached" });
+    await btn("收起").click();
+    await btn("打开会话").waitFor();
     if (shot)
       await p.screenshot({ path: path.join(shot, "paired-mobile.png") });
     await btn("打开会话").click();

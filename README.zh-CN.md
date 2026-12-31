@@ -7,7 +7,7 @@
 <p align="center"><strong>在一个对话里读文件、查资料、写报告。需要第二份意见时，让两位助手并行核对。</strong></p>
 
 <p align="center">
-  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.2.0-dev.16"><img src="docs/showcase/preview.svg" alt="FreeAgent v9.2.0-dev.16"></a>
+  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.2.0-dev.17"><img src="docs/showcase/preview.svg" alt="FreeAgent v9.2.0-dev.17"></a>
   <a href="https://github.com/endview/FreeAgent/releases"><img src="docs/showcase/platforms.svg" alt="Windows x64, Linux x64"></a>
   <a href="LICENSE"><img src="docs/showcase/license.svg" alt="AGPL-3.0-only"></a>
 </p>
@@ -108,7 +108,7 @@ Agent 是负责工作的助手，Core 是它们共用的运行环境。一个 Co
 
 ## 下载与升级
 
-[Windows x64](https://github.com/endview/FreeAgent/releases/download/v9.2.0-dev.16/FreeAgent-v9.2.0-dev.16-windows-amd64-portable.zip) · [Linux x64](https://github.com/endview/FreeAgent/releases/download/v9.2.0-dev.16/FreeAgent-v9.2.0-dev.16-linux-amd64-portable.tar.gz) · [查看源码](https://github.com/endview/FreeAgent/tree/v9.2.0-dev.16) · [发布记录](https://github.com/endview/FreeAgent/releases)
+[Windows x64](https://github.com/endview/FreeAgent/releases/download/v9.2.0-dev.17/FreeAgent-v9.2.0-dev.17-windows-amd64-portable.zip) · [Linux x64](https://github.com/endview/FreeAgent/releases/download/v9.2.0-dev.17/FreeAgent-v9.2.0-dev.17-linux-amd64-portable.tar.gz) · [查看源码](https://github.com/endview/FreeAgent/tree/v9.2.0-dev.17) · [发布记录](https://github.com/endview/FreeAgent/releases)
 
 便携包未签名，下载后请核对发布页的 `SHA256SUMS.txt`。
 

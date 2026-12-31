@@ -3,6 +3,7 @@ import { api } from "@/lib/api/client";
 import { loadSnapshot, useRuntime } from "@/lib/store/runtime";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/Choice";
+import { useResourceList } from "./ResourceList";
 import { Field, Loading, Result, useFormDraft, useResource } from "./shared";
 
 interface Command {
@@ -21,6 +22,19 @@ interface Command {
   output_gap: boolean;
   encoding_loss?: boolean;
 }
+const active = (item: Command) => ["running", "stopping"].includes(item.state);
+const states: Record<string, string> = {
+  running: "运行中",
+  stopping: "停止中",
+  stopped: "已停止",
+  completed: "已完成",
+  timed_out: "已超时",
+  failed: "失败",
+  unknown: "结果未知",
+};
+const attention = (item: Command) =>
+  ["failed", "unknown", "timed_out"].includes(item.state);
+
 export default function CommandSessions() {
   const state = useRuntime();
   const resource = useResource<Command[]>("attach/commands");
@@ -37,10 +51,20 @@ export default function CommandSessions() {
     [result, setResult] = useState("");
   const [output, setOutput] = useState<Command | null>(null),
     [extendSeconds, setExtendSeconds] = useState(600);
-  const running = Boolean(
-    resource.value?.some((item) =>
-      ["running", "stopping"].includes(item.state),
-    ),
+  const running = Boolean(resource.value?.some(active));
+  const list = useResourceList(
+    resource.value ?? [],
+    "命令或路径",
+    (item) =>
+      [item.receipt.path, item.mode, states[item.state], item.state].join(" "),
+    [
+      ["进行中", active],
+      ["服务", (item) => item.mode === "service"],
+      ["需处理", attention],
+    ],
+  );
+  const sorted = [...list.rows].sort(
+    (a, b) => Number(active(b)) - Number(active(a)),
   );
   useEffect(() => {
     if (!running) return;
@@ -76,14 +100,20 @@ export default function CommandSessions() {
       <p className="settings-intro">
         停止请求不会撤销已执行的操作，未决记录保留。
       </p>
+      {list.controls}
       {resource.value ? (
         <div className="command-session-list">
           {resource.value.length ? (
-            resource.value.map((item) => (
+            sorted.map((item) => (
               <article className="settings-section" key={item.id}>
                 <div className="section-title">
                   <h2>{item.receipt.path || item.mode}</h2>
-                  <span>{item.state}</span>
+                  <span
+                    data-active={active(item)}
+                    data-warning={attention(item)}
+                  >
+                    {states[item.state] || item.state}
+                  </span>
                 </div>
                 <p className="form-hint">
                   {item.mode === "service"
@@ -112,7 +142,7 @@ export default function CommandSessions() {
                   >
                     查看输出
                   </Button>
-                  {["running", "stopping"].includes(item.state) && (
+                  {active(item) && (
                     <Button
                       variant="ghost"
                       disabled={busy}
@@ -174,15 +204,19 @@ export default function CommandSessions() {
       ) : (
         <Loading error={resource.error} />
       )}
-      <Field label="服务延长秒数">
-        <input
-          type="number"
-          min={1}
-          max={28800}
-          value={extendSeconds}
-          onChange={(event) => setExtendSeconds(Number(event.target.value))}
-        />
-      </Field>
+      {resource.value?.some(
+        (item) => item.state === "running" && item.mode === "service",
+      ) && (
+        <Field label="服务延长秒数">
+          <input
+            type="number"
+            min={1}
+            max={28800}
+            value={extendSeconds}
+            onChange={(event) => setExtendSeconds(Number(event.target.value))}
+          />
+        </Field>
+      )}
       {output && (
         <section className="settings-section">
           <h2>命令输出</h2>
@@ -212,110 +246,117 @@ export default function CommandSessions() {
           </Button>
         </section>
       )}
-      <form
-        className="settings-section"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!state.selected) {
-            setError("请先打开一个对话，命令会绑定到该对话的权限。");
-            return;
-          }
-          if (
-            !window.confirm(
-              "按以下程序、参数和工作目录启动命令？将使用当前对话权限。",
-            )
-          )
-            return;
-          void perform(async () => {
-            await api("attach/commands", {
-              action: "start",
-              conversation_id: state.selected,
-              request_key: crypto.randomUUID(),
-              arguments: {
-                command: form.program,
-                args: form.args === "" ? [] : form.args.split("\n"),
-                cwd: form.cwd,
-                background: true,
-                ...(form.mode === "service"
-                  ? {
-                      mode: "service",
-                      duration_seconds: form.seconds,
-                      ready_text: form.ready,
-                    }
-                  : {}),
-              },
-            });
-            setResult("命令请求已提交，实际状态见记录。");
-          });
-        }}
+      <details
+        className="settings-section command-launch"
+        open={!!form.program || resource.value?.length === 0}
       >
-        <h2>手动启动命令</h2>
-        <fieldset disabled={busy}>
-          <Field label="程序">
-            <input
-              required
-              value={form.program}
-              onChange={(event) =>
-                change({ ...form, program: event.target.value })
-              }
-            />
-          </Field>
-          <Field label="参数（每行一个，保留空参数）">
-            <textarea
-              rows={3}
-              value={form.args}
-              onChange={(event) =>
-                change({ ...form, args: event.target.value })
-              }
-            />
-          </Field>
-          <Field label="工作目录">
-            <input
-              required
-              value={form.cwd}
-              onChange={(event) => change({ ...form, cwd: event.target.value })}
-            />
-          </Field>
-          <Field label="运行方式">
-            <Choice
-              label="运行方式"
-              value={form.mode}
-              options={[
-                ["process", "后台进程"],
-                ["service", "有限期服务"],
-              ]}
-              onChange={(mode) => change({ ...form, mode })}
-            />
-          </Field>
-          {form.mode === "service" && (
-            <>
-              <Field label="服务秒数">
-                <input
-                  type="number"
-                  min={1}
-                  max={28800}
-                  required
-                  value={form.seconds}
-                  onChange={(event) =>
-                    change({ ...form, seconds: Number(event.target.value) })
-                  }
-                />
-              </Field>
-              <Field label="就绪文本">
-                <input
-                  value={form.ready}
-                  onChange={(event) =>
-                    change({ ...form, ready: event.target.value })
-                  }
-                />
-              </Field>
-            </>
-          )}
-          <Button type="submit" disabled={!state.selected}>
-            启动命令
-          </Button>
-        </fieldset>
-      </form>
+        <summary>手动启动命令</summary>
+        <form
+          className="settings-section"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!state.selected) {
+              setError("请先打开一个对话，命令会绑定到该对话的权限。");
+              return;
+            }
+            if (
+              !window.confirm(
+                "按以下程序、参数和工作目录启动命令？将使用当前对话权限。",
+              )
+            )
+              return;
+            void perform(async () => {
+              await api("attach/commands", {
+                action: "start",
+                conversation_id: state.selected,
+                request_key: crypto.randomUUID(),
+                arguments: {
+                  command: form.program,
+                  args: form.args === "" ? [] : form.args.split("\n"),
+                  cwd: form.cwd,
+                  background: true,
+                  ...(form.mode === "service"
+                    ? {
+                        mode: "service",
+                        duration_seconds: form.seconds,
+                        ready_text: form.ready,
+                      }
+                    : {}),
+                },
+              });
+              setResult("命令请求已提交，实际状态见记录。");
+            });
+          }}
+        >
+          <fieldset disabled={busy}>
+            <Field label="程序">
+              <input
+                required
+                value={form.program}
+                onChange={(event) =>
+                  change({ ...form, program: event.target.value })
+                }
+              />
+            </Field>
+            <Field label="参数（每行一个，保留空参数）">
+              <textarea
+                rows={3}
+                value={form.args}
+                onChange={(event) =>
+                  change({ ...form, args: event.target.value })
+                }
+              />
+            </Field>
+            <Field label="工作目录">
+              <input
+                required
+                value={form.cwd}
+                onChange={(event) =>
+                  change({ ...form, cwd: event.target.value })
+                }
+              />
+            </Field>
+            <Field label="运行方式">
+              <Choice
+                label="运行方式"
+                value={form.mode}
+                options={[
+                  ["process", "后台进程"],
+                  ["service", "有限期服务"],
+                ]}
+                onChange={(mode) => change({ ...form, mode })}
+              />
+            </Field>
+            {form.mode === "service" && (
+              <>
+                <Field label="服务秒数">
+                  <input
+                    type="number"
+                    min={1}
+                    max={28800}
+                    required
+                    value={form.seconds}
+                    onChange={(event) =>
+                      change({ ...form, seconds: Number(event.target.value) })
+                    }
+                  />
+                </Field>
+                <Field label="就绪文本">
+                  <input
+                    value={form.ready}
+                    onChange={(event) =>
+                      change({ ...form, ready: event.target.value })
+                    }
+                  />
+                </Field>
+              </>
+            )}
+            <Button type="submit" disabled={!state.selected}>
+              启动命令
+            </Button>
+          </fieldset>
+        </form>
+      </details>
       <Result error={error} text={result} />
     </>
   );

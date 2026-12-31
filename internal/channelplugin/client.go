@@ -145,6 +145,7 @@ func (c *Client) Activities(ctx context.Context) ([]channelwire.Activity, error)
 }
 
 type cursor struct {
+	LarkTenant  string `json:"lark_tenant,omitempty"`
 	Weixin      string `json:"weixin,omitempty"`
 	Cutover     string `json:"cutover,omitempty"`
 	DropState   string `json:"drop_state,omitempty"`
@@ -262,7 +263,11 @@ func Run(ctx context.Context, bootstrap channelwire.Bootstrap, stateDir string) 
 		c.report(ctx, "auth_failed")
 		return err
 	}
-	lock, err := claimConnection(bootstrap.Connection.Source, bootstrap.Connection.ApplicationID)
+	application := bootstrap.Connection.ApplicationID
+	if bootstrap.Connection.Source == "lark" {
+		application, _, _ = strings.Cut(application, ":")
+	}
+	lock, err := claimConnection(bootstrap.Connection.Source, application)
 	if err != nil {
 		c.report(ctx, "account_busy")
 		return err
@@ -275,7 +280,7 @@ func Run(ctx context.Context, bootstrap channelwire.Bootstrap, stateDir string) 
 		if err := c.RegisterCapabilities(ctx); err != nil {
 			return err
 		}
-		return runLark(ctx, c, credential)
+		return runLark(ctx, c, credential, stateDir)
 	case "weixin":
 		if err := c.RegisterCapabilities(ctx); err != nil {
 			return err

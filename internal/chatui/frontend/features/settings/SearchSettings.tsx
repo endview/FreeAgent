@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/Choice";
@@ -11,6 +11,7 @@ import {
   Loading,
   Result,
   useFormDraft,
+  useListWindow,
   useResource,
 } from "./shared";
 
@@ -124,6 +125,20 @@ function Editor({
   const [creatingKey, setCreatingKey] = useState(false);
   const connections = form.connections || {};
   const firstConnection = !Object.keys(connections).length;
+  const availableKeys = new Set(
+    profiles.filter((p) => !p.needs_reentry).map((p) => p.id),
+  );
+  function priority([name, c]: [string, Connection]) {
+    return name === form.default_connection
+      ? 0
+      : availableKeys.has(c.key)
+        ? 2
+        : 1;
+  }
+  const sorted = Object.entries(connections).sort(
+    (a, b) => priority(a) - priority(b),
+  );
+  const list = useListWindow(sorted.length);
   const eligible = profiles.filter(
     (key) =>
       key.protocol === "search" ||
@@ -188,45 +203,41 @@ function Editor({
           void save();
         }}
       >
-        <section className="settings-section">
-          <div className="section-title">
-            <h2>联网搜索</h2>
-          </div>
-          <Field
-            label="默认搜索方式"
-            hint="会话可以单独关闭；搜索关闭不影响模型 API 和渠道连接。自动模式只优先采用已适配的官方原生搜索。"
-          >
-            <Choice
-              label="默认搜索方式"
-              value={form.mode}
-              options={[
-                ["off", "关闭"],
-                ["auto", "自动"],
-                ["api", "指定搜索 API"],
-                ["native", "模型原生联网"],
-              ]}
-              onChange={(mode) => change({ ...form, mode })}
-            />
-          </Field>
-          <Field
-            label="默认搜索连接"
-            hint="原生联网不可用时，自动模式使用此连接；不会自动切换到其他服务商。"
-          >
-            <Choice
+        <section>
+          <div className="form-grid">
+            <Field label="默认搜索方式" hint="自动模式优先使用模型原生搜索。">
+              <Choice
+                label="默认搜索方式"
+                value={form.mode}
+                options={[
+                  ["off", "关闭"],
+                  ["auto", "自动"],
+                  ["api", "指定搜索 API"],
+                  ["native", "模型原生联网"],
+                ]}
+                onChange={(mode) => change({ ...form, mode })}
+              />
+            </Field>
+            <Field
               label="默认搜索连接"
-              value={form.default_connection || ""}
-              options={[
-                ["", "未选择"],
-                ...Object.keys(connections).map((id): [string, string] => [
-                  id,
-                  id,
-                ]),
-              ]}
-              onChange={(default_connection) =>
-                change({ ...form, default_connection })
-              }
-            />
-          </Field>
+              hint="原生搜索不可用时使用，不自动切换服务商。"
+            >
+              <Choice
+                label="默认搜索连接"
+                value={form.default_connection || ""}
+                options={[
+                  ["", "未选择"],
+                  ...Object.keys(connections).map((id): [string, string] => [
+                    id,
+                    id,
+                  ]),
+                ]}
+                onChange={(default_connection) =>
+                  change({ ...form, default_connection })
+                }
+              />
+            </Field>
+          </div>
           <details>
             <summary>搜索预算</summary>
             {(
@@ -253,150 +264,161 @@ function Editor({
         </section>
         <section className="settings-section">
           <h2>搜索连接</h2>
-          {!Object.keys(connections).length && (
-            <p className="settings-scope-hint">
-              尚无连接。选择服务商和已保存的 Key 后添加。
-            </p>
+          {!firstConnection && (
+            <>
+              <ul className="settings-model-list">
+                {sorted.slice(0, list.limit).map(([id, c]) => (
+                  <li key={id}>
+                    <div>
+                      <strong>{id}</strong>
+                      <small>
+                        {initial.providers.find((p) => p.id === c.provider)
+                          ?.name || c.provider}{" "}
+                        ·{" "}
+                        {profiles.find((p) => p.id === c.key)?.name ||
+                          "Key 不可用"}
+                        {profiles.find((p) => p.id === c.key)?.needs_reentry &&
+                          " · 需补凭据"}
+                        {form.default_connection === id ? " · 默认" : ""}
+                      </small>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy || dirty}
+                      onClick={() =>
+                        void perform(async () => {
+                          const test = await api<{ result_count: number }>(
+                            "settings/web-search/test",
+                            { connection: id },
+                          );
+                          setResult(
+                            `连接正常，固定查询返回 ${test.result_count} 条结果。测试不会自动更改搜索方式。`,
+                          );
+                        })
+                      }
+                    >
+                      测试连接
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      aria-label={`删除搜索连接 ${id}`}
+                      onClick={() => {
+                        const next = { ...connections };
+                        delete next[id];
+                        change({
+                          ...form,
+                          connections: next,
+                          default_connection:
+                            form.default_connection === id
+                              ? ""
+                              : form.default_connection,
+                        });
+                      }}
+                    >
+                      <Trash2 size={16} />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              {list.toggle}
+              <p className="settings-scope-hint">
+                测试已保存的连接会向所选服务商发送一次固定非敏感查询，可能消耗额度；没有自动重试。修改草稿后请先保存。
+              </p>
+            </>
           )}
-          <ul className="settings-model-list">
-            {Object.entries(connections).map(([id, c]) => (
-              <li key={id}>
-                <div>
-                  <strong>{id}</strong>
-                  <small>
-                    {initial.providers.find((p) => p.id === c.provider)?.name ||
-                      c.provider}{" "}
-                    ·{" "}
-                    {profiles.find((p) => p.id === c.key)?.name || "Key 不可用"}
-                    {form.default_connection === id ? " · 默认" : ""}
-                  </small>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy || dirty}
-                  onClick={() =>
-                    void perform(async () => {
-                      const test = await api<{ result_count: number }>(
-                        "settings/web-search/test",
-                        { connection: id },
-                      );
-                      setResult(
-                        `连接正常，固定查询返回 ${test.result_count} 条结果。测试不会自动更改搜索方式。`,
-                      );
-                    })
-                  }
-                >
-                  测试连接
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-label={`删除搜索连接 ${id}`}
-                  onClick={() => {
-                    const next = { ...connections };
-                    delete next[id];
-                    change({
-                      ...form,
-                      connections: next,
-                      default_connection:
-                        form.default_connection === id
-                          ? ""
-                          : form.default_connection,
-                    });
-                  }}
-                >
-                  <Trash2 size={16} />
-                </Button>
-              </li>
-            ))}
-          </ul>
-          <p className="settings-scope-hint">
-            测试已保存的连接会向所选服务商发送一次固定非敏感查询，可能消耗额度；没有自动重试。修改草稿后请先保存。
-          </p>
-          <Field label="连接名称">
-            <input
-              value={id}
-              maxLength={64}
-              placeholder="例如：日常搜索"
-              onChange={(e) => setID(e.target.value)}
-            />
-          </Field>
-          <Field label="搜索服务">
-            <Choice
-              label="搜索服务"
-              value={provider}
-              options={initial.providers.map((p) => [p.id, p.name])}
-              onChange={(next) => {
-                setProvider(next);
-                setKeyID("");
-                setBaseURL(
-                  initial.providers.find((p) => p.id === next)?.base_url || "",
-                );
-              }}
-            />
-          </Field>
-          <Field
-            label="Key"
-            hint="仅引用秘密存储中的 Key，不把密钥写入搜索配置。DeepSeek 可复用地址匹配的模型 Key。"
-          >
-            <Choice
-              label="搜索 Key"
-              value={keyID}
-              options={[
-                ["", "选择已保存的 Key"],
-                ...eligible.map((p): [string, string] => [
-                  p.id,
-                  p.name + (p.needs_reentry ? "（需要重新输入）" : ""),
-                ]),
-              ]}
-              onChange={setKeyID}
-            />
-          </Field>
-          {firstConnection && (
+          <details className="settings-fold" open={firstConnection}>
+            <summary>
+              <ChevronRight size={16} aria-hidden="true" />
+              <span>添加搜索连接</span>
+              <small>{id}</small>
+            </summary>
+            <Field label="连接名称">
+              <input
+                value={id}
+                maxLength={64}
+                placeholder="例如：日常搜索"
+                onChange={(e) => setID(e.target.value)}
+              />
+            </Field>
+            <Field label="搜索服务">
+              <Choice
+                label="搜索服务"
+                value={provider}
+                options={initial.providers.map((p) => [p.id, p.name])}
+                onChange={(next) => {
+                  setProvider(next);
+                  setKeyID("");
+                  setBaseURL(
+                    initial.providers.find((p) => p.id === next)?.base_url ||
+                      "",
+                  );
+                }}
+              />
+            </Field>
+            <Field
+              label="Key"
+              hint="仅引用秘密存储中的 Key，不把密钥写入搜索配置。DeepSeek 可复用地址匹配的模型 Key。"
+            >
+              <Choice
+                label="搜索 Key"
+                value={keyID}
+                options={[
+                  ["", "选择已保存的 Key"],
+                  ...eligible.map((p): [string, string] => [
+                    p.id,
+                    p.name + (p.needs_reentry ? "（需要重新输入）" : ""),
+                  ]),
+                ]}
+                onChange={setKeyID}
+              />
+            </Field>
+            {firstConnection && (
+              <Button
+                type="button"
+                disabled={!id.trim() || !keyID || busy}
+                onClick={() =>
+                  void save(
+                    {
+                      ...configDraft,
+                      connections: { [id.trim()]: { provider, key: keyID } },
+                      default_connection: id.trim(),
+                    },
+                    true,
+                  )
+                }
+              >
+                保存为默认连接
+              </Button>
+            )}
             <Button
               type="button"
+              variant="outline"
               disabled={!id.trim() || !keyID || busy}
-              onClick={() =>
-                void save(
-                  {
-                    ...configDraft,
-                    connections: { [id.trim()]: { provider, key: keyID } },
-                    default_connection: id.trim(),
+              onClick={() => {
+                change({
+                  ...form,
+                  connections: {
+                    ...connections,
+                    [id.trim()]: { provider, key: keyID },
                   },
-                  true,
-                )
-              }
+                  default_connection: form.default_connection || id.trim(),
+                });
+                setID("");
+              }}
             >
-              保存为默认连接
+              <Plus size={15} />
+              添加到草稿
             </Button>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!id.trim() || !keyID || busy}
-            onClick={() => {
-              change({
-                ...form,
-                connections: {
-                  ...connections,
-                  [id.trim()]: { provider, key: keyID },
-                },
-                default_connection: form.default_connection || id.trim(),
-              });
-              setID("");
-            }}
-          >
-            <Plus size={15} />
-            添加到草稿
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => setCreatingKey(!creatingKey)}
-          >
-            新增搜索 Key
-          </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setCreatingKey(!creatingKey)}
+            >
+              新增搜索 Key
+            </Button>
+          </details>
         </section>
         <div className="settings-savebar">
           <DraftStatus dirty={dirty} busy={busy} />

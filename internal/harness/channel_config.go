@@ -3,11 +3,13 @@ package harness
 import (
 	"context"
 	"errors"
-	"github.com/endview/freeagent/internal/channelwire"
 	"net"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/endview/freeagent/internal/channelwire"
 )
 
 type ChannelsConfig struct {
@@ -37,6 +39,13 @@ func (config ChannelsConfig) validate() error {
 		}
 		seen[c.ID] = true
 		identity := c.Source + "/" + c.ApplicationID
+		if c.Source == SpaceSourceLark {
+			app, tenant, pinned := strings.Cut(c.ApplicationID, ":")
+			if app == "" || strings.ContainsAny(c.ApplicationID, " \t\\") || pinned && (tenant == "" || strings.Contains(tenant, ":")) {
+				return errors.New("harness: invalid Lark App ID")
+			}
+			identity = c.Source + "/" + app
+		}
 		if apps[identity] {
 			return errors.New("harness: duplicate channel application binding")
 		}

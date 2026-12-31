@@ -19,7 +19,6 @@ import {
 import CommandSessions from "./CommandSessions";
 import PublicSettings from "./PublicSettings";
 import ChannelSettings from "./ChannelSettings";
-import { RoomAssistants } from "../instances/RoomAssistants";
 import SpacesSettings from "./SpacesSettings";
 import MemorySettings from "./MemorySettings";
 import AttachmentSettings from "./AttachmentSettings";
@@ -328,10 +327,7 @@ export default function SettingsPage({
             ) : section === "search" ? (
               <SearchSettings onManage={onSection} />
             ) : section === "channels" ? (
-              <>
-                <RoomAssistants />
-                <ChannelSettings onOpenChat={onOpenChat} />
-              </>
+              <ChannelSettings onOpenChat={onOpenChat} />
             ) : section === "delivery" ? (
               <DeliverySettings />
             ) : section === "public" ? (

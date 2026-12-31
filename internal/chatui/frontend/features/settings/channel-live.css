@@ -5,7 +5,6 @@
   font-size: 13px;
   margin-bottom: 10px;
 }
-.ch-heading,
 .ch-line,
 .ch-linked,
 .ch-command,
@@ -16,20 +15,6 @@
   min-width: 0;
   flex-wrap: wrap;
 }
-.ch-heading h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-.ch-heading > svg,
-.ch-heading strong[data-connected="true"] {
-  color: var(--primary);
-}
-.ch-heading strong {
-  margin-left: auto;
-  font-size: 13px;
-}
-.ch-heading > span,
 .ch-line,
 .ch-pair span,
 .ch-command time {
@@ -70,7 +55,7 @@
 .ch-command time {
   font-variant-numeric: tabular-nums;
 }
-.ch-live + details > summary {
+.ch-account-details > details > summary {
   cursor: pointer;
   color: var(--muted-foreground);
   font-size: 13px;
@@ -84,4 +69,315 @@
 }
 .ch-account .form-hint {
   overflow-wrap: anywhere;
+}
+
+.settings-content[data-section="channels"]
+  :is(
+    .channel-management-body,
+    #credential-editor,
+    .channel-management,
+    .ch-account-details
+  ) {
+  max-width: 960px;
+}
+.channel-actions,
+.channel-overview-tools,
+.ch-quick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.channel-actions {
+  margin-bottom: 23px;
+}
+.channel-actions > button:first-child {
+  margin-right: auto;
+}
+.channel-actions > small {
+  order: 1;
+  flex-basis: 100%;
+}
+.channel-overview-tools {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.channel-filters {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--subtle);
+}
+.channel-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.channel-filters button:hover {
+  color: var(--foreground);
+}
+.channel-filters button[aria-pressed="true"] {
+  border-color: var(--border);
+  background: var(--background);
+  color: var(--primary);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+.channel-filters button span {
+  min-width: 16px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.channel-filters button[aria-pressed="true"] span {
+  color: currentColor;
+}
+.channel-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: min(240px, 28vw);
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  background: var(--subtle);
+  color: var(--muted-foreground);
+}
+.channel-search:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.channel-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 13px;
+}
+.channel-search input::placeholder {
+  color: var(--muted-foreground);
+}
+.channel-account-list {
+  border-top: 1px solid var(--border);
+}
+.settings-detail .channel-account-list .ch-account {
+  margin: 0;
+  padding: 20px 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--border);
+}
+.ch-account .ch-summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 27px;
+  font-size: 13px;
+  text-align: left;
+}
+.ch-summary svg {
+  flex: none;
+  color: var(--primary);
+}
+.ch-summary strong {
+  font-weight: 600;
+  font-size: 15px;
+  flex: none;
+}
+.ch-summary:hover strong,
+.ch-summary[aria-expanded="true"] strong {
+  color: var(--primary);
+}
+.ch-id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+}
+.ch-state {
+  margin-left: auto;
+  white-space: nowrap;
+  font-weight: 550;
+  color: var(--muted-foreground);
+}
+.ch-state-online {
+  color: var(--primary);
+}
+.ch-glance {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 10px 0 0 27px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.ch-chat {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 clamp(190px, 20%, 320px);
+  white-space: nowrap;
+}
+.ch-chat b {
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.ch-glance b {
+  color: var(--foreground);
+  font-weight: 500;
+  margin-left: 6px;
+}
+.ch-recent {
+  font-variant-numeric: tabular-nums;
+}
+.ch-quick {
+  margin-left: auto;
+  flex: none;
+}
+.ch-quick button:last-child {
+  color: var(--muted-foreground);
+  padding-right: 4px;
+}
+.ch-quick button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.ch-summary-warning,
+.ch-glance .ch-state-attention,
+.ch-state-attention {
+  color: var(--warning);
+}
+.ch-summary-warning {
+  font-size: 13px;
+  margin: 6px 0 0 27px;
+}
+.ch-live,
+.ch-account-details {
+  padding: 12px 0 0 27px;
+  margin: 0;
+}
+.channel-management[open] > summary svg {
+  transform: rotate(90deg);
+}
+.ch-account-details .settings-section {
+  margin: 12px 0;
+  padding-top: 10px;
+}
+.channel-identity-line code {
+  font-family: var(--mono);
+}
+.channel-empty {
+  margin: 20px 0;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.channel-management > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 550;
+  min-height: 48px;
+}
+.channel-management > summary::-webkit-details-marker {
+  display: none;
+}
+.channel-management > summary svg {
+  color: var(--muted-foreground);
+}
+.settings-detail .channel-management-body,
+.settings-detail #credential-editor {
+  margin: 0 0 20px;
+  padding: 14px 0;
+  border-block: 1px solid var(--border);
+}
+@container (width < 720px) {
+  .channel-search {
+    width: 100%;
+    min-height: 42px;
+  }
+  .channel-search input {
+    font-size: 16px;
+  }
+  .channel-filters {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 0;
+  }
+  .channel-filters button {
+    min-height: 38px;
+    flex: auto;
+    justify-content: center;
+    padding: 0 3px;
+    gap: 2px;
+  }
+  .ch-glance {
+    margin-left: 0;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+  .ch-chat {
+    flex: 1 1 auto;
+    max-width: 100%;
+  }
+  .ch-quick {
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+  .ch-quick button:first-child {
+    padding-left: 0;
+  }
+  .ch-quick button:last-child {
+    margin-left: auto;
+  }
+  .ch-live,
+  .ch-account-details {
+    padding-left: 0;
+  }
+}
+@container (width < 500px) {
+  .channel-actions {
+    gap: 4px;
+    margin-bottom: 16px;
+  }
+  .channel-actions button[data-slot] {
+    min-height: 44px;
+    gap: 5px;
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+  .ch-summary strong {
+    font-size: 14px;
+  }
+  .ch-account .ch-summary {
+    gap: 6px;
+  }
+}
+@container (width < 375px) {
+  .channel-actions .channel-key-button span {
+    display: none;
+  }
+  .channel-actions button[data-slot]:not([aria-label]) svg {
+    display: none;
+  }
+  .channel-filters button {
+    min-height: 44px;
+    flex-direction: column;
+    gap: 0;
+  }
+  .ch-quick {
+    gap: 0;
+  }
 }

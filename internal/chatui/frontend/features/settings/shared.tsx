@@ -18,7 +18,62 @@ import {
   hasFormDraft,
   subscribeFormDrafts,
 } from "@/lib/drafts";
-import { Check, Circle, LoaderCircle } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  LoaderCircle,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+
+export function useListWindow(total: number) {
+  const [all, setAll] = useState(false);
+  return {
+    limit: all ? total : 5,
+    expand: () => setAll(true),
+    toggle: total > 5 && (
+      <Button
+        type="button"
+        variant="ghost"
+        aria-expanded={all}
+        onClick={() => setAll(!all)}
+      >
+        <ChevronDown
+          size={15}
+          style={{ transform: all ? "rotate(180deg)" : undefined }}
+        />
+        {all ? "只看前 5 项" : `显示全部 ${total} 项`}
+      </Button>
+    ),
+  };
+}
+
+export function SettingsFold({
+  title,
+  summary,
+  children,
+}: {
+  title: string;
+  summary?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <details
+      className="settings-fold"
+      onInvalidCapture={(e) => {
+        e.currentTarget.open = true;
+      }}
+    >
+      <summary>
+        <ChevronRight size={16} aria-hidden="true" />
+        <span>{title}</span>
+        {summary && <small>{summary}</small>}
+      </summary>
+      {children}
+    </details>
+  );
+}
 
 // Page-local reads; the Runtime store remains the only shared Core cache.
 export function useResource<T>(path: string, enabled = true) {

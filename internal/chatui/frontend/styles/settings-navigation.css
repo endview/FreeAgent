@@ -131,8 +131,64 @@
 .settings-main > .workspace-header {
   flex-shrink: 0;
 }
+.settings-fold {
+  border-top: 1px solid var(--border);
+  min-width: 0;
+  margin: 0;
+}
+.settings-fold > summary {
+  display: grid;
+  grid-template-columns: 16px auto minmax(0, 1fr);
+  align-items: center;
+  min-height: 52px;
+  padding: 8px 0;
+  gap: 4px 10px;
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+  list-style: none;
+}
+.settings-fold > summary::-webkit-details-marker {display:none}
+.settings-fold > summary small {
+  color:var(--muted-foreground);
+  font-size:13px;
+  font-weight:400;
+  text-align:right;
+  overflow-wrap:anywhere;
+}
+.settings-fold[open] {padding-bottom:16px}
+.settings-fold > summary svg {color:var(--muted-foreground)}
+.settings-detail .settings-fold > summary > span {margin:0;font-size:14px;color:var(--foreground)}
+.settings-detail .settings-fold > summary > small {margin:0}
+.settings-detail .settings-fold > summary:hover > span {color:var(--primary)}
+.settings-content[data-section=delivery] .delivery-rule {margin-top:10px}
+.settings-content[data-section=delivery] .delivery-rule + .delivery-rule {margin-top:0}
+.settings-content[data-section=delivery] > details:not(.delivery-rule) {margin-top:16px}
+.settings-content[data-section=public] .settings-savebar {margin-bottom:16px}
+.settings-detail .attachment-record {gap:6px}
+.attachment-record > span {flex:1; min-width:0; overflow-wrap:anywhere}
+.attachment-record > button {flex-shrink:0}
+.delivery-rule > summary {grid-template-columns:16px minmax(0, 1fr) minmax(0, 1fr)}
+.delivery-rule > summary span {overflow-wrap:anywhere}
+.settings-fold[open] > summary svg {transform: rotate(90deg)}
+.settings-fold > summary:is(:hover,:focus-visible),.settings-fold[open] > summary {color:var(--primary)}
+@container (width < 520px) {
+  .settings-fold > summary {grid-template-columns:16px minmax(0,1fr)}
+  .settings-fold > summary small {grid-column:2; text-align:left}
+}
 .settings-main .settings-content {
-  max-width: 960px;
+  max-width: none;
+  margin-inline: 0;
+}
+/* Keep metrics, tabs and embedded lists on the same right edge as their forms. */
+.settings-main .settings-content:is(
+  [data-section=data], [data-section=diagnosis],
+  [data-section=space-content], [data-section=spaces],
+  [data-section=trash], [data-section=retained]
+),
+.settings-content:not([data-section=channels]) > :is(form,fieldset,details,.settings-section,.settings-group,.settings-intro,.form-hint,.form-grid,.provider-actions,.setting-field,.settings-savebar),
+.settings-content .providers-layout > .provider-editor {
+  max-width: 1040px;
 }
 .settings-space-tabs {
   display: flex;
@@ -167,7 +223,7 @@
 }
 /* Shared form surface, within the scrolling pane rather than the window. */
 .app-settings .workspace-header .breadcrumb > :is(span,svg){display:inline-flex}
-.app-settings .settings-layout .settings-detail {padding:26px clamp(22px,4vw,56px) 48px;scrollbar-gutter:stable}
+.app-settings .settings-layout .settings-detail {padding:26px 24px 48px;scrollbar-gutter:stable}
 .app-settings .settings-detail .settings-heading {gap:10px;justify-content:flex-start;padding-bottom:18px;margin-bottom:22px;border-bottom:1px solid var(--border)}
 .settings-detail .settings-heading svg {color:var(--primary);flex:none}
 .settings-detail .settings-heading h1 {font-size:20px;line-height:1.5;outline-offset:4px}
@@ -246,7 +302,7 @@
  .settings-detail .providers-layout:not(.resource-empty)>.provider-editor{border-left:1px solid var(--border);padding-left:24px}
  .settings-detail .provider-list{align-self:start}
  .settings-content[data-section=general]>.form-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
- .settings-content:is([data-section=permissions],[data-section=tools],[data-section=files]){max-width:840px}
+ .settings-content:is([data-section=permissions],[data-section=tools],[data-section=files]) > form{max-width:840px}
 }
 @media (max-width: 760px) {
   .app-settings .settings-layout .settings-detail{padding:12px 16px 36px}

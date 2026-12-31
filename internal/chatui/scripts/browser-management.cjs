@@ -247,6 +247,7 @@ const { chromium } = require("playwright");
     const editor = page.locator(".settings-section").filter({
       has: page.getByRole("heading", { name: "设置页删除测试", exact: true }),
     });
+    await editor.getByRole("button", { name: "设置页删除测试", exact: true }).click();
     await editor.getByRole("button", { name: "删除空间", exact: true }).click();
     assert(
       await page

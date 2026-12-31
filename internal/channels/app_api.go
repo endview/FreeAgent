@@ -63,9 +63,13 @@ func (h appHTTP) request(ctx context.Context, path, auth string, input, output a
 	return h.requestMethod(ctx, http.MethodPost, path, auth, input, output, delivery)
 }
 func (h appHTTP) requestMethod(ctx context.Context, method, path, auth string, input, output any, delivery bool) error {
-	raw, err := json.Marshal(input)
-	if err != nil {
-		return errors.New("channel: invalid request")
+	var raw []byte
+	if input != nil {
+		var err error
+		raw, err = json.Marshal(input)
+		if err != nil {
+			return errors.New("channel: invalid request")
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, method, h.base+path, bytes.NewReader(raw))
 	if err != nil {

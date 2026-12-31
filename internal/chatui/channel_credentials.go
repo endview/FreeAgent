@@ -11,6 +11,14 @@ import (
 	"github.com/endview/freeagent/internal/harness"
 )
 
+func officialLarkOrigin(base string) bool {
+	switch strings.TrimSuffix(base, "/") {
+	case "https://open.feishu.cn", "https://open.larksuite.com":
+		return true
+	}
+	return false
+}
+
 func (server *Server) channelCredentials(w http.ResponseWriter, r *http.Request) {
 	if !server.isInteractiveAttachRequest(r) {
 		server.writeError(w, 403, "user_interaction_required", "渠道凭据需要本机用户交互。")
@@ -39,7 +47,11 @@ func (server *Server) channelCredentials(w http.ResponseWriter, r *http.Request)
 		} else if remote {
 			references := make([]map[string]string, 0, len(views))
 			for _, view := range views {
-				references = append(references, map[string]string{"id": view.ID, "name": view.Name, "protocol": view.Protocol})
+				ref := map[string]string{"id": view.ID, "name": view.Name, "protocol": view.Protocol}
+				if view.Protocol == harness.KeyProtocolLark && officialLarkOrigin(view.BaseURL) && view.Source == harness.KeySourceSaved {
+					ref["base_url"] = strings.TrimSuffix(view.BaseURL, "/")
+				}
+				references = append(references, ref)
 			}
 			server.writeJSON(w, 200, format(references))
 		} else {
@@ -71,6 +83,8 @@ func (server *Server) channelCredentials(w http.ResponseWriter, r *http.Request)
 	if remote && body.ID != "" {
 		current, err := server.tasks.ChannelKeys().Find(body.ID)
 		official := current.Protocol == harness.KeyProtocolQQ && strings.TrimRight(current.BaseURL, "/") == "https://api.sgroup.qq.com" ||
+			current.Protocol == harness.KeyProtocolLark && officialLarkOrigin(current.BaseURL) &&
+				(body.Remove || strings.TrimSuffix(current.BaseURL, "/") == strings.TrimSuffix(body.BaseURL, "/")) ||
 			current.Protocol == harness.KeyProtocolTelegram && strings.TrimRight(current.BaseURL, "/") == tgpolicy.APIOrigin ||
 			current.Protocol == harness.KeyProtocolWeixin && body.Remove && weixin.OriginOK(current.BaseURL)
 		if err != nil || current.Source != harness.KeySourceSaved || !official || (!body.Remove && current.Protocol != body.Protocol) {
@@ -79,15 +93,17 @@ func (server *Server) channelCredentials(w http.ResponseWriter, r *http.Request)
 		}
 		body.ID = current.ID
 	}
-	if remote && body.Protocol == harness.KeyProtocolQQ && !body.Remove {
-		if body.Source != harness.KeySourceSaved || strings.TrimRight(body.BaseURL, "/") != "https://api.sgroup.qq.com" || body.EnvName != "" || len(secret) == 0 {
+	if remote && !body.Remove && (body.Protocol == harness.KeyProtocolQQ || body.Protocol == harness.KeyProtocolLark) {
+		allowed := body.Protocol == harness.KeyProtocolQQ && strings.TrimRight(body.BaseURL, "/") == "https://api.sgroup.qq.com" ||
+			body.Protocol == harness.KeyProtocolLark && officialLarkOrigin(body.BaseURL)
+		if body.Source != harness.KeySourceSaved || !allowed || body.EnvName != "" || len(secret) == 0 {
 			server.fail(w, harness.ErrPermissionDenied)
 			return
 		}
 	} else if remote {
 		if !body.Remove && (body.Protocol != harness.KeyProtocolTelegram || body.Source != harness.KeySourceSaved ||
 			strings.TrimRight(body.BaseURL, "/") != tgpolicy.APIOrigin || body.EnvName != "" || len(secret) == 0) {
-			server.writeError(w, 400, "telegram_credential", "公网仅接受保存到 Telegram 官方端点的 Bot Token。")
+			server.writeError(w, 400, "telegram_credential", "请使用对应渠道的官方地址和保存型凭据。")
 			return
 		}
 		if !body.Remove {

@@ -28,6 +28,10 @@ func TestPublicSearchRealBrowser(t *testing.T) {
 	runPublicBrowser(t, "browser-public-search.cjs", nil, nil)
 }
 
+func TestPublicLarkRealBrowser(t *testing.T) {
+	runPublicBrowser(t, "browser-public-lark.cjs", nil, nil)
+}
+
 func TestPublicChannelPairingRealBrowser(t *testing.T) {
 	runPublicBrowser(t, "browser-public-channel-pair.cjs", nil, func(f *publicFixture) {
 		ui := f.ui

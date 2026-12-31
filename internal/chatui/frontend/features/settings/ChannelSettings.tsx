@@ -1,9 +1,20 @@
 import {
   ChannelLive,
+  channelStateKind,
   type ChannelHealth,
+  type ChannelStateKind,
   type LiveChannels,
 } from "./ChannelLive";
 import { useState, useEffect, useCallback, useRef } from "react";
+import {
+  ChevronRight,
+  KeyRound,
+  ListFilter,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
+import { RoomAssistants } from "../instances/RoomAssistants";
 import { WeixinLogin } from "./WeixinLogin";
 import { api, APIError, remote } from "@/lib/api/client";
 import { clearFormDraft } from "@/lib/drafts";
@@ -169,6 +180,7 @@ interface Credential {
   id: string;
   name: string;
   protocol: string;
+  base_url?: string;
   hint?: string;
 }
 interface Target {
@@ -200,7 +212,7 @@ interface Grant {
 }
 const platforms: [string, string][] = [
   ["telegram", "Telegram"],
-  ["lark", "Lark / 飞书"],
+  ["lark", "飞书 / Lark"],
   ["qq", "QQ 官方机器人"],
   ["weixin", "微信 ClawBot"],
 ];
@@ -210,6 +222,46 @@ const origins: Record<string, string> = {
   qq: "https://api.sgroup.qq.com",
   weixin: "https://ilinkai.weixin.qq.com",
 };
+const larkRegions: [string, string][] = [
+  [origins.lark, "飞书（国内版）"],
+  ["https://open.larksuite.com", "Lark（国际版）"],
+];
+function LarkRegion({
+  value,
+  change,
+}: {
+  value: string;
+  change: (value: string) => void;
+}) {
+  return (
+    <Field label="应用站点">
+      <Choice
+        label="应用站点"
+        options={larkRegions}
+        value={value}
+        onChange={change}
+      />
+    </Field>
+  );
+}
+type CredentialList = { profiles: Credential[]; revision: number };
+type ChannelFilter = "all" | "online" | "attention" | "pairing" | "disabled";
+
+const channelFilterLabels: [ChannelFilter, string][] = [
+  ["all", "全部"],
+  ["online", "在线"],
+  ["attention", "异常"],
+  ["pairing", "待配对"],
+  ["disabled", "已停用"],
+];
+
+const channelSortPriority: Record<ChannelStateKind, number> = {
+  attention: 0,
+  connecting: 1,
+  online: 2,
+  disabled: 3,
+};
+
 export default function ChannelSettings({
   onOpenChat,
 }: {
@@ -228,10 +280,17 @@ export default function ChannelSettings({
     listen: "",
   });
   const [keys, setKeys] = useState<Credential[]>([]);
+  const [larkOrigin, setLarkOrigin] = useState(origins.lark);
+  const [appSecret, setAppSecret] = useState("");
+  const newLark = form.source === "lark" && !form.credential;
   const [prefill, setPrefill] = useState("");
-  const formTarget = useRef<HTMLFormElement>(null);
   const [live, setLive] = useState<LiveChannels>();
   const [offline, setOffline] = useState(false);
+  const [channelFilter, setChannelFilter] = useState<ChannelFilter>("all");
+  const [channelQuery, setChannelQuery] = useState("");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [expandedChannel, setExpandedChannel] = useState("");
+  const [panel, setPanel] = useState<"add" | "credentials" | null>();
   const seq = useRef(0);
   const refresh = useCallback(async () => {
     const no = ++seq.current;
@@ -278,6 +337,107 @@ export default function ChannelSettings({
     return id;
   }
 
+  const bindingsReady = !!live && !offline;
+  const channelRows = (resource.value?.config.connections || []).map((item) => {
+    const status =
+      live?.connections?.find((entry) => entry.id === item.id) ||
+      resource.value?.connections?.find((entry) => entry.id === item.id);
+    const bindings = live?.bindings?.[item.id] ?? [];
+    const state = channelStateKind(item.enabled, status, offline);
+    const pairing = bindingsReady && item.enabled && !bindings.length;
+    return { item, status, bindings, state, pairing };
+  });
+  const normalizedQuery = channelQuery.trim().toLocaleLowerCase();
+  const filteredChannels = new Set(
+    channelRows.filter(({ item, bindings, state, pairing }) => {
+      const matchesFilter =
+        channelFilter === "all" ||
+        (channelFilter === "online" && state === "online") ||
+        (channelFilter === "attention" && state === "attention") ||
+        (channelFilter === "disabled" && state === "disabled") ||
+        (channelFilter === "pairing" && pairing);
+      if (!matchesFilter) return false;
+      if (!normalizedQuery) return true;
+      const platform =
+        platforms.find(([key]) => key === item.source)?.[1] || item.source;
+      return [
+        platform,
+        item.source,
+        item.id,
+        item.application_id,
+        ...bindings.map((b) => b.title),
+      ]
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(normalizedQuery);
+    }),
+  );
+  channelRows.sort(
+    (a, b) => channelSortPriority[a.state] - channelSortPriority[b.state],
+  );
+  const channelCounts = {
+    all: channelRows.length,
+    online: channelRows.filter((row) => row.state === "online").length,
+    attention: channelRows.filter((row) => row.state === "attention").length,
+    pairing: channelRows.filter((row) => row.pairing).length,
+    disabled: channelRows.filter((row) => row.state === "disabled").length,
+  } satisfies Record<ChannelFilter, number>;
+  const addOpen = panel === "add" || (panel === undefined && !hasChannels);
+  function showPanel(next: "add" | "credentials" | null) {
+    if (next !== "add") setAppSecret("");
+    if (next !== "credentials") setPrefill("");
+    setPanel(next);
+  }
+  const management = (
+    <div className="channel-actions">
+      <RoomAssistants />
+      {hasChannels && (channelRows.length > 4 || filterOpen) && (
+        <Button
+          type="button"
+          variant="ghost"
+          aria-expanded={filterOpen}
+          aria-label="搜索和筛选渠道"
+          title="搜索和筛选渠道"
+          onClick={() => {
+            if (filterOpen) {
+              setChannelQuery("");
+              setChannelFilter("all");
+            }
+            setFilterOpen(!filterOpen);
+          }}
+        >
+          <ListFilter />
+        </Button>
+      )}
+      <Button
+        type="button"
+        variant="ghost"
+        className="channel-key-button"
+        title="渠道凭据"
+        aria-label="渠道凭据"
+        aria-expanded={panel === "credentials"}
+        aria-controls="credential-editor"
+        onClick={() =>
+          showPanel(panel === "credentials" ? null : "credentials")
+        }
+      >
+        <KeyRound />
+        <span>渠道凭据</span>
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        aria-expanded={addOpen}
+        aria-controls="channel-add"
+        disabled={!resource.value}
+        onClick={() => showPanel(addOpen ? null : "add")}
+      >
+        <Plus />
+        添加渠道
+      </Button>
+    </div>
+  );
+
   async function perform(action: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -312,373 +472,578 @@ export default function ChannelSettings({
           : "连接已保存，当前已停用。",
     );
   }
+  const connectionID = (
+    <Field label="连接 ID">
+      <input
+        value={form.id}
+        onChange={(event) => change({ ...form, id: event.target.value })}
+        placeholder={suggest(form.source)}
+      />
+    </Field>
+  );
+  async function createLarkKey(app: string) {
+    const before = await api<CredentialList>("channels/credentials?revision=1");
+    if (
+      before.profiles.some((c) => c.name.toLowerCase() === app.toLowerCase())
+    ) {
+      setKeys(before.profiles);
+      throw new Error(
+        "已存在同名凭据，请选用已保存的应用，或在渠道凭据中替换密钥。",
+      );
+    }
+    await api("channels/credentials", {
+      name: app,
+      protocol: "lark",
+      base_url: larkOrigin,
+      source: "saved",
+      secret: appSecret,
+      expected_revision: before.revision,
+    });
+    const list = await api<Credential[]>("channels/credentials");
+    setKeys(list);
+    const created = list.find(
+      (k) =>
+        k.protocol === "lark" && k.name === app && k.base_url === larkOrigin,
+    );
+    if (!created) throw new Error("飞书凭据已保存，请刷新凭据列表后重试。");
+    change({ ...form, application_id: app, credential: created.id });
+    return created.id;
+  }
   return (
     <>
       {resource.value ? (
         <>
-          {(resource.value.config.connections || []).map((item) => (
-            <article className="settings-section ch-account" key={item.id}>
-              <ChannelLive
-                key={item.source + ":" + item.application_id}
-                id={item.id}
-                platform={
-                  platforms.find(([k]) => k === item.source)?.[1] || item.source
-                }
-                enabled={item.enabled}
-                source={item.source}
-                bindings={live?.bindings?.[item.id] ?? []}
-                offline={offline}
-                refresh={refresh}
-                openChat={onOpenChat}
-                status={
-                  live?.connections?.find((s) => s.id === item.id) ||
-                  resource.value!.connections?.find((s) => s.id === item.id)
-                }
-              />
-              <p className="form-hint">{item.application_id}</p>
-              <ReceptionDiagnostic
-                telegram={item.source === "telegram"}
-                value={
-                  (
-                    live?.connections?.find((s) => s.id === item.id) ||
-                    resource.value!.connections?.find((s) => s.id === item.id)
-                  )?.diagnostic as Diagnostic | undefined
-                }
-                reload={() => void refresh()}
-              />
-              {item.source === "telegram" && (
-                <fieldset className="channel-options" disabled={busy}>
-                  <legend>消息与互动</legend>
-                  <p className="form-hint">即时保存</p>
-                  <div className="channel-options-grid">
-                    <label className="check-line">
-                      <input
-                        type="checkbox"
-                        checked={!item.plain_text}
-                        onChange={(event) =>
-                          void perform(() =>
-                            save({
-                              ...item,
-                              plain_text: !event.target.checked,
-                            }),
-                          )
-                        }
-                      />
-                      使用 Telegram 富文本
-                    </label>
-                    <label className="check-line">
-                      <input
-                        type="checkbox"
-                        checked={!item.disable_typing}
-                        onChange={(event) =>
-                          void perform(() =>
-                            save({
-                              ...item,
-                              disable_typing: !event.target.checked,
-                            }),
-                          )
-                        }
-                      />
-                      私聊处理中显示“正在输入”
-                    </label>
-                    <label className="check-line">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(item.reply_stickers)}
-                        onChange={(event) =>
-                          void perform(() =>
-                            save({
-                              ...item,
-                              reply_stickers: event.target.checked,
-                            }),
-                          )
-                        }
-                      />
-                      允许本轮模型从已知贴纸中选择回复（每轮最多 1 张）
-                    </label>
-                    <label className="check-line">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(item.autonomous_reactions)}
-                        onChange={(event) =>
-                          void perform(() =>
-                            save({
-                              ...item,
-                              autonomous_reactions: event.target.checked,
-                            }),
-                          )
-                        }
-                      />
-                      允许模型自主回应当前消息表情
-                    </label>
-                  </div>
-                </fieldset>
-              )}
-              <div className="provider-actions">
-                <Button
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() =>
-                    void perform(() =>
-                      save({ ...item, enabled: !item.enabled }),
-                    )
-                  }
-                >
-                  {item.enabled ? "停用连接" : "启用连接"}
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => {
-                    if (window.confirm("删除此连接？空间和已有对话保留。"))
-                      void perform(() => save(item, true));
-                  }}
-                >
-                  删除连接
-                </Button>
-              </div>
-            </article>
-          ))}
-
-          <form
-            ref={formTarget}
-            className="settings-section"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void perform(async () => {
-                const existing = resource.value?.config.connections?.find(
-                  (c) => c.id === form.id,
+          {management}
+          {panel === "credentials" && (
+            <ChannelCredentials
+              close={() => showPanel(prefill ? "add" : null)}
+              prefill={prefill}
+              onChanged={async () => {
+                const next = await api<Credential[]>("channels/credentials");
+                setKeys(next);
+                await refresh();
+                const created = next.find(
+                  (k) => !keys.some((old) => old.id === k.id),
                 );
                 if (
-                  existing &&
-                  (existing.source !== form.source ||
-                    existing.application_id !== form.application_id)
-                )
-                  throw new Error("连接 ID 已被其他账号使用。请更换 ID。");
-                await save({
-                  ...existing,
-                  ...form,
-                  id: form.id || suggest(form.source),
-                });
-                clearFormDraft("channel-connection");
-                change({
-                  ...form,
-                  id: "",
-                  listen: "",
-                  application_id: "",
-                  credential: "",
-                  enabled: true,
-                });
-                clearFormDraft("channel-connection");
-              });
-            }}
-          >
-            <h2>添加渠道账号</h2>
-            <fieldset disabled={busy}>
-              <div className="form-grid">
-                <Field label="平台">
-                  <Choice
-                    label="渠道平台"
-                    value={form.source}
-                    options={platforms}
-                    onChange={(source) =>
-                      change({
-                        ...form,
-                        source,
-                        id: suggest(source),
-                        application_id: "",
-                        credential:
-                          keys.find((k) => k.protocol === source)?.id || "",
-                        listen: "",
-                        enabled: true,
-                      })
-                    }
-                  />
-                </Field>
-                <Field label="连接 ID">
-                  <input
-                    value={form.id}
-                    onChange={(event) =>
-                      change({ ...form, id: event.target.value })
-                    }
-                    placeholder={suggest(form.source)}
-                  />
-                </Field>
-                {form.source === "weixin" && (
-                  <WeixinLogin
-                    connected={(application_id, credential, name) => {
-                      setKeys((prev) => [
-                        ...prev.filter((v) => v.id !== credential),
-                        { id: credential, name, protocol: "weixin" },
-                      ]);
-                      const existing = resource.value?.config.connections?.find(
-                        (c) =>
-                          c.source === "weixin" &&
-                          c.application_id === application_id,
-                      );
-                      change({
-                        ...form,
-                        id: existing?.id || form.id || suggest("weixin"),
-                        application_id,
-                        credential,
-                        enabled: existing?.enabled ?? true,
-                      });
-                      setResult("微信已确认，凭据已保存。");
-                    }}
-                  />
-                )}
-                <Field
-                  label={
-                    form.source === "qq"
-                      ? "AppID"
-                      : form.source === "weixin"
-                        ? "微信 Bot ID"
-                        : "Bot 数字 ID / 应用 ID"
-                  }
-                >
-                  <input
-                    required
-                    value={form.application_id}
-                    onChange={(event) =>
-                      change({ ...form, application_id: event.target.value })
-                    }
-                  />
-                </Field>
-                <Field label="渠道凭据">
-                  <Choice
-                    label="渠道凭据"
-                    value={form.credential || "__none"}
-                    options={[
-                      ["__none", "选择已保存的渠道凭据"],
-                      ...keys
-                        .filter((item) => item.protocol === form.source)
-                        .map(
-                          (item) => [item.id, item.name] as [string, string],
-                        ),
-                    ]}
-                    onChange={(credential) =>
-                      change({
-                        ...form,
-                        credential: credential === "__none" ? "" : credential,
-                      })
-                    }
-                  />
-                </Field>
-              </div>
-              <Button
-                variant="ghost"
-                type="button"
-                onClick={() =>
-                  void perform(async () =>
-                    setKeys(await api<Credential[]>("channels/credentials")),
-                  )
+                  created &&
+                  !form.credential &&
+                  (form.source === created.protocol || !form.application_id)
+                ) {
+                  change({
+                    ...form,
+                    id:
+                      form.source === created.protocol && form.id
+                        ? form.id
+                        : suggest(created.protocol),
+                    source: created.protocol,
+                    application_id:
+                      created.protocol === "lark"
+                        ? created.name
+                        : form.application_id,
+                    credential: created.id,
+                    enabled: true,
+                  });
+                  if (prefill === created.protocol) showPanel("add");
                 }
-              >
-                刷新凭据列表
-              </Button>
-              {!form.credential &&
-                form.source !== "weixin" &&
-                (!remote || form.source !== "lark") && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setPrefill(form.source);
-                      document
-                        .getElementById("credential-editor")
-                        ?.scrollIntoView({ block: "center" });
-                    }}
+              }}
+            />
+          )}
+          {addOpen && (
+            <form
+              className="channel-management-body"
+              id="channel-add"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void perform(async () => {
+                  const app = form.application_id.trim();
+                  const existing = resource.value?.config.connections?.find(
+                    (c) => c.id === form.id,
+                  );
+                  if (
+                    existing &&
+                    (existing.source !== form.source ||
+                      existing.application_id !== app)
+                  )
+                    throw new Error("连接 ID 已被其他账号使用。请更换 ID。");
+                  const credential = newLark
+                    ? await createLarkKey(app).finally(() => setAppSecret(""))
+                    : form.credential;
+                  const id = form.id || suggest(form.source);
+                  await save({
+                    ...existing,
+                    ...form,
+                    application_id: app,
+                    credential,
+                    id,
+                  });
+                  showPanel(null);
+                  setChannelFilter("all");
+                  setChannelQuery("");
+                  setExpandedChannel(id);
+                  change({
+                    ...form,
+                    id: "",
+                    listen: "",
+                    application_id: "",
+                    credential: "",
+                    enabled: true,
+                  });
+                  clearFormDraft("channel-connection");
+                });
+              }}
+            >
+              <div className="section-title">
+                <h2>添加渠道账号</h2>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-label="关闭添加渠道"
+                  onClick={() => showPanel(null)}
+                >
+                  <X />
+                </Button>
+              </div>
+              <fieldset disabled={busy}>
+                <div className="form-grid">
+                  <Field label="平台">
+                    <Choice
+                      label="渠道平台"
+                      value={form.source}
+                      options={platforms}
+                      onChange={(source) => {
+                        setAppSecret("");
+                        setLarkOrigin(origins.lark);
+                        change({
+                          ...form,
+                          source,
+                          id: suggest(source),
+                          application_id: "",
+                          credential:
+                            source === "lark"
+                              ? ""
+                              : keys.find((k) => k.protocol === source)?.id ||
+                                "",
+                          listen: "",
+                          enabled: true,
+                        });
+                      }}
+                    />
+                  </Field>
+                  {form.source !== "lark" && connectionID}
+                  {newLark && (
+                    <LarkRegion
+                      value={larkOrigin}
+                      change={(v) => {
+                        setAppSecret("");
+                        setLarkOrigin(v);
+                      }}
+                    />
+                  )}
+                  {form.source === "weixin" && (
+                    <WeixinLogin
+                      connected={(application_id, credential, name) => {
+                        setKeys((prev) => [
+                          ...prev.filter((v) => v.id !== credential),
+                          { id: credential, name, protocol: "weixin" },
+                        ]);
+                        const existing =
+                          resource.value?.config.connections?.find(
+                            (c) =>
+                              c.source === "weixin" &&
+                              c.application_id === application_id,
+                          );
+                        change({
+                          ...form,
+                          id: existing?.id || form.id || suggest("weixin"),
+                          application_id,
+                          credential,
+                          enabled: existing?.enabled ?? true,
+                        });
+                        setResult("微信已确认，凭据已保存。");
+                      }}
+                    />
+                  )}
+                  {form.source === "lark" &&
+                    keys.some((k) => k.protocol === "lark") && (
+                      <Field label="渠道凭据">
+                        <Choice
+                          label="飞书凭据"
+                          value={form.credential || "__new"}
+                          options={[
+                            ["__new", "新建凭据"],
+                            ...keys
+                              .filter((k) => k.protocol === "lark")
+                              .map((k) => [k.id, k.name] as [string, string]),
+                          ]}
+                          onChange={(id) => {
+                            setAppSecret("");
+                            const found = keys.find((k) => k.id === id);
+                            const saved =
+                              resource.value?.config.connections?.find(
+                                (c) =>
+                                  c.credential === id && c.source === "lark",
+                              );
+                            change({
+                              ...form,
+                              credential: found?.id || "",
+                              application_id:
+                                saved?.application_id ||
+                                (found?.name.startsWith("cli_")
+                                  ? found.name
+                                  : ""),
+                              id: saved?.id || suggest("lark"),
+                            });
+                          }}
+                        />
+                      </Field>
+                    )}
+                  {form.source === "lark" &&
+                    keys.some((k) => k.protocol === "lark") &&
+                    connectionID}
+                  <Field
+                    label={
+                      form.source === "lark"
+                        ? "App ID"
+                        : form.source === "qq"
+                          ? "AppID"
+                          : form.source === "weixin"
+                            ? "微信 Bot ID"
+                            : "Bot 数字 ID / 应用 ID"
+                    }
                   >
-                    添加渠道凭据
+                    <input
+                      required
+                      maxLength={newLark ? 64 : undefined}
+                      pattern={newLark ? "[a-zA-Z0-9_\\-]+" : undefined}
+                      placeholder={form.source === "lark" ? "cli_…" : undefined}
+                      value={form.application_id}
+                      onChange={(event) =>
+                        change({ ...form, application_id: event.target.value })
+                      }
+                    />
+                  </Field>
+                  {newLark && (
+                    <Field label="App Secret">
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        required
+                        value={appSecret}
+                        onChange={(event) => setAppSecret(event.target.value)}
+                      />
+                    </Field>
+                  )}
+                  {form.source !== "lark" && (
+                    <Field label="渠道凭据">
+                      <Choice
+                        label="渠道凭据"
+                        value={form.credential || "__none"}
+                        options={[
+                          ["__none", "选择已保存的渠道凭据"],
+                          ...keys
+                            .filter((item) => item.protocol === form.source)
+                            .map(
+                              (item) =>
+                                [item.id, item.name] as [string, string],
+                            ),
+                        ]}
+                        onChange={(credential) =>
+                          change({
+                            ...form,
+                            credential:
+                              credential === "__none" ? "" : credential,
+                          })
+                        }
+                      />
+                    </Field>
+                  )}
+                </div>
+                {newLark && !keys.some((k) => k.protocol === "lark") && (
+                  <details>
+                    <summary>连接 ID · {form.id || suggest("lark")}</summary>
+                    {connectionID}
+                  </details>
+                )}
+                {form.source !== "lark" && (
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    onClick={() =>
+                      void perform(async () =>
+                        setKeys(
+                          await api<Credential[]>("channels/credentials"),
+                        ),
+                      )
+                    }
+                  >
+                    刷新凭据列表
                   </Button>
                 )}
-              {form.source === "qq" && (
-                <Field label="QQ 回调地址（留空使用长连接）">
+                {!form.credential &&
+                  form.source !== "weixin" &&
+                  form.source !== "lark" && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setPrefill(form.source);
+                        showPanel("credentials");
+                      }}
+                    >
+                      添加渠道凭据
+                    </Button>
+                  )}
+                {form.source === "qq" && (
+                  <Field label="QQ 回调地址（留空使用长连接）">
+                    <input
+                      value={form.listen}
+                      onChange={(event) =>
+                        change({ ...form, listen: event.target.value })
+                      }
+                      placeholder="127.0.0.1:8098"
+                    />
+                  </Field>
+                )}
+                <label className="check-line">
                   <input
-                    value={form.listen}
+                    type="checkbox"
+                    checked={form.enabled}
                     onChange={(event) =>
-                      change({ ...form, listen: event.target.value })
+                      change({ ...form, enabled: event.target.checked })
                     }
-                    placeholder="127.0.0.1:8098"
                   />
-                </Field>
-              )}
-              <label className="check-line">
-                <input
-                  type="checkbox"
-                  checked={form.enabled}
-                  onChange={(event) =>
-                    change({ ...form, enabled: event.target.checked })
+                  保存后启用并连接平台
+                </label>
+                <Button
+                  type="submit"
+                  disabled={
+                    newLark
+                      ? !appSecret || !form.application_id.trim()
+                      : !form.credential
                   }
-                />
-                保存后启用并连接平台
-              </label>
-              <Button type="submit" disabled={!form.credential}>
-                保存连接
-              </Button>
-            </fieldset>
-          </form>
+                >
+                  保存连接
+                </Button>
+              </fieldset>
+            </form>
+          )}
+          <Result error={error} text={result} />
+          {error && (
+            <p className="form-hint">
+              当前连接列表已重新读取；新增连接草稿保留。请核对后重新操作。
+            </p>
+          )}
+
+          {hasChannels && (
+            <section className="channel-overview" aria-label="渠道账号">
+              {filterOpen && (
+                <div className="channel-overview-tools">
+                  <div
+                    className="channel-filters"
+                    role="group"
+                    aria-label="渠道状态筛选"
+                  >
+                    {channelFilterLabels.map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={channelFilter === value}
+                        onClick={() => setChannelFilter(value)}
+                      >
+                        {label}
+                        <span>{channelCounts[value]}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <label className="channel-search">
+                    <Search size={15} aria-hidden="true" />
+                    <input
+                      value={channelQuery}
+                      onChange={(event) => setChannelQuery(event.target.value)}
+                      placeholder="搜索渠道、账号或连接 ID"
+                      aria-label="搜索渠道、账号或连接 ID"
+                    />
+                  </label>
+                </div>
+              )}
+              {offline && (
+                <p role="status" className="inline-warning">
+                  暂时无法读取渠道状态，正在重试。
+                </p>
+              )}
+              <div className="channel-account-list">
+                {channelRows.map((row) => {
+                  const { item, status, bindings } = row;
+                  const expanded = expandedChannel === item.id;
+                  return (
+                    <article
+                      hidden={!filteredChannels.has(row)}
+                      className={`settings-section ch-account ${expanded ? "is-expanded" : "is-collapsed"}`}
+                      key={item.id}
+                    >
+                      <ChannelLive
+                        key={item.source + ":" + item.application_id}
+                        id={item.id}
+                        platform={
+                          platforms.find(([k]) => k === item.source)?.[1] ||
+                          item.source
+                        }
+                        enabled={item.enabled}
+                        source={item.source}
+                        bindings={bindings}
+                        offline={offline}
+                        refresh={refresh}
+                        openChat={onOpenChat}
+                        status={status}
+                        bindingsReady={bindingsReady}
+                        expanded={expanded}
+                        onToggle={() =>
+                          setExpandedChannel(expanded ? "" : item.id)
+                        }
+                      />
+                      {expanded && (
+                        <div className="ch-account-details">
+                          <p className="form-hint channel-identity-line">
+                            连接 ID <code>{item.id}</code> · 应用 ID{" "}
+                            <code>{item.application_id}</code>
+                          </p>
+                          <ReceptionDiagnostic
+                            telegram={item.source === "telegram"}
+                            value={status?.diagnostic as Diagnostic | undefined}
+                            reload={() => void refresh()}
+                          />
+                          {item.source === "telegram" && (
+                            <fieldset
+                              className="channel-options"
+                              disabled={busy}
+                            >
+                              <legend>消息与互动</legend>
+                              <p className="form-hint">即时保存</p>
+                              <div className="channel-options-grid">
+                                <label className="check-line">
+                                  <input
+                                    type="checkbox"
+                                    checked={!item.plain_text}
+                                    onChange={(event) =>
+                                      void perform(() =>
+                                        save({
+                                          ...item,
+                                          plain_text: !event.target.checked,
+                                        }),
+                                      )
+                                    }
+                                  />
+                                  使用 Telegram 富文本
+                                </label>
+                                <label className="check-line">
+                                  <input
+                                    type="checkbox"
+                                    checked={!item.disable_typing}
+                                    onChange={(event) =>
+                                      void perform(() =>
+                                        save({
+                                          ...item,
+                                          disable_typing: !event.target.checked,
+                                        }),
+                                      )
+                                    }
+                                  />
+                                  私聊处理中显示“正在输入”
+                                </label>
+                                <label className="check-line">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(item.reply_stickers)}
+                                    onChange={(event) =>
+                                      void perform(() =>
+                                        save({
+                                          ...item,
+                                          reply_stickers: event.target.checked,
+                                        }),
+                                      )
+                                    }
+                                  />
+                                  允许本轮模型从已知贴纸中选择回复（每轮最多 1
+                                  张）
+                                </label>
+                                <label className="check-line">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(item.autonomous_reactions)}
+                                    onChange={(event) =>
+                                      void perform(() =>
+                                        save({
+                                          ...item,
+                                          autonomous_reactions:
+                                            event.target.checked,
+                                        }),
+                                      )
+                                    }
+                                  />
+                                  允许模型自主回应当前消息表情
+                                </label>
+                              </div>
+                            </fieldset>
+                          )}
+                          <div className="provider-actions">
+                            <Button
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() =>
+                                void perform(() =>
+                                  save({ ...item, enabled: !item.enabled }),
+                                )
+                              }
+                            >
+                              {item.enabled ? "停用连接" : "启用连接"}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    "删除此连接？空间和已有对话保留。",
+                                  )
+                                )
+                                  void perform(() => save(item, true));
+                              }}
+                            >
+                              删除连接
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+              {!filteredChannels.size && (
+                <p className="channel-empty">没有符合当前筛选条件的渠道。</p>
+              )}
+            </section>
+          )}
           {(resource.value.config.connections || []).some(
             (item) => item.source === "telegram" && item.enabled,
-          ) && (
-            <>
-              <TelegramAccess />
-              <TelegramConfirmers />
-              <TelegramAdminBinding />
-            </>
-          )}
+          ) && <TelegramManagement />}
         </>
       ) : (
         <Loading error={resource.error} />
-      )}
-      <ChannelCredentials
-        prefill={prefill}
-        clearPrefill={() => setPrefill("")}
-        onChanged={async () => {
-          const next = await api<Credential[]>("channels/credentials");
-          setKeys(next);
-          await refresh();
-          const created = next.find(
-            (k) => !keys.some((old) => old.id === k.id),
-          );
-          if (
-            created &&
-            !form.credential &&
-            (form.source === created.protocol || !form.application_id)
-          ) {
-            change({
-              ...form,
-              id:
-                form.source === created.protocol && form.id
-                  ? form.id
-                  : suggest(created.protocol),
-              source: created.protocol,
-              credential: created.id,
-              enabled: true,
-            });
-            formTarget.current?.scrollIntoView({ block: "center" });
-          }
-        }}
-      />
-      <Result error={error} text={result} />
-      {error && (
-        <p className="form-hint">
-          当前连接列表已重新读取；新增连接草稿保留。请核对后重新操作。
-        </p>
       )}
     </>
   );
 }
 function ChannelCredentials({
+  close,
   onChanged,
   prefill,
-  clearPrefill,
 }: {
+  close: () => void;
   onChanged: () => Promise<void>;
   prefill: string;
-  clearPrefill: () => void;
 }) {
-  const resource = useResource<{ profiles: Credential[]; revision: number }>(
+  const resource = useResource<CredentialList>(
     "channels/credentials?revision=1",
   );
   const [form, change, dirty] = useFormDraft("channel-credential", {
@@ -693,7 +1058,6 @@ function ChannelCredentials({
     if (!prefill) return;
     if (!form.id && !secret && !dirty)
       change({ ...form, protocol: prefill, base_url: origins[prefill] });
-    clearPrefill();
   }, [prefill]);
   const [tested, setTested] = useState("");
   const [saved, setSaved] = useState("");
@@ -731,7 +1095,12 @@ function ChannelCredentials({
   }
   return (
     <section className="settings-section" id="credential-editor">
-      <h2>渠道凭据</h2>
+      <div className="section-title">
+        <h2>渠道凭据</h2>
+        <Button variant="ghost" aria-label="关闭渠道凭据" onClick={close}>
+          <X />
+        </Button>
+      </div>
       <p className="form-hint">
         独立于模型 Provider，Bot Token 不进入模型上下文。
       </p>
@@ -740,7 +1109,9 @@ function ChannelCredentials({
           <span>
             {item.name} · {item.protocol}
           </span>
-          {(item.protocol === "telegram" || item.protocol === "qq") && (
+          {(item.protocol === "telegram" ||
+            item.protocol === "qq" ||
+            (item.protocol === "lark" && !!item.base_url)) && (
             <Button
               variant="outline"
               disabled={busy}
@@ -752,16 +1123,24 @@ function ChannelCredentials({
                   id: item.id,
                   name: item.name,
                   protocol: item.protocol,
-                  base_url: origins[item.protocol],
+                  base_url:
+                    item.protocol === "lark"
+                      ? item.base_url!
+                      : origins[item.protocol],
                   revision: resource.value?.revision,
                 });
               }}
             >
-              {item.protocol === "qq" ? "替换 AppSecret" : "替换 Token"}
+              {item.protocol === "lark"
+                ? "替换 App Secret"
+                : item.protocol === "qq"
+                  ? "替换 AppSecret"
+                  : "替换 Token"}
             </Button>
           )}
           {(!remote ||
-            ["telegram", "qq", "weixin"].includes(item.protocol)) && (
+            ["telegram", "qq", "weixin"].includes(item.protocol) ||
+            (item.protocol === "lark" && item.base_url)) && (
             <Button
               variant="ghost"
               disabled={busy}
@@ -797,7 +1176,7 @@ function ChannelCredentials({
             });
             setSecret("");
             setTested("");
-            setSaved(form.id ? "Token 已替换。" : "凭据已保存。");
+            setSaved(form.id ? "凭据已替换。" : "凭据已保存。");
             change({
               id: "",
               name: "",
@@ -810,14 +1189,6 @@ function ChannelCredentials({
         }}
       >
         <fieldset disabled={busy}>
-          <Field label="凭据名称">
-            <input
-              required
-              maxLength={64}
-              value={form.name}
-              onChange={(event) => edit({ name: event.target.value })}
-            />
-          </Field>
           {!form.id && (
             <Field label="凭据平台">
               <Choice
@@ -826,26 +1197,70 @@ function ChannelCredentials({
                 options={
                   remote
                     ? platforms.filter(
-                        ([key]) => key === "telegram" || key === "qq",
+                        ([key]) =>
+                          key === "telegram" || key === "qq" || key === "lark",
                       )
                     : platforms
                 }
-                onChange={(protocol) =>
-                  edit({ protocol, base_url: origins[protocol] })
-                }
+                onChange={(protocol) => {
+                  setSecret("");
+                  setTested("");
+                  setSaved("");
+                  edit({
+                    protocol,
+                    base_url: origins[protocol],
+                    name:
+                      protocol === "lark" || form.protocol === "lark"
+                        ? ""
+                        : form.name,
+                  });
+                }}
               />
             </Field>
           )}
-          <Field label="平台 API 地址">
+          {form.protocol === "lark" && !form.id && (
+            <LarkRegion
+              value={form.base_url}
+              change={(v) => {
+                setSecret("");
+                edit({ base_url: v });
+              }}
+            />
+          )}
+          <Field
+            label={form.protocol === "lark" && !form.id ? "App ID" : "凭据名称"}
+          >
             <input
               required
-              type="url"
-              value={form.base_url}
-              readOnly={remote || Boolean(form.id)}
-              onChange={(event) => edit({ base_url: event.target.value })}
+              maxLength={64}
+              readOnly={!!form.id && form.protocol === "lark"}
+              pattern={
+                !form.id && form.protocol === "lark"
+                  ? "[a-zA-Z0-9_\\-]+"
+                  : undefined
+              }
+              value={form.name}
+              onChange={(event) => edit({ name: event.target.value })}
             />
           </Field>
-          <Field label="Bot Token / 应用 Secret">
+          {(form.protocol !== "lark" || form.id) && (
+            <Field label="平台 API 地址">
+              <input
+                required
+                type="url"
+                value={form.base_url}
+                readOnly={remote || Boolean(form.id)}
+                onChange={(event) => edit({ base_url: event.target.value })}
+              />
+            </Field>
+          )}
+          <Field
+            label={
+              form.protocol === "lark"
+                ? "App Secret"
+                : "Bot Token / 应用 Secret"
+            }
+          >
             <input
               required
               type="password"
@@ -884,7 +1299,11 @@ function ChannelCredentials({
               </Button>
             )}
             <Button type="submit" disabled={!resource.value || stale}>
-              {form.id ? "保存新 Token" : "保存渠道凭据"}
+              {form.id
+                ? form.protocol === "lark"
+                  ? "保存新 App Secret"
+                  : "保存新 Token"
+                : "保存渠道凭据"}
             </Button>
             {form.id && (
               <Button
@@ -1073,7 +1492,7 @@ function ConfirmersForm({
   );
 }
 
-function TelegramAccess() {
+function TelegramManagement() {
   const resource = useResource<{ requests: AccessRequest[]; access: Grant[] }>(
     "channels/telegram/access",
   );
@@ -1096,48 +1515,61 @@ function TelegramAccess() {
     }
   }
   return (
-    <section className="settings-section">
-      <h2>Telegram 接入管理</h2>
-      <p className="form-hint">
-        用户发送 /start 后核对申请码和数字身份。允许聊天不会自动授予工具权限。
-      </p>
-      <Button
-        variant="outline"
-        disabled={busy}
-        onClick={() =>
-          resource.reload().catch((error) => setError(error.message))
-        }
-      >
-        刷新申请
-      </Button>
-      {resource.value ? (
-        <>
-          {resource.value.requests.map((request) => (
-            <AccessApplication
-              key={request.id}
-              request={request}
-              busy={busy}
-              onApprove={update}
-            />
-          ))}
-          {!resource.value.requests.length && (
-            <p className="form-hint">暂无有效申请。</p>
-          )}
-          <h3>接入名单</h3>
-          {resource.value.access.map((grant) => (
-            <AccessGrant
-              key={grant.space_id}
-              grant={grant}
-              busy={busy}
-              onChange={update}
-            />
-          ))}
-        </>
-      ) : (
-        <Loading error={resource.error} />
-      )}
-      <Result error={error} text={result} />
-    </section>
+    <details className="channel-management">
+      <summary>
+        <ChevronRight size={16} />
+        <span>Telegram 管理</span>
+        {!!resource.value?.requests.length && (
+          <span className="ch-summary-warning">
+            {resource.value.requests.length} 项待批准
+          </span>
+        )}
+      </summary>
+      <section className="settings-section">
+        <h2>Telegram 接入管理</h2>
+        <p className="form-hint">
+          用户发送 /start 后核对申请码和数字身份。允许聊天不会自动授予工具权限。
+        </p>
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={() =>
+            resource.reload().catch((error) => setError(error.message))
+          }
+        >
+          刷新申请
+        </Button>
+        {resource.value ? (
+          <>
+            {resource.value.requests.map((request) => (
+              <AccessApplication
+                key={request.id}
+                request={request}
+                busy={busy}
+                onApprove={update}
+              />
+            ))}
+            {!resource.value.requests.length && (
+              <p className="form-hint">暂无有效申请。</p>
+            )}
+            <h3>接入名单</h3>
+            {resource.value.access.map((grant) => (
+              <AccessGrant
+                key={grant.space_id}
+                grant={grant}
+                busy={busy}
+                onChange={update}
+              />
+            ))}
+          </>
+        ) : (
+          <Loading error={resource.error} />
+        )}
+        <Result error={error} text={result} />
+      </section>
+      <TelegramConfirmers />
+      <TelegramAdminBinding />
+    </details>
   );
 }
 function AccessApplication({

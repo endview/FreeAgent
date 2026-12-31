@@ -148,6 +148,7 @@ func TestPublicCredentialWritesDoNotReturnSecret(t *testing.T) {
 	for _, item := range []struct{ path, payload, secret string }{
 		{"/api/keys", `{"name":"fixture model","protocol":"openai-compatible","base_url":"https://model.example.test/v1","source":"saved","key":"fixture-provider-only-123456"}`, "fixture-provider-only-123456"},
 		{"/api/channels/credentials", `{"name":"fixture bot","protocol":"telegram","base_url":"https://api.telegram.org","source":"saved","secret":"123456789:fixture-not-real-token"}`, "123456789:fixture-not-real-token"},
+		{"/api/channels/credentials", `{"name":"cli_fixture","protocol":"lark","base_url":"https://open.feishu.cn","source":"saved","secret":"synthetic-lark-secret"}`, "synthetic-lark-secret"},
 	} {
 		if w := f.request(t, "POST", item.path, strings.NewReader(item.payload), map[string]string{"X-FreeAgent-CSRF": ""}); w.Code != 403 {
 			t.Fatal("credential write bypassed CSRF", item.path, w.Code)
@@ -161,6 +162,39 @@ func TestPublicCredentialWritesDoNotReturnSecret(t *testing.T) {
 			t.Fatal("credential readback failed or leaked", item.path, w.Code)
 		}
 	}
+}
+
+func TestPublicLarkCredentialOriginAndRotation(t *testing.T) {
+	f := newPublicFixture(t, nil)
+	f.login(t)
+	const path = "/api/channels/credentials"
+	const origin = "https://open.larksuite.com"
+	post := func(id, url, source string, remove, ok bool) {
+		t.Helper()
+		body := map[string]any{"id": id, "name": "cli_fixture", "protocol": "lark", "base_url": url, "source": source, "remove": remove}
+		if !remove {
+			body["secret"] = "lark-synthetic-only"
+		}
+		if source == "env" {
+			body["env_name"] = "LARK_FIXTURE"
+		}
+		w := f.request(t, "POST", path, bytes.NewReader(mustJSONTest(body)), nil)
+		if (w.Code/100 == 2) != ok || strings.Contains(w.Body.String(), "lark-synthetic-only") {
+			t.Fatalf("unexpected credential result: %d", w.Code)
+		}
+	}
+	for _, url := range []string{"https://open.feishu.cn.example.org", "http://127.0.0.1:8080", "https://open.larksuite.com/extra", "https://open.feishu.cn@evil.invalid"} {
+		post("", url, "saved", false, false)
+	}
+	post("", origin, "env", false, false)
+	post("", origin, "saved", false, true)
+	k, err := f.ui.tasks.ChannelKeys().Find("cli_fixture")
+	if err != nil || k.BaseURL != origin {
+		t.Fatal("missing stored Lark credential", err)
+	}
+	post(k.ID, "https://open.feishu.cn", "saved", false, false)
+	post(k.ID, origin, "saved", false, true)
+	post(k.ID, "", "", true, true)
 }
 
 func TestPublicCredentialDraftRevisionPreventsOverwritingRotation(t *testing.T) {

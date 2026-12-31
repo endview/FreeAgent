@@ -119,7 +119,7 @@ func (c *channelConnection) recordObservation(chat, stage string, count int) {
 		d.Platform, d.PlatformAt, d.Problem = "connected", d.Updated, ""
 	case "webhook_ready":
 		d.Platform, d.PlatformAt, d.Problem = "listening", d.Updated, ""
-	case "auth_failed", "poll_failed", "gateway_failed", "input_failed", "cursor_failed", "token_expired", "account_busy":
+	case "auth_failed", "lark_bot_missing", "poll_failed", "gateway_failed", "input_failed", "cursor_failed", "token_expired", "account_busy":
 		d.Platform, d.PlatformAt, d.Problem = "error", d.Updated, stage
 	case "received", "triggered", "not_admitted", "admitted":
 		d.LastInbound = d.Updated
@@ -165,7 +165,7 @@ func (b *ChannelBridge) Observe(id string, o channelwire.Observation) error {
 		return ErrPermissionDenied
 	}
 	switch o.Stage {
-	case "webhook_ready", "auth_failed", "gateway_failed", "input_failed", "cursor_failed", "token_expired", "account_busy":
+	case "webhook_ready", "auth_failed", "lark_bot_missing", "gateway_failed", "input_failed", "cursor_failed", "token_expired", "account_busy":
 		if o.Count != 1 || o.Target != (channelwire.Target{}) || o.CanReadAll != nil {
 			return ErrPermissionDenied
 		}
@@ -181,6 +181,9 @@ func (b *ChannelBridge) Observe(id string, o channelwire.Observation) error {
 	defer b.mu.Unlock()
 	c := b.connections[id]
 	valid := c != nil && (o.Target.ChatID == "" || o.Target.Source == c.config.Source && o.Target.ApplicationID == c.config.ApplicationID && validChannelPart(o.Target.ChatID))
+	if o.Stage == "lark_bot_missing" && (c == nil || c.config.Source != SpaceSourceLark) {
+		return ErrPermissionDenied
+	}
 	if !valid || (o.Stage == channelwire.ObservationInboundRetry || o.Stage == channelwire.ObservationInboundAdvance) && c.config.Source != SpaceSourceTelegram {
 		return ErrPermissionDenied
 	}

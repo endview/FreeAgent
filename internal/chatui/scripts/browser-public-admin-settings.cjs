@@ -47,6 +47,9 @@ const path = require("node:path");
 
     await a.goto(origin + "/?view=settings&section=channels");
     await b.goto(origin + "/?view=settings&section=channels");
+    await a.getByText("Telegram 管理", { exact: true }).click();
+    for (const page of [a,b])
+      await page.getByRole("button", {name:"渠道凭据",exact:true}).click();
     const replace = (page) => page.getByRole("button", { name: "替换 Token", exact: true });
     const secret = (page) => page.getByLabel("Bot Token / 应用 Secret", { exact: true });
     const rotate = (page) => page.getByRole("button", { name: "保存新 Token", exact: true });
@@ -74,6 +77,7 @@ const path = require("node:path");
     await binding.getByRole("button", { name: "保存绑定", exact: true }).click();
     await binding.getByRole("status").filter({ hasText: "已绑定" }).waitFor();
     await a.reload();
+    await a.getByText("Telegram 管理", { exact: true }).click();
     await binding.getByRole("status").filter({ hasText: "已绑定" }).waitFor();
     for (const width of [1440, 768, 390, 320]) {
       await a.setViewportSize({ width, height: 900 });

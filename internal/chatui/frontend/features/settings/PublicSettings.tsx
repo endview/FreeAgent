@@ -8,6 +8,7 @@ import { Choice } from "@/components/Choice";
 import {
   Field,
   DraftStatus,
+  SettingsFold,
   Loading,
   Result,
   lines,
@@ -59,8 +60,6 @@ const switches = [
   ["failure_lock", "多次密码错误后临时锁定"],
   ["auto_blacklist", "多次锁定后自动加入黑名单"],
   ["global_guard", "全局失败保护"],
-  ["allowlist_enabled", "启用 IP 白名单"],
-  ["denylist_enabled", "启用 IP 黑名单"],
   ["cookie_check", "登录 Cookie 回传检测"],
   ["session_binding", "会话绑定来源与浏览器"],
 ] as const;
@@ -264,43 +263,52 @@ function Editor({
               onChange={(max_permission) => change({ ...form, max_permission })}
             />
           </Field>
-          <div className="form-grid">
-            {(
-              [
-                ["max_sessions", "最多登录会话", 1, 8],
-                ["idle_minutes", "无交互到期（分钟）", 1, 120],
-                ["absolute_hours", "绝对有效期（小时）", 1, 24],
-              ] as const
-            ).map(([id, label, min, max]) => (
-              <Field key={id} label={label}>
-                <input
-                  type="number"
-                  required
-                  min={min}
-                  max={max}
-                  value={form[id]}
-                  onChange={(event) =>
-                    change({ ...form, [id]: Number(event.target.value) })
-                  }
-                />
-              </Field>
-            ))}
-          </div>
-          <section className="settings-section">
-            <h2>登录保护</h2>
-            <p className="form-hint">
-              按需选择保护项。Cookie 检测只检查登录回传；黑名单优先于白名单。
-            </p>
-            {switches.map(([id, label]) => (
-              <label className="check-line" key={id}>
-                <input
-                  type="checkbox"
-                  checked={form.security[id]}
-                  onChange={(event) => security({ [id]: event.target.checked })}
-                />
-                {label}
-              </label>
-            ))}
+          <SettingsFold
+            title="登录会话限制"
+            summary={`最多 ${form.max_sessions} 个 · 空闲 ${form.idle_minutes} 分钟 · 有效 ${form.absolute_hours} 小时`}
+          >
+            <div className="form-grid">
+              {(
+                [
+                  ["max_sessions", "最多登录会话", 1, 8],
+                  ["idle_minutes", "无交互到期（分钟）", 1, 120],
+                  ["absolute_hours", "绝对有效期（小时）", 1, 24],
+                ] as const
+              ).map(([id, label, min, max]) => (
+                <Field key={id} label={label}>
+                  <input
+                    type="number"
+                    required
+                    min={min}
+                    max={max}
+                    value={form[id]}
+                    onChange={(event) =>
+                      change({ ...form, [id]: Number(event.target.value) })
+                    }
+                  />
+                </Field>
+              ))}
+            </div>
+          </SettingsFold>
+          <SettingsFold
+            title="登录保护"
+            summary={`已开启 ${switches.filter(([key]) => form.security[key]).length} / ${switches.length} 项`}
+          >
+            <p className="form-hint">Cookie 检测只检查登录回传。</p>
+            <div className="form-grid">
+              {switches.map(([id, label]) => (
+                <label className="check-line" key={id}>
+                  <input
+                    type="checkbox"
+                    checked={form.security[id]}
+                    onChange={(event) =>
+                      security({ [id]: event.target.checked })
+                    }
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
             <div className="form-grid">
               {numbers.map(([id, label, min, max]) => (
                 <Field key={id} label={label}>
@@ -317,27 +325,59 @@ function Editor({
                 </Field>
               ))}
             </div>
-            <Field label="IP 白名单（每行地址或 CIDR）">
-              <textarea
-                rows={4}
-                value={allowlist}
-                onChange={(event) => {
-                  setAllowlist(event.target.value);
-                  security({ allowlist: lines(event.target.value) });
-                }}
-              />
-            </Field>
-            <Field label="IP 黑名单（每行地址或 CIDR）">
-              <textarea
-                rows={4}
-                value={denylist}
-                onChange={(event) => {
-                  setDenylist(event.target.value);
-                  security({ denylist: lines(event.target.value) });
-                }}
-              />
-            </Field>
-          </section>
+          </SettingsFold>
+          <SettingsFold
+            title="IP 访问名单"
+            summary={`白名单 ${form.security.allowlist_enabled ? lines(allowlist).length + " 项" : "未启用"} · 黑名单 ${form.security.denylist_enabled ? lines(denylist).length + " 项" : "未启用"}`}
+          >
+            <p className="form-hint">黑名单优先于白名单。</p>
+            <div className="form-grid">
+              <div>
+                <label className="check-line">
+                  <input
+                    type="checkbox"
+                    checked={form.security.allowlist_enabled}
+                    onChange={(e) =>
+                      security({ allowlist_enabled: e.target.checked })
+                    }
+                  />
+                  启用 IP 白名单
+                </label>
+                <Field label="IP 白名单（每行地址或 CIDR）">
+                  <textarea
+                    rows={4}
+                    value={allowlist}
+                    onChange={(event) => {
+                      setAllowlist(event.target.value);
+                      security({ allowlist: lines(event.target.value) });
+                    }}
+                  />
+                </Field>
+              </div>
+              <div>
+                <label className="check-line">
+                  <input
+                    type="checkbox"
+                    checked={form.security.denylist_enabled}
+                    onChange={(e) =>
+                      security({ denylist_enabled: e.target.checked })
+                    }
+                  />
+                  启用 IP 黑名单
+                </label>
+                <Field label="IP 黑名单（每行地址或 CIDR）">
+                  <textarea
+                    rows={4}
+                    value={denylist}
+                    onChange={(event) => {
+                      setDenylist(event.target.value);
+                      security({ denylist: lines(event.target.value) });
+                    }}
+                  />
+                </Field>
+              </div>
+            </div>
+          </SettingsFold>
           <div className="settings-savebar">
             <DraftStatus
               dirty={dirty}
@@ -372,79 +412,84 @@ function Editor({
           读取最新公网设置
         </Button>
       )}
-      <form
-        className="settings-section"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (passwords.next !== passwords.repeat) {
-            setError("两次新密码不一致。");
-            return;
-          }
-          if (!window.confirm("修改管理员密码并撤销全部远程会话？")) return;
-          void perform(async () => {
-            const value = { ...passwords };
-            changePasswords({ current: "", next: "", repeat: "" });
-            await api(
-              remote ? "public/password" : "public-password",
-              remote
-                ? { Current: value.current, Password: value.next }
-                : { password: value.next },
-            );
-            setResult("密码已修改，远程会话已撤销。");
-            if (remote) {
-              requireLogin();
-            }
-          });
-        }}
+      <SettingsFold
+        title="管理员密码"
+        summary={info.credential_ready ? "已设置" : "尚未设置"}
       >
-        <h2>管理员密码</h2>
-        <fieldset disabled={busy}>
-          {remote && (
-            <Field label="当前密码">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (passwords.next !== passwords.repeat) {
+              setError("两次新密码不一致。");
+              return;
+            }
+            if (!window.confirm("修改管理员密码并撤销全部远程会话？")) return;
+            void perform(async () => {
+              const value = { ...passwords };
+              changePasswords({ current: "", next: "", repeat: "" });
+              await api(
+                remote ? "public/password" : "public-password",
+                remote
+                  ? { Current: value.current, Password: value.next }
+                  : { password: value.next },
+              );
+              setResult("密码已修改，远程会话已撤销。");
+              if (remote) {
+                requireLogin();
+              }
+            });
+          }}
+        >
+          <fieldset disabled={busy}>
+            {remote && (
+              <Field label="当前密码">
+                <input
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={passwords.current}
+                  onChange={(event) =>
+                    changePasswords({
+                      ...passwords,
+                      current: event.target.value,
+                    })
+                  }
+                />
+              </Field>
+            )}
+            <Field label="新密码">
               <input
                 type="password"
+                autoComplete="new-password"
+                minLength={12}
+                maxLength={1024}
                 required
-                autoComplete="current-password"
-                value={passwords.current}
+                value={passwords.next}
                 onChange={(event) =>
-                  changePasswords({ ...passwords, current: event.target.value })
+                  changePasswords({ ...passwords, next: event.target.value })
                 }
               />
             </Field>
-          )}
-          <Field label="新密码">
-            <input
-              type="password"
-              autoComplete="new-password"
-              minLength={12}
-              maxLength={1024}
-              required
-              value={passwords.next}
-              onChange={(event) =>
-                changePasswords({ ...passwords, next: event.target.value })
-              }
-            />
-          </Field>
-          <Field label="再次输入新密码">
-            <input
-              type="password"
-              autoComplete="new-password"
-              minLength={12}
-              maxLength={1024}
-              required
-              value={passwords.repeat}
-              onChange={(event) =>
-                changePasswords({ ...passwords, repeat: event.target.value })
-              }
-            />
-          </Field>
-          <Button variant="outline" type="submit">
-            更换密码
-          </Button>
-        </fieldset>
-      </form>
-      <section className="settings-section">
-        <h2>安全事件与恢复</h2>
+            <Field label="再次输入新密码">
+              <input
+                type="password"
+                autoComplete="new-password"
+                minLength={12}
+                maxLength={1024}
+                required
+                value={passwords.repeat}
+                onChange={(event) =>
+                  changePasswords({ ...passwords, repeat: event.target.value })
+                }
+              />
+            </Field>
+            <Button variant="outline" type="submit">
+              更换密码
+            </Button>
+          </fieldset>
+        </form>
+      </SettingsFold>
+      <SettingsFold title="安全事件与恢复">
         <div className="provider-actions">
           <Button
             variant="outline"
@@ -484,7 +529,7 @@ function Editor({
           被名单或锁定阻止登录时，通过 SSH 本机执行 public clear-locks、public
           disable 或 public password。
         </p>
-      </section>
+      </SettingsFold>
     </>
   );
 }

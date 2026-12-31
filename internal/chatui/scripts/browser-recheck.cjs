@@ -44,7 +44,7 @@ if(!root||!out)throw Error('Use the isolated test-frontend.py runner');
    await field.fill('5');await page.getByRole('button',{name:'保存附件策略',exact:true}).click();await page.getByRole('status').filter({hasText:'附件策略已保存'}).waitFor();assert.equal((await api('attachment-policy')).max_files,5);
   });
   await test('public_conflict_has_recovery',async page=>{
-   await open(page,'public');const field=page.getByRole('spinbutton',{name:'失败次数',exact:true});await field.fill('9');
+   await open(page,'public');await page.getByText('登录保护',{exact:true}).click();const field=page.getByRole('spinbutton',{name:'失败次数',exact:true});await field.fill('9');
    const old=await api('public-settings');await api('public-settings',{...old.config,security:{...old.config.security,failure_limit:7},expected_revisions:old.expected_revisions},'PUT');
    await page.getByRole('button',{name:'保存公网设置',exact:true}).click();await page.getByRole('alert').filter({hasText:'控制目标已变化'}).waitFor();assert.equal(await field.inputValue(),'9');
    await page.getByRole('button',{name:'读取最新公网设置',exact:true}).click();assert.equal(await field.inputValue(),'7');

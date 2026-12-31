@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { ChevronRight, Pin, Notebook } from "lucide-react";
+import { useResourceList } from "./ResourceList";
 import { useActionDialog } from "@/components/ActionDialog";
 import { api } from "@/lib/api/client";
 import { useRuntime } from "@/lib/store/runtime";
@@ -18,20 +20,27 @@ interface Memory {
 }
 export default function MemorySettings() {
   const state = useRuntime();
-  if (!state.selected)
-    return (
-      <p className="settings-intro">
-        尚未选择对话。
-      </p>
-    );
+  if (!state.selected) return <p className="settings-intro">尚未选择对话。</p>;
   return <MemoryEditor key={state.selected} chat={state.selected} />;
 }
 function MemoryEditor({ chat }: { chat: string }) {
-  const {ask,dialog} = useActionDialog(chat);
+  const { ask, dialog } = useActionDialog(chat);
   const [entries, setEntries] = useState<Memory[] | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [pinScope, setPinScope] = useState("conversation");
+  const editor = useRef<HTMLInputElement>(null);
+  const [expanded, setExpanded] = useState("");
+  const list = useResourceList(
+    entries ?? [],
+    "Memory 标题",
+    (item) => item.title,
+    [
+      ["已固定", (item) => !!item.pinned],
+      ["已启用", (item) => item.state === "active"],
+      ["已停用", (item) => item.state === "disabled"],
+    ],
+  );
   const [form, change] = useFormDraft("memory:" + chat, {
     request_key: crypto.randomUUID(),
     pending: false,
@@ -68,7 +77,7 @@ function MemoryEditor({ chat }: { chat: string }) {
     setError("");
     try {
       await action();
-      if(action!==read) await read();
+      if (action !== read) await read();
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -77,9 +86,7 @@ function MemoryEditor({ chat }: { chat: string }) {
   }
   return (
     <>
-      <p className="settings-intro">
-        固定内容：每条最多 2 KiB，共 8 KiB。
-      </p>
+      <p className="settings-intro">固定内容：每条最多 2 KiB，共 8 KiB。</p>
       <Button
         variant="outline"
         disabled={busy}
@@ -89,83 +96,122 @@ function MemoryEditor({ chat }: { chat: string }) {
       </Button>
       {dialog}
       <p role="status" className="form-hint">
-        {busy ? "正在更新 Memory…" : error ? "操作失败，请重新读取。" :
-          entries === null ? "尚未读取当前对话的 Memory。" : !entries.length ? "当前对话暂无 Memory。" : ""}
+        {busy
+          ? "正在更新 Memory…"
+          : error
+            ? "操作失败，请重新读取。"
+            : entries === null
+              ? "尚未读取当前对话的 Memory。"
+              : !entries.length
+                ? "当前对话暂无 Memory。"
+                : ""}
       </p>
-      {entries?.map((item) => (
-        <article className="settings-section" key={item.id}>
-          <h2>{item.title}</h2>
-          <p className="form-hint">
-            版本 {item.revision} · {item.state}
-            {item.pinned ? ` · 固定到 ${item.pinned.scope}` : ""}
-          </p>
-          <details
-            onToggle={(event) => {
-              if (event.currentTarget.open && item.body === undefined)
-                void readEntry(item).catch((error) => setError(error.message));
-            }}
-          >
-            <summary>查看内容</summary>
-            <pre className="settings-output">{item.body}</pre>
-          </details>
-          <div className="provider-actions">
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={() =>
-                void perform(async () => {
-                  const full = await readEntry(item);
-                  change({
-                    request_key: crypto.randomUUID(),
-                    pending: false,
-                    id: full.id,
-                    revision: full.revision,
-                    title: full.title,
-                    body: full.body,
-                  });
-                })
-              }
+      {entries && list.controls}
+      {list.rows.map((item) => (
+        <article className="settings-section resource-record" key={item.id}>
+          <h2>
+            <button
+              className="resource-summary"
+              type="button"
+              aria-expanded={expanded === item.id}
+              onClick={() => setExpanded(expanded === item.id ? "" : item.id)}
             >
-              编辑
-            </Button>
-            {[
-              [
-                item.pinned ? "unpin" : "pin",
-                item.pinned ? "取消固定" : "固定",
-              ],
-              [
-                item.state === "active" ? "disable" : "enable",
-                item.state === "active" ? "停用" : "启用",
-              ],
-              ["delete", "删除"],
-            ].map(([command, label]) => (
-              <Button
-                variant="ghost"
-                disabled={busy}
-                key={command}
-                onClick={async () => {
-                  if (await ask({title:label+" Memory",description:
-                      `${label}“${item.title}”，版本 ${item.revision}${command === "pin" ? `，范围 ${pinScope}` : ""}？`,confirm:label})!==null)
-                    void perform(async () => {
-                      await api("attach/memory", {
-                        command,
-                        conversation_id: chat,
-                        scope_kind: item.scope.kind,
-                        owner: item.scope.owner,
-                        personal: !item.scope.project,
-                        entries: [item.id],
-                        expected_revision: item.revision,
-                        pin_scope: pinScope,
-                        yes: true,
-                        request_key: crypto.randomUUID(),
-                      });
-                    });
+              {item.pinned ? <Pin size={17} /> : <Notebook size={17} />}
+              <strong>{item.title}</strong>
+              <span>{item.pinned ? "已固定" : "未固定"}</span>
+              <span>
+                {item.state === "active"
+                  ? "已启用"
+                  : item.state === "disabled"
+                    ? "已停用"
+                    : item.state}
+              </span>
+              <span>版本 {item.revision}</span>
+              <ChevronRight size={16} />
+            </button>
+          </h2>
+          {expanded === item.id && (
+            <div className="resource-detail">
+              {item.pinned && (
+                <p className="form-hint">固定到 {item.pinned.scope}</p>
+              )}
+              <details
+                onToggle={(event) => {
+                  if (event.currentTarget.open && item.body === undefined)
+                    void readEntry(item).catch((error) =>
+                      setError(error.message),
+                    );
                 }}
               >
-                {label}
-              </Button>
-            ))}
-          </div>
+                <summary>查看内容</summary>
+                <pre className="settings-output">{item.body}</pre>
+              </details>
+              <div className="provider-actions">
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() =>
+                    void perform(async () => {
+                      const full = await readEntry(item);
+                      change({
+                        request_key: crypto.randomUUID(),
+                        pending: false,
+                        id: full.id,
+                        revision: full.revision,
+                        title: full.title,
+                        body: full.body,
+                      });
+                      editor.current?.focus();
+                    })
+                  }
+                >
+                  编辑
+                </Button>
+                {[
+                  [
+                    item.pinned ? "unpin" : "pin",
+                    item.pinned ? "取消固定" : "固定",
+                  ],
+                  [
+                    item.state === "active" ? "disable" : "enable",
+                    item.state === "active" ? "停用" : "启用",
+                  ],
+                  ["delete", "删除"],
+                ].map(([command, label]) => (
+                  <Button
+                    variant="ghost"
+                    disabled={busy}
+                    key={command}
+                    onClick={async () => {
+                      if (
+                        (await ask({
+                          title: label + " Memory",
+                          description: `${label}“${item.title}”，版本 ${item.revision}${command === "pin" ? `，范围 ${pinScope}` : ""}？`,
+                          confirm: label,
+                        })) !== null
+                      )
+                        void perform(async () => {
+                          await api("attach/memory", {
+                            command,
+                            conversation_id: chat,
+                            scope_kind: item.scope.kind,
+                            owner: item.scope.owner,
+                            personal: !item.scope.project,
+                            entries: [item.id],
+                            expected_revision: item.revision,
+                            pin_scope: pinScope,
+                            yes: true,
+                            request_key: crypto.randomUUID(),
+                          });
+                        });
+                    }}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
         </article>
       ))}
       <Field label="固定范围">
@@ -184,7 +230,13 @@ function MemoryEditor({ chat }: { chat: string }) {
         className="settings-section"
         onSubmit={async (event) => {
           event.preventDefault();
-          if (await ask({title:"确认保存 Memory",description:`保存“${form.title}”到当前对话 Memory？保存不会自动固定。`,confirm:"保存"})===null)
+          if (
+            (await ask({
+              title: "确认保存 Memory",
+              description: `保存“${form.title}”到当前对话 Memory？保存不会自动固定。`,
+              confirm: "保存",
+            })) === null
+          )
             return;
           void perform(async () => {
             change({ ...form, pending: true });
@@ -229,6 +281,7 @@ function MemoryEditor({ chat }: { chat: string }) {
         <fieldset disabled={busy}>
           <Field label="Memory 标题">
             <input
+              ref={editor}
               required
               maxLength={256}
               value={form.title}
@@ -256,7 +309,14 @@ function MemoryEditor({ chat }: { chat: string }) {
               type="button"
               variant="outline"
               onClick={async () => {
-                if (await ask({title:"重新编辑",description:"上次保存可能已经生效。解锁后将作为一次新操作。",confirm:"重新编辑"})===null)
+                if (
+                  (await ask({
+                    title: "重新编辑",
+                    description:
+                      "上次保存可能已经生效。解锁后将作为一次新操作。",
+                    confirm: "重新编辑",
+                  })) === null
+                )
                   return;
                 change({
                   ...form,

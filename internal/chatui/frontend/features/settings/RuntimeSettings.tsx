@@ -9,6 +9,7 @@ import {
   Field,
   DraftStatus,
   SettingsGroup,
+  SettingsFold,
   Loading,
   Result,
   lines,
@@ -119,7 +120,9 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
         if (
           value.default_permission_mode === "full" &&
           initial.default_permission_mode !== "full" &&
-          !window.confirm("将此 Core 上限提高到完全访问？继承 Core 和已设为完全访问的空间都可能获得宿主执行权限。")
+          !window.confirm(
+            "将此 Core 上限提高到完全访问？继承 Core 和已设为完全访问的空间都可能获得宿主执行权限。",
+          )
         )
           return;
         path = "permissions";
@@ -268,7 +271,15 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
             </Field>
             <div className="setting-line">
               <span>网络策略</span>
-              <strong>{({restricted:"受限",allowlist:"仅允许指定来源",unrestricted:"不限制"} as Record<string,string>)[value.network.mode || "restricted"] || value.network.mode}</strong>
+              <strong>
+                {(
+                  {
+                    restricted: "受限",
+                    allowlist: "仅允许指定来源",
+                    unrestricted: "不限制",
+                  } as Record<string, string>
+                )[value.network.mode || "restricted"] || value.network.mode}
+              </strong>
             </div>
             <p className="form-hint">允许来源：内置工具 → 网络工具</p>
           </>
@@ -368,9 +379,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
         )}
         {section === "tools" && (
           <>
-            <p className="settings-intro">
-              新任务仍受空间权限限制。
-            </p>
+            <p className="settings-intro">新任务仍受空间权限限制。</p>
             {(
               [
                 ["file", "文件工具"],
@@ -415,7 +424,8 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
         {section === "commands" && (
           <>
             <p className="settings-intro">
-              沙箱不可用时拒绝执行。宿主机模式需要 Full 权限，以当前系统用户身份运行。
+              沙箱不可用时拒绝执行。宿主机模式需要 Full
+              权限，以当前系统用户身份运行。
             </p>
             <p className="form-hint">
               当前后端：{command.backend || "尚未选择"} · {command.status} ·{" "}
@@ -494,8 +504,14 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
               />
               请求继承环境变量（运行时仍过滤秘密）
             </label>
-            <section className="settings-section">
-              <h2>有限期服务</h2>
+            <SettingsFold
+              title="有限期服务"
+              summary={
+                command.services?.enabled
+                  ? `已开启 · 最长 ${command.services.max_total_seconds ?? 1800} 秒`
+                  : "未开启"
+              }
+            >
               {(
                 [
                   ["enabled", "允许有限期服务"],
@@ -547,7 +563,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
                   </Field>
                 ))}
               </div>
-            </section>
+            </SettingsFold>
             <details className="settings-section">
               <summary>高级命令规则</summary>
               {(command.rules || []).map((rule, index) => (
@@ -641,10 +657,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
                 />
                 自动压缩上下文
               </label>
-              <Field
-                label="摘要目标"
-                hint="手动上限按 UTF-8 字节计算。"
-              >
+              <Field label="摘要目标" hint="手动上限按 UTF-8 字节计算。">
                 <Choice
                   label="摘要目标"
                   value={
@@ -668,9 +681,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
                 <Field
                   label="自动触发占比（%）"
                   hint={
-                    context.automatic
-                      ? "范围：50%～95%"
-                      : "自动压缩已关闭。"
+                    context.automatic ? "范围：50%～95%" : "自动压缩已关闭。"
                   }
                 >
                   <input
@@ -721,9 +732,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
               description="模型独立设置优先。"
             >
               <div className="form-grid">
-                <Field
-                  label="默认输出 token 上限"
-                >
+                <Field label="默认输出 token 上限">
                   <input
                     type="number"
                     min={1}
@@ -759,9 +768,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
                     }
                   />
                 </Field>
-                <Field
-                  label="请求字节保护方式"
-                >
+                <Field label="请求字节保护方式">
                   <select
                     value={
                       context.context_byte_limit_mode === "auto"
@@ -795,9 +802,7 @@ function Editor({ initial, section }: { initial: Settings; section: string }) {
                   />
                 </Field>
               </div>
-              <p className="form-hint">
-                重试可能增加模型费用。
-              </p>
+              <p className="form-hint">重试可能增加模型费用。</p>
             </SettingsGroup>
           </>
         )}
