@@ -1,8 +1,8 @@
 # FreeAgent 使用指南
 
-[返回首页](../README.md) · [下载便携包](https://github.com/endview/FreeAgent/releases/tag/v9.2.0-dev.14) · [本版变化](https://github.com/endview/FreeAgent/blob/v9.2.0-dev.14/docs/RELEASE_NOTES_V9_2_0_DEV_14.md) · [常见问题](#常见问题)
+[返回首页](../README.md) · [下载便携包](https://github.com/endview/FreeAgent/releases/tag/v9.2.0-dev.15) · [本版变化](https://github.com/endview/FreeAgent/blob/v9.2.0-dev.15/docs/RELEASE_NOTES_V9_2_0_DEV_15.md) · [常见问题](#常见问题)
 
-以下操作以 **v9.2.0-dev.14 开发预览版**为准。在解压目录执行 `./bin/freeagent --version`（Windows 用 `.\bin\freeagent.exe --version`）可核对实际版本。
+以下操作以 **v9.2.0-dev.15 开发预览版**为准。在解压目录执行 `./bin/freeagent --version`（Windows 用 `.\bin\freeagent.exe --version`）可核对实际版本。
 
 ## 从一个任务开始
 

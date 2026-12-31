@@ -7,7 +7,7 @@
 <p align="center"><strong>Read files, research a topic and write a report in one conversation. Get a second opinion with two independent reviewers.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.2.0-dev.14"><img src="docs/showcase/preview.svg" alt="FreeAgent v9.2.0-dev.14"></a>
+  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.2.0-dev.15"><img src="docs/showcase/preview.svg" alt="FreeAgent v9.2.0-dev.15"></a>
   <a href="https://github.com/endview/FreeAgent/releases"><img src="docs/showcase/platforms.svg" alt="Windows x64, Linux x64"></a>
   <a href="LICENSE"><img src="docs/showcase/license.svg" alt="AGPL-3.0-only"></a>
 </p>
@@ -108,7 +108,7 @@ A local discussion stays within one Core. Without a default responder, unaddress
 
 ## Downloads and upgrades
 
-[Windows x64](https://github.com/endview/FreeAgent/releases/download/v9.2.0-dev.14/FreeAgent-v9.2.0-dev.14-windows-amd64-portable.zip) · [Linux x64](https://github.com/endview/FreeAgent/releases/download/v9.2.0-dev.14/FreeAgent-v9.2.0-dev.14-linux-amd64-portable.tar.gz) · [Source](https://github.com/endview/FreeAgent/tree/v9.2.0-dev.14) · [Releases](https://github.com/endview/FreeAgent/releases)
+[Windows x64](https://github.com/endview/FreeAgent/releases/download/v9.2.0-dev.15/FreeAgent-v9.2.0-dev.15-windows-amd64-portable.zip) · [Linux x64](https://github.com/endview/FreeAgent/releases/download/v9.2.0-dev.15/FreeAgent-v9.2.0-dev.15-linux-amd64-portable.tar.gz) · [Source](https://github.com/endview/FreeAgent/tree/v9.2.0-dev.15) · [Releases](https://github.com/endview/FreeAgent/releases)
 
 Verify unsigned packages against `SHA256SUMS.txt`.
 
