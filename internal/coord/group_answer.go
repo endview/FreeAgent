@@ -19,13 +19,17 @@ type AnswerPart struct {
 }
 
 func storeAnswer(ctx context.Context, tx *sql.Tx, post Record, text string) error {
+	return storeBody(ctx, tx, post, "answer", text)
+}
+
+func storeBody(ctx context.Context, tx *sql.Tx, post Record, kind, text string) error {
 	if len(text) > MaxAnswerBytes || !utf8.ValidString(text) || strings.IndexByte(text, 0) >= 0 {
 		return fail("too_large")
 	}
-	id := "answer/" + post.ID
+	id := kind + "/" + post.ID
 	prior, e := load(ctx, tx, id)
 	if e == nil {
-		if prior.Kind != "answer" || prior.Owner != post.Owner || !equalJSON(prior.Body, encode(text)) {
+		if prior.Kind != kind || prior.Owner != post.Owner || !equalJSON(prior.Body, encode(text)) {
 			return fail("conflict")
 		}
 		return nil
@@ -33,7 +37,7 @@ func storeAnswer(ctx context.Context, tx *sql.Tx, post Record, text string) erro
 	if !errors.Is(e, sql.ErrNoRows) {
 		return e
 	}
-	return save(ctx, tx, &Record{ID: id, Owner: post.Owner, Kind: "answer"}, text)
+	return save(ctx, tx, &Record{ID: id, Owner: post.Owner, Kind: kind}, text)
 }
 
 func readAnswer(ctx context.Context, tx *sql.Tx, room Record, c Command) (AnswerPart, error) {
@@ -45,11 +49,15 @@ func readAnswer(ctx context.Context, tx *sql.Tx, room Record, c Command) (Answer
 		return out, fail("invalid_message")
 	}
 	var text string
+	kind := "answer"
+	if c.Action == "group.image" || c.Action == "group.web.image" {
+		kind = "image"
+	}
 	// Internal answer IDs contain a slash so normal user-created records can
 	// neither collide with nor read them. Only the matching room can serve one.
 	err := tx.QueryRowContext(ctx, `SELECT a.body #>> '{}'
- FROM collaboration.records p JOIN collaboration.records a ON a.id='answer/'||p.id AND a.owner=p.owner
- WHERE p.kind='post' AND a.kind='answer' AND p.id=$1 AND p.body->>'room'=$2 AND p.body->>'kind'='agent'`, c.ID, room.ID).Scan(&text)
+ FROM collaboration.records p JOIN collaboration.records a ON a.id=$3::text||'/'||p.id AND a.owner=p.owner
+ WHERE p.kind='post' AND a.kind=$3 AND p.id=$1 AND p.body->>'room'=$2 AND p.body->>'kind'='agent'`, c.ID, room.ID, kind).Scan(&text)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, fail("not_found")
 	}

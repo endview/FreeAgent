@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tgpolicy "github.com/endview/freeagent/internal/connectors/telegram"
+	"github.com/endview/freeagent/internal/connectors/weixin"
 	"github.com/endview/freeagent/internal/harness"
 )
 
@@ -67,14 +68,23 @@ func (server *Server) channelCredentials(w http.ResponseWriter, r *http.Request)
 	secret := []byte(body.Secret)
 	body.Secret = ""
 	defer clear(secret)
-	if remote {
-		if body.ID != "" {
-			current, err := server.tasks.ChannelKeys().Find(body.ID)
-			if err != nil || current.Protocol != harness.KeyProtocolTelegram || current.Source != harness.KeySourceSaved || strings.TrimRight(current.BaseURL, "/") != tgpolicy.APIOrigin {
-				server.fail(w, harness.ErrPermissionDenied)
-				return
-			}
+	if remote && body.ID != "" {
+		current, err := server.tasks.ChannelKeys().Find(body.ID)
+		official := current.Protocol == harness.KeyProtocolQQ && strings.TrimRight(current.BaseURL, "/") == "https://api.sgroup.qq.com" ||
+			current.Protocol == harness.KeyProtocolTelegram && strings.TrimRight(current.BaseURL, "/") == tgpolicy.APIOrigin ||
+			current.Protocol == harness.KeyProtocolWeixin && body.Remove && weixin.OriginOK(current.BaseURL)
+		if err != nil || current.Source != harness.KeySourceSaved || !official || (!body.Remove && current.Protocol != body.Protocol) {
+			server.fail(w, harness.ErrPermissionDenied)
+			return
 		}
+		body.ID = current.ID
+	}
+	if remote && body.Protocol == harness.KeyProtocolQQ && !body.Remove {
+		if body.Source != harness.KeySourceSaved || strings.TrimRight(body.BaseURL, "/") != "https://api.sgroup.qq.com" || body.EnvName != "" || len(secret) == 0 {
+			server.fail(w, harness.ErrPermissionDenied)
+			return
+		}
+	} else if remote {
 		if !body.Remove && (body.Protocol != harness.KeyProtocolTelegram || body.Source != harness.KeySourceSaved ||
 			strings.TrimRight(body.BaseURL, "/") != tgpolicy.APIOrigin || body.EnvName != "" || len(secret) == 0) {
 			server.writeError(w, 400, "telegram_credential", "公网仅接受保存到 Telegram 官方端点的 Bot Token。")
@@ -87,8 +97,6 @@ func (server *Server) channelCredentials(w http.ResponseWriter, r *http.Request)
 				return
 			}
 			if body.ID != "" {
-				current, _ := server.tasks.ChannelKeys().Find(body.ID)
-				body.ID = current.ID
 				for _, connection := range server.tasks.Config().Channels.Connections {
 					if connection.Credential == body.ID && connection.ApplicationID != bot {
 						server.writeError(w, 409, "telegram_bot_mismatch", "新 Token 对应另一个 Bot。现有连接和凭据未修改。")

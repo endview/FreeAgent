@@ -25,14 +25,19 @@ var conversationLifecycleSchema string
 //go:embed evidence_storage.sql
 var evidenceStorageSchema string
 
+const weixinSchema = `ALTER TABLE fa.spaces DROP CONSTRAINT spaces_source_check;
+ALTER TABLE fa.spaces ADD CONSTRAINT spaces_source_check CHECK(source IN ('local','telegram','lark','qq','weixin'));`
+
 func schemaSource(version string) string {
 	switch version {
 	case "1":
 		return contentHash([]byte(postgresSchema))
 	case "2":
 		return contentHash([]byte(postgresSchema + conversationLifecycleSchema))
-	default:
+	case "3":
 		return contentHash([]byte(postgresSchema + conversationLifecycleSchema + evidenceStorageSchema))
+	default:
+		return contentHash([]byte(postgresSchema + conversationLifecycleSchema + evidenceStorageSchema + weixinSchema))
 	}
 }
 
@@ -217,6 +222,9 @@ func createSchema(ctx context.Context, db *sql.DB) error {
 	if _, err := tx.ExecContext(ctx, evidenceStorageSchema); err != nil {
 		return fmt.Errorf("harness: initialize evidence storage: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, weixinSchema); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 func openPostgresStore(ctx context.Context, dataDir string, readOnly bool) (_ *Store, returnErr error) {
@@ -332,7 +340,7 @@ func verifyPostgresFormat(ctx context.Context, db *sql.DB, coreID string, legacy
 			return errors.Join(ErrStoreFormat, err)
 		}
 	}
-	if id == "" || id != coreID || format != StoreFormat || (version != fmt.Sprint(StoreSchemaVersion) && version != "1" && version != "2") {
+	if id == "" || id != coreID || format != StoreFormat || (version != fmt.Sprint(StoreSchemaVersion) && version != "1" && version != "2" && version != "3") {
 		return ErrStoreFormat
 	}
 	var source string

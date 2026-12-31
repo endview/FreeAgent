@@ -24,7 +24,7 @@ func validateSpaceSource(source, chatKind, externalChat string) error {
 		if chatKind != "" || externalChat != "" {
 			return ErrInvalidSpace
 		}
-	case SpaceSourceTelegram, SpaceSourceLark, SpaceSourceQQ:
+	case SpaceSourceTelegram, SpaceSourceLark, SpaceSourceQQ, SpaceSourceWeixin:
 		if chatKind != "private" && chatKind != "group" {
 			return ErrInvalidSpace
 		}

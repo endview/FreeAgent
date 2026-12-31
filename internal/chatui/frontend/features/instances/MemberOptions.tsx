@@ -10,6 +10,7 @@ export type Options = {
   budget_usd?: number;
   role?: string;
   history?: number;
+  history_off?: boolean;
   timeout?: number;
   search_off?: boolean;
   work?: boolean;
@@ -102,15 +103,39 @@ export function MemberOptions({
         <summary>上下文与高级设置</summary>
         <div className="member-settings">
           <label>
-            历史消息条数
-            <input
-              type="number"
-              min={0}
-              max={50}
-              value={o.history ?? 0}
-              onChange={(e) => change({ history: Number(e.target.value) })}
+            上下文
+            <Choice
+              label="成员上下文"
+              value={o.history_off ? "off" : o.history ? "custom" : "inherit"}
+              options={[
+                ["inherit", "继承房间 · 最多 50 条"],
+                ["custom", "自定义条数"],
+                ["off", "仅本条"],
+              ]}
+              onChange={(v) =>
+                change({
+                  history_off: v === "off",
+                  history: v === "custom" ? o.history || 50 : undefined,
+                })
+              }
             />
           </label>
+          {!o.history_off && !!o.history && (
+            <label>
+              历史消息条数
+              <input
+                type="number"
+                min={1}
+                max={50}
+                value={o.history}
+                onChange={(e) =>
+                  change({
+                    history: Math.max(1, Math.min(50, Number(e.target.value))),
+                  })
+                }
+              />
+            </label>
+          )}
           <label>
             超时提醒（秒）
             <input

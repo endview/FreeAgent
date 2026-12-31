@@ -119,6 +119,7 @@ func publicRoute(path, method string) (string, bool) {
 		"/api/group-room/assistant-search":             "POST",
 		"/api/group-room/assistant-organize":           "POST",
 		"/api/group-room/answer":                       "POST",
+		"/api/group-room/image":                        "POST",
 		"/api/group-room/defaults":                     "PUT",
 		"/api/group-room/work":                         "POST",
 		"/api/group-room/admin/assistants":             "POST PUT",
@@ -146,6 +147,7 @@ func publicRoute(path, method string) (string, bool) {
 		"/api/channels": "GET PATCH", "/api/mcp": "GET POST", "/api/skills": "GET POST", "/api/extensions": "GET POST", "/api/commands/catalog": "GET",
 		"/api/channels/credentials":      "GET POST",
 		"/api/channels/credentials/test": "POST",
+		"/api/channels/weixin/login":     "POST",
 		"/api/mcp/import":                "POST", "/api/mcp/restart": "POST", "/api/skills/trust": "POST", "/api/extensions/trust": "POST", "/api/control/reconcile-extension": "POST",
 		"/api/channels/telegram/access":        "GET POST",
 		"/api/channels/telegram/confirmers":    "GET POST",
@@ -214,7 +216,7 @@ func publicRoute(path, method string) (string, bool) {
 	if len(parts) == 3 && parts[0] == "models" && parts[2] == "disable" {
 		return path, method == "POST"
 	}
-	if len(parts) == 2 && parts[0] == "channels" && (parts[1] == "telegram" || parts[1] == "lark" || parts[1] == "qq") {
+	if len(parts) == 2 && parts[0] == "channels" && (parts[1] == "telegram" || parts[1] == "lark" || parts[1] == "qq" || parts[1] == "weixin") {
 		return path, method == "GET" || method == "PATCH" || method == "POST"
 	}
 	return "", false

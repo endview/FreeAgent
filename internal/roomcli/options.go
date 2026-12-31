@@ -23,14 +23,15 @@ type SearchProgress struct {
 }
 
 type Options struct {
-	Search   *SearchReceipt `json:"-"`
-	Work     bool           `json:"-"`
-	Model    string         `json:"model,omitempty"`
-	Effort   string         `json:"effort,omitempty"`
-	Mode     string         `json:"mode,omitempty"`
-	Fallback string         `json:"fallback,omitempty"`
-	Budget   int            `json:"budget_usd,omitempty"`
-	Tier     string         `json:"tier,omitempty"`
+	Image    *GeneratedImage `json:"-"`
+	Search   *SearchReceipt  `json:"-"`
+	Work     bool            `json:"-"`
+	Model    string          `json:"model,omitempty"`
+	Effort   string          `json:"effort,omitempty"`
+	Mode     string          `json:"mode,omitempty"`
+	Fallback string          `json:"fallback,omitempty"`
+	Budget   int             `json:"budget_usd,omitempty"`
+	Tier     string          `json:"tier,omitempty"`
 }
 type ModelChoice struct {
 	ID      string   `json:"id"`
@@ -41,6 +42,9 @@ type ModelChoice struct {
 var optionValue = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/+\[\]-]{0,127}$`)
 
 func (o Options) Valid(kind string) bool {
+	if o.Image != nil && (o.Work || o.Search != nil || kind != Antigravity && kind != Codex) {
+		return false
+	}
 	if o.Work && o.Search != nil {
 		return false
 	}

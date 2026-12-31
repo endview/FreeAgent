@@ -118,7 +118,7 @@ type PersonPermission struct {
 
 func validPersonID(id string) bool {
 	return len(id) > 0 && len(id) <= 512 && !strings.ContainsAny(id, "\x00\r\n") &&
-		(strings.HasPrefix(id, "telegram:user:") || strings.HasPrefix(id, "lark:") || strings.HasPrefix(id, "qq:"))
+		(strings.HasPrefix(id, "telegram:user:") || strings.HasPrefix(id, "lark:") || strings.HasPrefix(id, "qq:") || strings.HasPrefix(id, "weixin:"))
 }
 
 func (tasks *TaskService) PersonPermission(ctx context.Context, id string) (PersonPermission, error) {

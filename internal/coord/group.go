@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/endview/freeagent/internal/corename"
+	"github.com/endview/freeagent/internal/roomimage"
 	"slices"
 	"strings"
 )
@@ -34,6 +35,7 @@ func (r *Room) reconcileDefault(owner string) {
 }
 
 type GroupView struct {
+	GrantScopes      map[string]string `json:"grant_scopes,omitempty"`
 	Defaults         ReplyDefaults     `json:"defaults,omitzero"`
 	ReplyEnabled     bool              `json:"reply_enabled"`
 	ReplyRevision    int64             `json:"reply_revision"`
@@ -66,6 +68,8 @@ type SearchCounts struct {
 	Saved     int  `json:"saved"`
 }
 type GroupPost struct {
+	Usage       *ContextUsage           `json:"context_usage,omitempty"`
+	Image       *roomimage.Info         `json:"image,omitempty"`
 	AnswerBytes int                     `json:"answer_bytes,omitempty"`
 	Waiting     map[string]bool         `json:"waiting,omitempty"`
 	Overdue     map[string]bool         `json:"overdue,omitempty"`
@@ -120,6 +124,8 @@ func groupHistory(ctx context.Context, tx *sql.Tx, r Record, before int64) (Grou
 		p.Text, p.Targets, p.Kind = body.Text, body.Targets, body.Kind
 		p.Parent = body.Parent
 		p.AnswerBytes = body.AnswerBytes
+		p.Image = body.Image
+		p.Usage = body.Usage
 		p.Recipients, p.Author = body.Recipients, body.Author
 		p.Material, p.UseTools, p.UsedTools = body.Material, body.UseTools, body.UsedTools
 		v.Posts = append(v.Posts, p)
@@ -243,7 +249,7 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 			return v, nil, err
 		}
 		return s.groupCommand(ctx, tx, core, Command{Action: "group.get"})
-	case "answer":
+	case "answer", "image":
 		if !exists || room.Paused {
 			return nil, nil, fail("forbidden")
 		}
@@ -412,13 +418,20 @@ func (s *Server) groupCommand(ctx context.Context, tx *sql.Tx, core string, c Co
 			return nil, nil, fail("forbidden")
 		}
 		if room.Defaults.Context == "single" {
+			if c.ContextBudget != 0 {
+				return ContextPacket{Usage: ContextUsage{Mode: "single"}}, nil, nil
+			}
 			return "", nil, nil
 		}
-		h, e := groupHistory(ctx, tx, r, rec.Sequence)
-		if e != nil {
-			return nil, nil, e
+		budget := c.ContextBudget
+		if budget == 0 {
+			budget = MaxRoomContext
 		}
-		return roomContext(h.Posts, room, core, true, room.Defaults.Context != "private", 50), nil, nil
+		packet, e := contextWindow(ctx, tx, r, rec.Sequence, room, core, true, room.Defaults.Context != "private", true, 50, budget)
+		if c.ContextBudget == 0 {
+			return packet.History, nil, e
+		}
+		return packet, nil, e
 	case "materials", "material":
 		if !exists {
 			return v, nil, fail("forbidden")

@@ -16,7 +16,7 @@ const managementActivitySQL = `greatest(c.created_at,coalesce((SELECT max(r.upda
 const managementEntrySQL = `coalesce((SELECT coalesce(
  (SELECT document#>>'{}' FROM fa.meta WHERE key='run/entry/'||r.id),
  (SELECT document->>'entrance' FROM fa.meta WHERE key='run/remote/'||r.id),
- CASE WHEN r.config_doc#>>'{Permission,entry}' IN ('telegram','lark','qq')
+ CASE WHEN r.config_doc#>>'{Permission,entry}' IN ('telegram','lark','qq','weixin')
    THEN r.config_doc#>>'{Permission,entry}' ELSE 'unspecified' END)
  FROM fa.runs r WHERE r.conversation_id=c.id
  AND NOT EXISTS(SELECT 1 FROM fa.meta WHERE key='` + maintenanceMetaPrefix + `'||r.id)
@@ -297,7 +297,7 @@ func (tasks *TaskService) ManageConversations(ctx context.Context, q ManagementQ
 		}
 	}
 	switch q.Entry {
-	case "", "local", LocalPassword, NetworkPassword, "telegram", "lark", "qq", "unspecified", "unrecorded":
+	case "", "local", LocalPassword, NetworkPassword, "telegram", "lark", "qq", "weixin", "unspecified", "unrecorded":
 	default:
 		return page, ErrRequestKey
 	}

@@ -187,8 +187,12 @@ func (p profile) process(ctx context.Context, args []string, interact func(*wire
 		return ErrTree
 	}
 	defer tree.Close()
-	scanner := bufio.NewScanner(io.LimitReader(out, 8<<20))
-	scanner.Buffer(nil, 2<<20)
+	total, line := int64(8<<20), 2<<20
+	if p.options.Image != nil {
+		total, line = 64<<20, 12<<20
+	}
+	scanner := bufio.NewScanner(io.LimitReader(out, total))
+	scanner.Buffer(nil, line)
 	w := &wire{in: in, out: scanner, dir: p.dir, pid: cmd.Process.Pid}
 	w.options, w.models, w.delta = p.options, p.models, p.delta
 	w.activity = p.activity
@@ -417,6 +421,17 @@ func (p profile) invoke(ctx context.Context, digest, version, expected, prompt s
 	}
 	switch p.kind {
 	case Codex:
+		if p.options.Image != nil {
+			for _, entry := range p.env {
+				if home, ok := strings.CutPrefix(entry, "CODEX_HOME="); ok {
+					for _, file := range []string{"config.toml", "hooks.json", "AGENTS.md"} {
+						if _, e := os.Lstat(filepath.Join(home, file)); !errors.Is(e, os.ErrNotExist) {
+							return "", "", ErrUnsafe
+						}
+					}
+				}
+			}
+		}
 		err = p.process(ctx, p.codexArgs(), func(w *wire) error {
 			w.requireChatGPT = p.accountID != ""
 			var e error

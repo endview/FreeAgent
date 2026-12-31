@@ -1,4 +1,4 @@
-# 消息渠道 · Telegram、飞书与 QQ
+# 消息渠道 · Telegram、飞书、QQ 与微信 ClawBot
 
 [使用指南](https://github.com/endview/FreeAgent/tree/main/docs)
 
@@ -8,9 +8,25 @@
 
 收不到回复时，按顺序检查连接、准入、触发条件和[投递状态](REPLY_DELIVERY.md)。同一 Bot 不要启动两个轮询进程。
 
+## QQ Bot
+
+1. 在 [QQ 开放平台](https://q.qq.com/) 创建机器人，确认允许私聊或群点名并核对沙箱成员。保存 AppID 和 AppSecret。
+2. 在「渠道凭据」选 QQ 官方机器人，保存 AppSecret。添加连接，填写独立连接 ID、AppID 并选择该凭据。
+3. 默认留空回调地址，使用出站 WebSocket。已有回调用户继续使用数值回环地址及 HTTPS 反代的 `/qq/events`。二者选一。
+4. 启用并保存。点击该连接「生成配对码」，在目标私聊或群聊中发送 `/pair CODE`（群中需点名机器人）。配对仅授权聊天。
+
+## 微信 ClawBot
+
+1. 在「添加渠道账号」选择微信 ClawBot，点「微信扫码登录」。使用自己的微信扫码并确认，若提示验证码则按手机提示输入。二维码在本机生成，不要转发。
+2. 验证完成后核对填入的 Bot ID 与凭据。勾选「保存后启用并连接平台」，保存连接。微信登录和聊天配对是两步操作。
+3. 生成一次性配对码，私聊发送 `/pair CODE`。本版仅接收私聊文字，使用微信 iLink 长轮询。不要让其他程序同时使用同一账号轮询。
+4. 过期时重新扫码。被动回复令牌只在渠道进程内按原消息暂存，最长一小时；重启或失效后不会改发给其他人，需发新消息。
+
+接入参考（2026-12-31）：[腾讯 QQ 插件](https://github.com/tencent-connect/openclaw-qqbot)、[QQ 官方 SDK 网关](https://github.com/tencent-connect/botpy/blob/master/botpy/gateway.py)、[微信 iLink 插件 2.4.10](https://www.npmjs.com/package/@tencent-weixin/openclaw-weixin/v/2.4.10)、[微信接入文档](https://docs.openclaw.ai/channels/weixin)。
+
 Platform clients run in the optional `freeagent-channel`
 process; Core owns admission, deduplication, permissions, context and execution.
-Default installations open no platform connection. Lark/QQ retain mock coverage;
+Default installations open no platform connection. Lark/QQ/Weixin retain mock coverage;
 new live acceptance is limited to the scenarios recorded in the release report.
 
 ## Setup
@@ -21,7 +37,7 @@ new live acceptance is limited to the scenarios recorded in the release report.
    select it and explicitly enable the connection. Model Provider management
    has a separate namespace and never lists platform protocols. Channel keys
    cannot be model keys. Lark/QQ also require their existing official App ID;
-   QQ uses a numeric loopback listener behind your own HTTPS reverse proxy.
+   QQ uses an outbound WebSocket by default, or a numeric loopback webhook listener behind your own HTTPS reverse proxy.
 3. Telegram: send `/start` privately or `/start@YourBot` in the target group.
    The Telegram section of the Channels page shows an application code and the numeric
    Bot/chat/person identities. Verify them, then click Approve. The code only
@@ -35,7 +51,7 @@ new live acceptance is limited to the scenarios recorded in the release report.
    original expiry and applicant notifications are paced at 60 seconds. Owner
    restart/Bot change invalidates applications. Rotating the same Bot's token
    preserves approvals; a different numeric Bot inherits none. Nicknames never
-   authorize. Lark/QQ retain their ten-minute one-use `/pair CODE` flow.
+   authorize. Lark/QQ/Weixin use a ten-minute one-use `/pair CODE` flow.
 
 CLI (Owner running; --confirm explicitly authorizes the displayed numeric scope):
 
@@ -130,7 +146,8 @@ existing pending operation. There are no chat confirmation codes.
 |---|---|---|---|
 | Telegram | Bot polling, private/group text, mentions/replies/commands, buttons; bounded media adapters | Only received updates; Privacy Mode applies; edited-input execution unsupported; attachment rules in ATTACHMENTS.md | v7.11 private text PASS; v7.12 new admission, groups, second account, media and callbacks NOT_RUN |
 | Lark/Feishu | App websocket, bounded multipart/acks, private/group text, cards | Internal app credentials; app+tenant identity scope; group visibility depends on event permissions | NOT_RUN |
-| QQ official | Ed25519 webhook; C2C and GROUP_AT_MESSAGE_CREATE; passive replies | Ordinary group text, guild/channel types, edits and approval buttons unsupported; approvals remain local | NOT_RUN |
+| QQ official | Outbound WebSocket or Ed25519 webhook; C2C and GROUP_AT_MESSAGE_CREATE | Passive replies only; no group background messages or approval buttons | Simulated gateway, pairing and webhook passed; live NOT_RUN |
+| Weixin ClawBot | iLink QR login, long polling and context-bound replies | Private text only | Simulated protocol and pairing passed; live NOT_RUN |
 
 QQ enforces a conservative local ceiling of 120 seconds and five passive replies
 per received message. This is not proof that an application has that platform

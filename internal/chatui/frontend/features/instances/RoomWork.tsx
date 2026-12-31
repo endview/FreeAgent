@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ArrowUpRight, ClipboardList } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowUpRight } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -30,19 +30,20 @@ export function RoomWork({
   author,
   space,
   openChat,
+  onClose,
 }: {
   group: RoomGroup;
   text: string;
   author: string;
   space?: string;
   openChat: (id: string) => Promise<void>;
+  onClose: () => void;
 }) {
   const { spaces, environment: env } = useRuntime();
   const available = spaces.filter((s) => s.source === "local");
   const [target, setTarget] = useState(space || "local");
   const [skills, setSkills] = useState<string[]>([]);
   const [mcp, setMcp] = useState<string[]>([]);
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [chat, setChat] = useState("");
@@ -73,21 +74,17 @@ export function RoomWork({
   ]);
   const confirmed = approvedScope === consent;
   const [key] = useState(() => crypto.randomUUID());
-  async function show() {
-    setApprovedScope("");
-    setOpen(true);
-    setError("");
+  useEffect(() => {
     if (remote) return;
-    try {
-      const { roster } = await api<{
-        roster: { members: Executor[]; enabled: boolean; revision: number };
-      }>("attach/members", { action: "list" });
-      setExecutors(roster.members.filter((m) => !m.disabled && !m.archived));
-      setRosterRevision(roster.enabled ? roster.revision : undefined);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
+    void api<{
+      roster: { members: Executor[]; enabled: boolean; revision: number };
+    }>("attach/members", { action: "list" })
+      .then(({ roster }) => {
+        setExecutors(roster.members.filter((m) => !m.disabled && !m.archived));
+        setRosterRevision(roster.enabled ? roster.revision : undefined);
+      })
+      .catch((e) => setError((e as Error).message));
+  }, []);
   const scope = available.find((s) => s.id === target);
   const blocked = !!guest && scope?.permission === "none";
   const labels = {
@@ -198,156 +195,132 @@ export function RoomWork({
     );
   }
   return (
-    <>
-      <button
-        type="button"
-        title="转为工作任务"
-        aria-label="转为工作任务"
-        onClick={() => void show()}
-      >
-        <ClipboardList size={14} />
-      </button>
-      {open && (
-        <Dialog
-          open
-          onOpenChange={(v) => {
-            if (!busy) setOpen(v);
-          }}
-        >
-          <DialogContent className="max-h-[90dvh] overflow-y-auto border-border">
-            <DialogHeader>
-              <DialogTitle>转为工作任务</DialogTitle>
-              <DialogDescription>
-                来源：{author} ·{" "}
-                {parallel
-                  ? "双成员核对"
-                  : guest?.name || member?.name || "本 Core"}{" "}
-                执行，结果不自动回帖
-              </DialogDescription>
-            </DialogHeader>
-            <blockquote className="max-h-28 overflow-auto whitespace-pre-wrap break-words text-sm text-muted-foreground">
-              {text}
-            </blockquote>
-            {!!(executors.length + guests.length) && (
-              <label className="grid gap-2">
-                执行成员
-                <Choice
-                  label="执行成员"
-                  disabled={busy || !!chat}
-                  value={executor || "core"}
-                  options={[
-                    ["core", "本 Core"],
-                    ...(rosterRevision !== undefined && executors.length >= 2
-                      ? [["parallel", "双成员并行核对"] as [string, string]]
-                      : []),
-                    ...executors.map((m): [string, string] => [m.id, m.name]),
-                    ...guests.map((a): [string, string] => [
-                      a.id,
-                      a.name + " · 外部",
-                    ]),
-                  ]}
-                  onChange={(v) => {
-                    setExecutor(v === "core" ? "" : v);
-                    setApprovedScope("");
-                  }}
-                />
-              </label>
-            )}
-            {parallel ? (
-              <fieldset>
-                <legend>只读核对 · {pair.length}/2</legend>
-                {executors.map((m) => (
-                  <label key={m.id} className="check-line">
-                    <input
-                      type="checkbox"
-                      checked={pair.includes(m.id)}
-                      disabled={
-                        busy || (pair.length >= 2 && !pair.includes(m.id))
-                      }
-                      onChange={(e) =>
-                        setPair(
-                          e.target.checked
-                            ? [...pair, m.id]
-                            : pair.filter((id) => id !== m.id),
-                        )
-                      }
-                    />
-                    {m.name} · {m.directory || "仅分析"}
-                  </label>
-                ))}
-              </fieldset>
-            ) : member ? (
-              <small>本机成员 · {member.directory || "使用成员配置"}</small>
-            ) : (
-              <>
-                <label className="grid gap-2">
-                  工作空间
-                  <Choice
-                    label="工作空间"
-                    disabled={busy || !!chat}
-                    value={target}
-                    options={available.map((s) => [s.id, s.title])}
-                    onChange={setTarget}
-                  />
-                </label>
-                <small className="break-all text-muted-foreground">
-                  {env?.workspace} · {labels[scope?.permission || "none"]}
-                </small>
-                {list("Skills", caps?.skills || [], skills, setSkills)}
-                {list("MCP", caps?.mcp_servers || [], mcp, setMcp)}
-              </>
-            )}
-            <textarea
-              aria-label="子任务要求"
-              className="rounded-md border border-border p-3"
-              placeholder="子任务要求"
-              rows={3}
-              value={instruction}
-              onChange={(e) => {
-                setInstruction(e.target.value);
+    <Dialog
+      open
+      onOpenChange={(v) => {
+        if (!v && !busy) onClose();
+      }}
+    >
+      <DialogContent className="max-h-[90dvh] overflow-y-auto border-border">
+        <DialogHeader>
+          <DialogTitle>转为工作任务</DialogTitle>
+          <DialogDescription>
+            来源：{author} ·{" "}
+            {parallel ? "双成员核对" : guest?.name || member?.name || "本 Core"}{" "}
+            执行，结果不自动回帖
+          </DialogDescription>
+        </DialogHeader>
+        <blockquote className="max-h-28 overflow-auto whitespace-pre-wrap break-words text-sm text-muted-foreground">
+          {text}
+        </blockquote>
+        {!!(executors.length + guests.length) && (
+          <label className="grid gap-2">
+            执行成员
+            <Choice
+              label="执行成员"
+              disabled={busy || !!chat}
+              value={executor || "core"}
+              options={[
+                ["core", "本 Core"],
+                ...(rosterRevision !== undefined && executors.length >= 2
+                  ? [["parallel", "双成员并行核对"] as [string, string]]
+                  : []),
+                ...executors.map((m): [string, string] => [m.id, m.name]),
+                ...guests.map((a): [string, string] => [
+                  a.id,
+                  a.name + " · 外部",
+                ]),
+              ]}
+              onChange={(v) => {
+                setExecutor(v === "core" ? "" : v);
                 setApprovedScope("");
               }}
             />
-            {blocked ? (
-              <p role="alert">此空间仅聊天，请选择允许工具的工作空间。</p>
-            ) : (
-              guest && (
-                <label className="check-line">
-                  <input
-                    type="checkbox"
-                    checked={confirmed}
-                    onChange={(e) =>
-                      setApprovedScope(e.target.checked ? consent : "")
-                    }
-                  />
-                  向 {guest.name} 发送此消息、要求和逐次批准的工具结果
-                </label>
-              )
-            )}
-            {error && <p role="alert">{error}</p>}
-            <DialogFooter>
-              <Button
-                variant="outline"
-                disabled={busy}
-                onClick={() => setOpen(false)}
-              >
-                取消
-              </Button>
-              <Button
-                disabled={busy || !ready || !instruction.trim()}
-                onClick={() => void prepare()}
-              >
-                <ArrowUpRight />
-                {parallel
-                  ? "确认只读分工"
-                  : guest
-                    ? "确认并执行"
-                    : "打开工作草稿"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
-    </>
+          </label>
+        )}
+        {parallel ? (
+          <fieldset>
+            <legend>只读核对 · {pair.length}/2</legend>
+            {executors.map((m) => (
+              <label key={m.id} className="check-line">
+                <input
+                  type="checkbox"
+                  checked={pair.includes(m.id)}
+                  disabled={busy || (pair.length >= 2 && !pair.includes(m.id))}
+                  onChange={(e) =>
+                    setPair(
+                      e.target.checked
+                        ? [...pair, m.id]
+                        : pair.filter((id) => id !== m.id),
+                    )
+                  }
+                />
+                {m.name} · {m.directory || "仅分析"}
+              </label>
+            ))}
+          </fieldset>
+        ) : member ? (
+          <small>本机成员 · {member.directory || "使用成员配置"}</small>
+        ) : (
+          <>
+            <label className="grid gap-2">
+              工作空间
+              <Choice
+                label="工作空间"
+                disabled={busy || !!chat}
+                value={target}
+                options={available.map((s) => [s.id, s.title])}
+                onChange={setTarget}
+              />
+            </label>
+            <small className="break-all text-muted-foreground">
+              {env?.workspace} · {labels[scope?.permission || "none"]}
+            </small>
+            {list("Skills", caps?.skills || [], skills, setSkills)}
+            {list("MCP", caps?.mcp_servers || [], mcp, setMcp)}
+          </>
+        )}
+        <textarea
+          aria-label="子任务要求"
+          className="rounded-md border border-border p-3"
+          placeholder="子任务要求"
+          rows={3}
+          value={instruction}
+          onChange={(e) => {
+            setInstruction(e.target.value);
+            setApprovedScope("");
+          }}
+        />
+        {blocked ? (
+          <p role="alert">此空间仅聊天，请选择允许工具的工作空间。</p>
+        ) : (
+          guest && (
+            <label className="check-line">
+              <input
+                type="checkbox"
+                checked={confirmed}
+                onChange={(e) =>
+                  setApprovedScope(e.target.checked ? consent : "")
+                }
+              />
+              向 {guest.name} 发送此消息、要求和逐次批准的工具结果
+            </label>
+          )
+        )}
+        {error && <p role="alert">{error}</p>}
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={onClose}>
+            取消
+          </Button>
+          <Button
+            disabled={busy || !ready || !instruction.trim()}
+            onClick={() => void prepare()}
+          >
+            <ArrowUpRight />
+            {parallel ? "确认只读分工" : guest ? "确认并执行" : "打开工作草稿"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

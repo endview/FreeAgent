@@ -49,7 +49,7 @@ const keywords: Record<string, string> = {
   tools: "网络 搜索 开关",
   extensions: "affectweave 人物 插件",
   public: "公网安全 登录 密码 cookie ip 黑名单 白名单 https 网络与访问",
-  channels: "telegram tg lark qq bot",
+  channels: "telegram tg lark qq bot 微信 weixin clawbot",
   search: "联网 搜索 search fetch tavily brave deepseek 网页 来源",
   data: "postgresql pg 备份 恢复",
   memory: "记忆 固定 上下文",

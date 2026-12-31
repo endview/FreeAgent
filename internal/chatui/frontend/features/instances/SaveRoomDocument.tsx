@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FilePlus2, Save } from "lucide-react";
+import { Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -31,18 +31,19 @@ export function SaveRoomDocument({
   post,
   author,
   refresh,
+  onClose,
 }: {
   group: RoomGroup;
   post: { text: string; id: string };
   author: string;
   refresh: () => Promise<void>;
+  onClose: () => void;
 }) {
-  const [open, setOpen] = useState(false),
-    [busy, setBusy] = useState(false),
+  const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const [name, setName] = useState(""),
-    [text, setText] = useState(""),
-    [key, setKey] = useState("");
+  const [name, setName] = useState(() => documentName(post.text)),
+    [text, setText] = useState(post.text),
+    [key] = useState(() => crypto.randomUUID());
   const save = async () => {
     setBusy(true);
     setError("");
@@ -56,7 +57,7 @@ export function SaveRoomDocument({
         targets: [],
         upload: { name: title, text, source: post.id },
       });
-      setOpen(false);
+      onClose();
       await refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -65,76 +66,54 @@ export function SaveRoomDocument({
     }
   };
   return (
-    <>
-      <button
-        title="保存为资料"
-        aria-label="保存为资料"
-        disabled={!!group.paused}
-        onClick={() => {
-          setName(documentName(post.text));
-          setText(post.text);
-          setKey(crypto.randomUUID());
-          setError("");
-          setOpen(true);
-        }}
-      >
-        <FilePlus2 size={15} />
-      </button>
-      {open && (
-        <Dialog
-          open
-          onOpenChange={(v) => {
-            if (!busy) setOpen(v);
-          }}
-        >
-          <DialogContent className="room-sources-dialog">
-            <DialogHeader>
-              <DialogTitle>保存为资料</DialogTitle>
-              <DialogDescription>
-                {author} · Markdown · 全房间可见
-              </DialogDescription>
-            </DialogHeader>
-            <label>
-              文档名称
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                maxLength={38}
-              />
-            </label>
-            <label>
-              文档正文
-              <textarea
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                rows={10}
-              />
-            </label>
-            {error && <p role="alert">{error}</p>}
-            <DialogFooter>
-              <Button
-                variant="outline"
-                disabled={busy}
-                onClick={() => setOpen(false)}
-              >
-                取消
-              </Button>
-              <Button
-                disabled={
-                  busy ||
-                  !name.trim() ||
-                  !text.trim() ||
-                  new TextEncoder().encode(text).length > 65536
-                }
-                onClick={() => void save()}
-              >
-                <Save />
-                保存到资料库
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
-    </>
+    <Dialog
+      open
+      onOpenChange={(v) => {
+        if (!v && !busy) onClose();
+      }}
+    >
+      <DialogContent className="room-sources-dialog">
+        <DialogHeader>
+          <DialogTitle>保存为资料</DialogTitle>
+          <DialogDescription>
+            {author} · Markdown · 全房间可见
+          </DialogDescription>
+        </DialogHeader>
+        <label>
+          文档名称
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={38}
+          />
+        </label>
+        <label>
+          文档正文
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={10}
+          />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={onClose}>
+            取消
+          </Button>
+          <Button
+            disabled={
+              busy ||
+              !name.trim() ||
+              !text.trim() ||
+              new TextEncoder().encode(text).length > 65536
+            }
+            onClick={() => void save()}
+          >
+            <Save />
+            保存到资料库
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

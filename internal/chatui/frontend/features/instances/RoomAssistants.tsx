@@ -371,7 +371,7 @@ export function RoomAssistants({
                                     id: "",
                                     avatar: icons[kind],
                                     web: remote,
-                                    options: { history: 50 },
+                                    options: {},
                                   },
                                 ])
                               }
@@ -566,6 +566,7 @@ export function RoomAssistants({
                             <RenewAssistant
                               group={base}
                               seat={a.id}
+                              onRenewed={refresh}
                               disabled={!!busy || !!authorizing || !!login}
                             />
                           )}
@@ -663,6 +664,8 @@ export function RoomAssistants({
 }
 
 export const reviewState: Record<string, string> = {
+  image_missing: "未收到图片，请检查助手版本、模型和账号的生图权限",
+  image_invalid: "图片无效或超过限制（PNG、JPEG、WebP，最大 6 MiB）",
   reply_too_large: "回复超出传输限制，未发布",
   idle_timeout: "长时间无响应，已停止",
   repeated_output: "检测到连续重复输出，已停止",

@@ -106,9 +106,9 @@ config auto --enabled [--default] [--allow-model <id>] [--assessment-model <id>]
 config commands --enabled [--allow <absolute-path>] [--timeout 120 --output-bytes 32768 --inherit-environment]
 config http --enabled --origin <scheme://host[:port]> [--timeout 20 --output-bytes 32768]
 config channels --enabled --telegram-key <key profile>
-channel <telegram|lark|qq> <status|configure> [--key <profile> --app-id <id> --listen 127.0.0.1:PORT --enabled true|false]
+channel <telegram|lark|qq|weixin> <status|configure> [--key <profile> --app-id <id> --listen 127.0.0.1:PORT --enabled true|false]
 channel telegram access [--request-code CODE | --chat-id ID --kind private|group --members USER_IDS] [--whole-group --access-enabled=false --confirm]
-channel <lark|qq> pair-code
+channel <lark|qq|weixin> pair-code
 config context --summary-bytes <0-16384>
 config memory [--knowledge] [--max-entries 16 --context-bytes 16384 --document-bytes 65536]
 memory <scopes|list|read|save|save-result|update|disable|enable|delete|copy|import|search|sources|select|clear|agent> [flags]

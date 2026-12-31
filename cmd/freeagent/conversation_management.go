@@ -24,7 +24,7 @@ func runConversationManagement(ctx context.Context, args []string, out, errOut i
 	view := f.String("view", "active", "active, trash or retained")
 	space := f.String("space", "", "space ID")
 	query := f.String("query", "", "title contains")
-	entry := f.String("entry", "", "local, telegram, lark, qq or unrecorded")
+	entry := f.String("entry", "", "local, telegram, lark, qq, weixin or unrecorded")
 	before := f.String("before", "", "last execution activity before UTC timestamp")
 	cursor := f.String("cursor", "", "page cursor")
 	filter := f.String("filter", "", "pinned, unpinned, empty, attachments, branch, blocked")

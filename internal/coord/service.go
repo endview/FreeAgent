@@ -18,11 +18,15 @@ import (
 
 	"github.com/endview/freeagent/internal/mailbox"
 	"github.com/endview/freeagent/internal/postgres"
+	"github.com/endview/freeagent/internal/roomimage"
 )
 
 const Version = "freeagent-coordination-v1"
 
 type Command struct {
+	ContextBudget  int             `json:"context_budget,omitempty"`
+	Usage          *ContextUsage   `json:"context_usage,omitempty"`
+	Image          []byte          `json:"image,omitempty"`
 	Answer         []byte          `json:"answer,omitempty"`
 	Library        bool            `json:"library,omitempty"`
 	Document       *DocumentIntent `json:"document,omitempty"`
@@ -98,6 +102,8 @@ type Room struct {
 	Web            bool              `json:"web,omitempty"`
 }
 type Post struct {
+	Usage        *ContextUsage   `json:"context_usage,omitempty"`
+	Image        *roomimage.Info `json:"image,omitempty"`
 	AnswerBytes  int             `json:"answer_bytes,omitempty"`
 	Library      bool            `json:"library,omitempty"`
 	Document     *DocumentIntent `json:"document,omitempty"`
@@ -211,7 +217,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				err = fail("too_large")
 			} else if json.Unmarshal(raw, &c) != nil {
 				err = fail("forbidden")
-			} else if len(raw) > 512<<10 && ((c.Action != "group.assistant.reply" && c.Action != "post.append") || len(raw)-((len(c.Answer)+2)/3)*4 > 512<<10) {
+			} else if len(c.Image) > 0 && (c.Action != "group.assistant.reply" || len(c.Answer) > 0 || len(c.Image) > roomimage.MaxBytes) {
+				err = fail("invalid_message")
+			} else if len(raw) > 512<<10 && ((c.Action != "group.assistant.reply" && c.Action != "post.append") || len(raw)-((len(c.Answer)+len(c.Image)+2)/3)*4 > 512<<10) {
 				err = fail("too_large")
 			} else {
 				result, err = s.Command(r.Context(), core, c)
@@ -513,6 +521,7 @@ func (s *Server) Command(ctx context.Context, core string, c Command) (any, erro
 		}
 		p := Post{Room: room.ID, Root: c.ID, Text: c.Text, Targets: c.Targets, Kind: "human"}
 		if c.roomPost != nil {
+			p.Image = c.roomPost.Image
 			p.Document = c.roomPost.Document
 			p.Library = c.roomPost.Library
 			p.ReviewHash = c.roomPost.ReviewHash
@@ -585,6 +594,9 @@ func (s *Server) Command(ctx context.Context, core string, c Command) (any, erro
 				p.UsedTools = c.UsedTools
 			}
 			p.Root, p.Parent, p.Depth, p.Kind = prior.Root, c.Parent, prior.Depth+1, "agent"
+			if v.Group && (assistantReply || memberTarget(prior.Targets, core)) {
+				p.Usage = c.Usage
+			}
 			if p.Depth > 8 {
 				return nil, fail("too_large")
 			}

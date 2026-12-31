@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/endview/freeagent/internal/roomimage"
 	"slices"
 	"strings"
 
@@ -24,27 +26,31 @@ type Assistant struct {
 	Paused    bool          `json:"paused,omitempty"`
 }
 type MemberOptions struct {
-	Work     bool   `json:"work,omitempty"`
-	Model    string `json:"model,omitempty"`
-	Effort   string `json:"effort,omitempty"`
-	Mode     string `json:"mode,omitempty"`
-	Tier     string `json:"tier,omitempty"`
-	Budget   int    `json:"budget_usd,omitempty"`
-	Fallback string `json:"fallback,omitempty"`
-	Role     string `json:"role,omitempty"`
+	HistoryOff bool   `json:"history_off,omitempty"`
+	Work       bool   `json:"work,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Effort     string `json:"effort,omitempty"`
+	Mode       string `json:"mode,omitempty"`
+	Tier       string `json:"tier,omitempty"`
+	Budget     int    `json:"budget_usd,omitempty"`
+	Fallback   string `json:"fallback,omitempty"`
+	Role       string `json:"role,omitempty"`
 	// Keep the existing wire key. This is a reminder interval, not a deadline.
 	Timeout   int  `json:"timeout,omitempty"`
 	History   int  `json:"history,omitempty"`
 	SearchOff bool `json:"search_off,omitempty"`
 }
 type Recipient struct {
-	Library      bool   `json:"library,omitempty"`
-	NativeSearch bool   `json:"native_search,omitempty"`
-	AllHistory   bool   `json:"all_history,omitempty"`
-	History      bool   `json:"history,omitempty"`
-	Query        string `json:"query,omitempty"`
-	ID           string `json:"id"`
-	Share        bool   `json:"share,omitempty"`
+	GrantScope    string `json:"grant_scope,omitempty"`
+	Brief         bool   `json:"brief,omitempty"`
+	GenerateImage bool   `json:"generate_image,omitempty"`
+	Library       bool   `json:"library,omitempty"`
+	NativeSearch  bool   `json:"native_search,omitempty"`
+	AllHistory    bool   `json:"all_history,omitempty"`
+	History       bool   `json:"history,omitempty"`
+	Query         string `json:"query,omitempty"`
+	ID            string `json:"id"`
+	Share         bool   `json:"share,omitempty"`
 }
 
 func Seat(a []Assistant, id string) (Assistant, bool) {
@@ -95,6 +101,12 @@ func validRecipients(room Room, c Command, web bool) bool {
 	}
 	for i, t := range c.Recipients {
 		a, ok := Seat(room.Assistants, t.ID)
+		if t.Brief && !t.History {
+			return false
+		}
+		if t.GenerateImage && (a.Kind != "codex" && a.Kind != "agy" || t.NativeSearch || t.Query != "" || t.Library || c.Document != nil || strings.TrimSpace(c.Text) == "") {
+			return false
+		}
 		if t.Library && !a.Materials {
 			return false
 		}
@@ -104,7 +116,7 @@ func validRecipients(room Room, c Command, web bool) bool {
 		if t.NativeSearch && (a.Options.SearchOff || t.Query != "") {
 			return false
 		}
-		if t.AllHistory && !t.History || t.History && a.Options.History == 0 || t.Query != "" && (a.Options.SearchOff || len([]rune(t.Query)) > 128 || strings.TrimSpace(t.Query) == "") {
+		if t.AllHistory && !t.History || t.History && a.Options.HistoryOff || t.Query != "" && (a.Options.SearchOff || len([]rune(t.Query)) > 128 || strings.TrimSpace(t.Query) == "") {
 			return false
 		}
 		if !ok || a.Paused || web && !a.Web || !t.Share && strings.TrimSpace(c.Text) == "" || t.Share && (!a.Materials || c.Upload == nil && c.MaterialID == "") {
@@ -120,14 +132,16 @@ func validRecipients(room Room, c Command, web bool) bool {
 }
 
 type ReviewInput struct {
-	Library      bool            `json:"library,omitempty"`
-	Document     *DocumentIntent `json:"document,omitempty"`
-	NativeSearch bool            `json:"native_search,omitempty"`
-	Query        string          `json:"query,omitempty"`
-	History      string          `json:"history,omitempty"`
-	Seat         Assistant       `json:"seat"`
-	Text         string          `json:"text"`
-	Material     *RoomMaterial   `json:"material,omitempty"`
+	Usage         ContextUsage    `json:"context_usage"`
+	GenerateImage bool            `json:"generate_image,omitempty"`
+	Library       bool            `json:"library,omitempty"`
+	Document      *DocumentIntent `json:"document,omitempty"`
+	NativeSearch  bool            `json:"native_search,omitempty"`
+	Query         string          `json:"query,omitempty"`
+	History       string          `json:"history,omitempty"`
+	Seat          Assistant       `json:"seat"`
+	Text          string          `json:"text"`
+	Material      *RoomMaterial   `json:"material,omitempty"`
 }
 
 func ReplyID(parent, id string) string {
@@ -167,15 +181,18 @@ func assistantCommand(ctx context.Context, tx *sql.Tx, core string, c Command, r
 	}
 	if op == "assistant.check" {
 		v := ReviewInput{Seat: seat, Text: p.Text, Document: p.Document}
+		v.GenerateImage = p.Recipients[i].GenerateImage
 		v.NativeSearch = p.Recipients[i].NativeSearch && !seat.Options.SearchOff
 		v.Library = p.Recipients[i].Library && seat.Materials
 		v.Query = p.Recipients[i].Query
-		if p.Recipients[i].History && seat.Options.History > 0 {
-			h, e := groupHistory(ctx, tx, r, parent.Sequence)
+		v.Usage.Mode = "single"
+		if p.Recipients[i].History && !seat.Options.HistoryOff {
+			grant := p.Recipients[i]
+			packet, e := contextWindow(ctx, tx, r, parent.Sequence, room, seat.ID, false, grant.AllHistory, grant.Brief, seat.Options.History, MaxRoomContext)
 			if e != nil {
 				return nil, nil, e
 			}
-			v.History = assistantContext(h.Posts, room, seat, p.Recipients[i])
+			v.History, v.Usage = packet.History, packet.Usage
 		}
 		if p.Recipients[i].Share {
 			if !seat.Materials || p.Material == nil {
@@ -202,11 +219,26 @@ func assistantCommand(ctx context.Context, tx *sql.Tx, core string, c Command, r
 	if len(c.UsedTools) > 0 && (!p.Recipients[i].NativeSearch || seat.Options.SearchOff || !slices.Equal(c.UsedTools, []string{"native_search"})) {
 		return nil, nil, fail("forbidden")
 	}
-	return nil, &Command{Action: "post.append", ID: ReplyID(c.Parent, c.ID), Parent: c.Parent, Target: r.ID, Text: c.Text, Revision: r.Revision, roomPost: &Post{Author: &author, RoomRevision: r.Revision, UsedTools: c.UsedTools}}, nil
+	post := &Post{Author: &author, RoomRevision: r.Revision, UsedTools: c.UsedTools}
+	id := ReplyID(c.Parent, c.ID)
+	if len(c.Image) > 0 || p.Recipients[i].GenerateImage {
+		if !p.Recipients[i].GenerateImage || (seat.Kind != "codex" && seat.Kind != "agy") || len(c.Text) > 16<<10 || len(c.UsedTools) != 0 {
+			return nil, nil, fail("forbidden")
+		}
+		info, err := roomimage.Inspect(c.Image)
+		if err != nil {
+			return nil, nil, fail("invalid_message")
+		}
+		if err = storeBody(ctx, tx, Record{ID: id, Owner: core}, "image", base64.StdEncoding.EncodeToString(c.Image)); err != nil {
+			return nil, nil, err
+		}
+		post.Image = info
+	}
+	return nil, &Command{Action: "post.append", ID: id, Parent: c.Parent, Target: r.ID, Text: c.Text, Usage: c.Usage, Revision: r.Revision, roomPost: post}, nil
 }
 
 func assistantContext(posts []GroupPost, room Room, seat Assistant, grant Recipient) string {
-	if !grant.History || grant.ID != seat.ID || room.Defaults.Context == "single" {
+	if !grant.History || grant.ID != seat.ID || room.Defaults.Context == "single" || seat.Options.HistoryOff {
 		return ""
 	}
 	return roomContext(posts, room, seat.ID, false, grant.AllHistory && room.Defaults.Context != "private", seat.Options.History)
@@ -215,37 +247,6 @@ func (m GroupPost) forCore(id string) bool {
 	return m.Author == nil && m.Kind == "agent" && m.Owner == id || memberTarget(m.Targets, id)
 }
 func roomContext(posts []GroupPost, room Room, id string, core, shared bool, limit int) string {
-	lines := make([]string, 0, min(50, max(0, limit)))
-	remaining := 64 << 10
-	for i := len(posts) - 1; i >= 0 && len(lines) < cap(lines); i-- {
-		m := posts[i]
-		if !shared {
-			own := m.Author != nil && m.Author.ID == id || slices.ContainsFunc(m.Recipients, func(r Recipient) bool { return r.ID == id })
-			if core {
-				own = m.forCore(id)
-			}
-			if !own {
-				continue
-			}
-		}
-		who := room.MemberNames[m.Owner]
-		if who == "" {
-			who = m.Owner
-		}
-		if m.Author != nil {
-			who = m.Author.Name
-		} else if m.Kind == "human" {
-			who = "用户@" + who
-		} else {
-			who = "Core@" + who
-		}
-		line := who + ": " + m.Text + "\n"
-		if len(line) > remaining {
-			break
-		}
-		lines = append(lines, line)
-		remaining -= len(line)
-	}
-	slices.Reverse(lines)
-	return strings.Join(lines, "")
+	packet, _ := buildContext(context.Background(), nil, posts, room, id, core, shared, limit, MaxRoomContext)
+	return packet.History
 }

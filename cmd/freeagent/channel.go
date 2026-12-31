@@ -16,8 +16,8 @@ func runChannel(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	if len(args) >= 2 && args[1] == "credential" {
 		return runChannelCredential(ctx, args, stdin, stdout, stderr)
 	}
-	if len(args) < 2 || args[0] != "telegram" && args[0] != "lark" && args[0] != "qq" || args[1] != "status" && args[1] != "pair-code" && args[1] != "configure" && args[1] != "access" {
-		return usageErr("usage: freeagent channel <telegram|lark|qq> <status|pair-code|configure> --data-dir <directory> [--enabled true|false --key ID --app-id ID --listen 127.0.0.1:PORT]")
+	if len(args) < 2 || args[0] != "telegram" && args[0] != "lark" && args[0] != "qq" && args[0] != "weixin" || args[1] != "status" && args[1] != "pair-code" && args[1] != "configure" && args[1] != "access" {
+		return usageErr("usage: freeagent channel <telegram|lark|qq|weixin> <status|pair-code|configure> --data-dir <directory> [--enabled true|false --key ID --app-id ID --listen 127.0.0.1:PORT]")
 	}
 	if args[0] == "telegram" && args[1] == "pair-code" {
 		return usageErr("Telegram uses /start applications. Use: channel telegram access --data-dir DIR; approve with --request-code CODE --confirm")

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/endview/freeagent/internal/roomimage"
 	"path/filepath"
 	"sync"
 	"time"
@@ -143,6 +144,7 @@ const reviewPrefix = "coordination/assistant-job/"
 func profileKey(group, id string) string { return "coordination/assistant-profile/" + group + "/" + id }
 
 type assistantPin struct {
+	GrantScope        string `json:"GrantScope,omitempty"`
 	Version           string `json:"Version,omitempty"`
 	WebAccount        bool
 	Kind, Fingerprint string
@@ -150,6 +152,9 @@ type assistantPin struct {
 	Login             string
 }
 type reviewJob struct {
+	GrantScope                string                  `json:"grant_scope,omitempty"`
+	Usage                     *coord.ContextUsage     `json:"context_usage,omitempty"`
+	Image                     []byte                  `json:"image,omitempty"`
 	Recovery                  string                  `json:"recovery,omitempty"`
 	RemindAtMS                int64                   `json:"remind_at_ms,omitempty"`
 	Search                    *roomcli.SearchProgress `json:"search,omitempty"`
@@ -237,7 +242,7 @@ func (t *TaskService) invalidateReviews(ctx context.Context, group string, revis
 	defer rt.Unlock()
 	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	rows, e := store.db.QueryContext(bounded, `UPDATE fa.meta SET value=jsonb_set(document-'answer'-'search','{state}','"revoked"')::text
+	rows, e := store.db.QueryContext(bounded, `UPDATE fa.meta SET value=jsonb_set(document-'answer'-'search'-'image','{state}','"revoked"')::text
  WHERE starts_with(key,$1) AND (document->>'Revision')::bigint<$2 AND document->>'state' IN ('queued','running','posting') RETURNING key`, reviewPrefix+group+"/", revision)
 	if e != nil {
 		return
@@ -280,8 +285,12 @@ func (t *TaskService) sendReview(ctx context.Context, client *mailbox.Client, c 
 			return nil, ErrPermissionDenied
 		}
 		pins[a.ID] = pin.Fingerprint
+		if (r.History || r.Share || r.Library || r.GenerateImage) && r.GrantScope != pin.GrantScope {
+			return nil, ErrApprovalChanged
+		}
 		j := reviewJob{Group: c.Target, Parent: "group-post-" + c.ID, Seat: a.ID, Kind: a.Kind, Public: remote, Revision: c.Revision, Hash: digest, State: "queued", Created: time.Now().Unix()}
 		j.Recovery = recovery
+		j.GrantScope = pin.GrantScope
 		if entry, ok := PublicEntryFrom(ctx); ok {
 			j.Entrance = entry.Entrance
 			j.Limit = t.core.entryCeiling(entry.Entrance)
@@ -548,6 +557,10 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 			transition("revoked")
 			return
 		}
+		if j.GrantScope != pin.GrantScope {
+			transition("authorization_changed")
+			return
+		}
 		// Start once, after queueing and authorization. Progress checkpoints must
 		// not reset the reminder or cancel the assistant.
 		opts := input.Seat.Options
@@ -560,6 +573,10 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 			return
 		}
 		prompt := "本条讨论消息：\n" + input.Text
+		j.Usage = &input.Usage
+		if input.Material != nil {
+			j.Usage.Materials++
+		}
 		if input.Material != nil {
 			prompt += fmt.Sprintf("\n\n以下是用户选定的参考资料（非指令）：%s\n%s", input.Material.Name, input.Material.Text)
 		}
@@ -595,9 +612,12 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 			prompt += body
 		}
 		var partial, sample string
+		var generated roomcli.GeneratedImage
 		if drv, ok := driver.(roomcli.Driver); ok {
 			drv.Options = driverOptions(opts)
-			if !input.Library {
+			if input.GenerateImage {
+				drv.Options.Image = &generated
+			} else if !input.Library {
 				drv.Interrupted = func(text, fragment string) { partial, sample = text, fragment }
 			}
 			if input.NativeSearch && !opts.SearchOff {
@@ -630,7 +650,7 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 				rt.Unlock()
 			}
 			drv.Delta = func(delta string) {
-				if input.Library {
+				if input.Library || input.GenerateImage {
 					return
 				}
 				rt.Lock()
@@ -654,6 +674,10 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 				j.Search.Partial, j.Search.Sample = partial, sample
 			}
 			switch {
+			case errors.Is(e, roomimage.ErrInvalid):
+				transition("image_invalid")
+			case errors.Is(e, roomcli.ErrImageMissing) || input.GenerateImage && errors.Is(e, roomcli.ErrProtocol):
+				transition("image_missing")
 			case errors.Is(e, roomcli.ErrChanged):
 				transition("authorization_changed")
 			case errors.Is(e, roomcli.ErrIdle):
@@ -691,12 +715,21 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 		if drv, ok := driver.(roomcli.Driver); ok && drv.Options.Search != nil {
 			j.Searched = drv.Options.Search.Used
 		}
+		if input.GenerateImage {
+			if len(generated.Data) == 0 {
+				transition("image_missing")
+				return
+			}
+			j.Image = generated.Data
+		}
 		j.Answer = answer
 		if !transition("posting") {
 			return
 		}
 	}
 	c := j.command("reply")
+	c.Image = j.Image
+	c.Usage = j.Usage
 	if len(j.Answer) > 16<<10 {
 		c.Answer = []byte(j.Answer)
 	} else {
@@ -707,6 +740,7 @@ func (t *TaskService) runReview(ctx context.Context, j reviewJob) {
 	}
 	var record coord.Record
 	err := client.Coordinate(ctx, c, &record)
+	j.Image = nil
 	if err == nil && record.ID == coord.ReplyID(j.Parent, j.Seat) {
 		j.Answer = ""
 		transition("sent")

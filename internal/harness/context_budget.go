@@ -316,7 +316,7 @@ func (tasks *TaskService) populateContextUsage(ctx context.Context, chat string,
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	err = tasks.core.Store.db.QueryRowContext(ctx, `SELECT a.id,a.response_json FROM fa.attempts a JOIN fa.runs r ON r.id=a.run_id WHERE r.conversation_id=$1 AND a.kind='model' AND ($2='' OR coalesce((r.config_doc #>> '{Permission,mode}'),'')='none' AND $3='public_text' OR (r.config_doc #>> '{Permission,entry}') IN ('telegram','lark','qq') AND $4='channel_public') AND coalesce((a.request_doc #>> '{Purpose}'),'')='' AND CASE WHEN (a.response_doc IS NOT NULL) THEN (a.response_doc #> '{Usage}') END IS NOT NULL ORDER BY r.created_at DESC,a.seq DESC LIMIT 1`, chat, func() string {
+	err = tasks.core.Store.db.QueryRowContext(ctx, `SELECT a.id,a.response_json FROM fa.attempts a JOIN fa.runs r ON r.id=a.run_id WHERE r.conversation_id=$1 AND a.kind='model' AND ($2='' OR coalesce((r.config_doc #>> '{Permission,mode}'),'')='none' AND $3='public_text' OR (r.config_doc #>> '{Permission,entry}') IN ('telegram','lark','qq','weixin') AND $4='channel_public') AND coalesce((a.request_doc #>> '{Purpose}'),'')='' AND CASE WHEN (a.response_doc IS NOT NULL) THEN (a.response_doc #> '{Usage}') END IS NOT NULL ORDER BY r.created_at DESC,a.seq DESC LIMIT 1`, chat, func() string {
 		if state.Scope != "full" {
 			return state.Scope
 		}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { WeixinLogin } from "./WeixinLogin";
 import { api, APIError, remote } from "@/lib/api/client";
 import { clearFormDraft } from "@/lib/drafts";
 import { loadNavigation } from "@/lib/store/runtime";
@@ -194,11 +195,13 @@ const platforms: [string, string][] = [
   ["telegram", "Telegram"],
   ["lark", "Lark / 飞书"],
   ["qq", "QQ 官方机器人"],
+  ["weixin", "微信 ClawBot"],
 ];
 const origins: Record<string, string> = {
   telegram: "https://api.telegram.org",
   lark: "https://open.feishu.cn",
   qq: "https://api.sgroup.qq.com",
+  weixin: "https://ilinkai.weixin.qq.com",
 };
 export default function ChannelSettings() {
   const resource = useResource<Channels>("channels");
@@ -426,10 +429,50 @@ export default function ChannelSettings() {
                     label="渠道平台"
                     value={form.source}
                     options={platforms}
-                    onChange={(source) => change({ ...form, source })}
+                    onChange={(source) =>
+                      change({
+                        ...form,
+                        source,
+                        application_id: "",
+                        credential: "",
+                        listen: "",
+                        enabled: false,
+                      })
+                    }
                   />
                 </Field>
-                <Field label="Bot 数字 ID / 应用 ID">
+                {form.source === "weixin" && (
+                  <WeixinLogin
+                    connected={(application_id, credential, name) => {
+                      setKeys((prev) => [
+                        ...prev.filter((v) => v.id !== credential),
+                        { id: credential, name, protocol: "weixin" },
+                      ]);
+                      const existing = resource.value?.config.connections?.find(
+                        (c) =>
+                          c.source === "weixin" &&
+                          c.application_id === application_id,
+                      );
+                      change({
+                        ...form,
+                        id: existing?.id || form.id || "weixin-main",
+                        application_id,
+                        credential,
+                        enabled: !!existing?.enabled,
+                      });
+                      setResult("微信已确认，凭据已保存。");
+                    }}
+                  />
+                )}
+                <Field
+                  label={
+                    form.source === "qq"
+                      ? "AppID"
+                      : form.source === "weixin"
+                        ? "微信 Bot ID"
+                        : "Bot 数字 ID / 应用 ID"
+                  }
+                >
                   <input
                     required
                     value={form.application_id}
@@ -471,7 +514,7 @@ export default function ChannelSettings() {
                 读取渠道凭据列表
               </Button>
               {form.source === "qq" && (
-                <Field label="QQ 本机回调地址">
+                <Field label="QQ 回调地址（留空使用长连接）">
                   <input
                     value={form.listen}
                     onChange={(event) =>
@@ -580,7 +623,7 @@ function ChannelCredentials({ onChanged }: { onChanged: () => Promise<void> }) {
           <span>
             {item.name} · {item.protocol}
           </span>
-          {item.protocol === "telegram" && (
+          {(item.protocol === "telegram" || item.protocol === "qq") && (
             <Button
               variant="outline"
               disabled={busy}
@@ -591,16 +634,17 @@ function ChannelCredentials({ onChanged }: { onChanged: () => Promise<void> }) {
                 change({
                   id: item.id,
                   name: item.name,
-                  protocol: "telegram",
-                  base_url: origins.telegram,
+                  protocol: item.protocol,
+                  base_url: origins[item.protocol],
                   revision: resource.value?.revision,
                 });
               }}
             >
-              替换 Token
+              {item.protocol === "qq" ? "替换 AppSecret" : "替换 Token"}
             </Button>
           )}
-          {(!remote || item.protocol === "telegram") && (
+          {(!remote ||
+            ["telegram", "qq", "weixin"].includes(item.protocol)) && (
             <Button
               variant="ghost"
               disabled={busy}
@@ -657,12 +701,18 @@ function ChannelCredentials({ onChanged }: { onChanged: () => Promise<void> }) {
               onChange={(event) => edit({ name: event.target.value })}
             />
           </Field>
-          {!form.id && !remote && (
+          {!form.id && (
             <Field label="凭据平台">
               <Choice
                 label="凭据平台"
                 value={form.protocol}
-                options={platforms}
+                options={
+                  remote
+                    ? platforms.filter(
+                        ([key]) => key === "telegram" || key === "qq",
+                      )
+                    : platforms
+                }
                 onChange={(protocol) =>
                   edit({ protocol, base_url: origins[protocol] })
                 }
@@ -1128,9 +1178,14 @@ function AccessGrant({
         <Button
           variant="outline"
           onClick={async () => {
-            if (!window.confirm(mode === "inherit"
-              ? "此 Telegram 空间将跟随 Core 上限变化，包括完全访问。人员权限仍单独生效。确认继承？"
-              : `设置此 Telegram 空间权限为 ${mode}？`)) return;
+            if (
+              !window.confirm(
+                mode === "inherit"
+                  ? "此 Telegram 空间将跟随 Core 上限变化，包括完全访问。人员权限仍单独生效。确认继承？"
+                  : `设置此 Telegram 空间权限为 ${mode}？`,
+              )
+            )
+              return;
             try {
               await api("spaces", {
                 kind: "space.set_permission",

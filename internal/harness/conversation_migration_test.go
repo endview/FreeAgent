@@ -13,7 +13,7 @@ import (
 )
 
 func TestConversationSchemaUpgradeBacksUpLegacyAndRejectsLegacyWriter(t *testing.T) {
-	for _, version := range []string{"1", "2"} {
+	for _, version := range []string{"1", "2", "3"} {
 		t.Run(version, func(t *testing.T) { testLegacyStoreUpgrade(t, version) })
 	}
 }
@@ -42,7 +42,7 @@ func testLegacyStoreUpgrade(t *testing.T, version string) {
 	}
 	// Keep the disposable harness's seed data but install the exact historical DDL.
 	ddl := strings.Replace(postgresSchema, "CREATE EXTENSION pg_trgm WITH SCHEMA public;", "", 1)
-	if version == "2" {
+	if version == "2" || version == "3" {
 		ddl += conversationLifecycleSchema
 	}
 	for _, query := range []string{`ALTER SCHEMA fa RENAME TO fixture_seed`, ddl,
@@ -62,6 +62,14 @@ func testLegacyStoreUpgrade(t *testing.T, version string) {
 	}
 	req := evidenceRequest(`{"Content":"before migration"}`)
 	writeEvidenceFixture(t, db, true, chat, "legacy-evidence", sampleConfig, req)
+	if version == "3" {
+		if _, err = db.ExecContext(t.Context(), evidenceStorageSchema); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.ExecContext(t.Context(), "GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA fa TO "+c.User+"; GRANT SELECT ON ALL SEQUENCES IN SCHEMA fa TO "+c.User); err != nil {
+			t.Fatal(err)
+		}
+	}
 	identity, err := schemaIdentity(t.Context(), db)
 	if err != nil {
 		t.Fatal(err)

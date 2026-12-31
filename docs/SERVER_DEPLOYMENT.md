@@ -8,6 +8,20 @@
 2. 交互新装先问「是否开启 WebUI？[Y/n]」，开启后再问是否额外允许 HTTPS 直连，默认 N。连按两次回车仅开启本机登录。回车或输入 Y，安装器会创建 `admin` 并在终端显示一次 32 字符随机密码。选 N 则关闭网页，不创建账号，后台和 CLI 仍可用。
 3. 已有 NPM 或 Nginx 时不要开启额外直连，按[公网 Web](PUBLIC_WEB.md)使用受限 socket。已有服务升级先[备份并验证](POSTGRESQL.md#在线备份与恢复)，不要直接覆盖原数据。
 
+## 从 dev.14 升级到 dev.15
+
+本版为微信增加会话来源，Core 存储格式由 schema 3 升到 4。新安装不需要迁移。已有服务器请先等待运行、审批和投递结束，停止渠道进程、独立协作邮箱和所有 Owner，确认托管 PostgreSQL 已退出。完整备份数据、凭据、配置和原版本程序并验证可恢复。不要用一键安装命令直接启动旧库。
+
+在解压后的新版目录执行（下例为默认路径；自定义安装需沿用原参数，包括公网代理用户与组）：
+
+```sh
+sudo python3 deploy/install-server.py --package "$PWD" --check
+sudo python3 deploy/install-server.py --package "$PWD"
+sudo /usr/local/bin/freeagent store-upgrade --data-dir /var/lib/freeagent/data/Harness-pg-v1 --backup /var/lib/freeagent/before-schema-4 --confirm
+```
+
+每一步成功再执行下一步。备份路径须为服务账号可写、尚不存在的私有目录，不能在源数据目录内。每个命名 Core 都要单独执行升级，分别指定真实数据目录和不同的备份位置。独立邮箱不是 Core 数据库，不执行此命令。命令成功并核实 schema 为 4 后，运行 `sudo systemctl start freeagent`，再恢复原先启用的邮箱和渠道。若需回退，停服后同时恢复旧程序及对应的升级前备份，勿用旧程序直接打开新库。
+
 ## 一键安装
 
 适用于使用 systemd 的 Debian 12 x86_64 服务器。从[官方发行页](https://github.com/endview/FreeAgent/releases)选择带有 `install.sh` 的版本，复制该附件的下载地址，替换下面的地址。只使用可信的官方脚本。已经登录 root 可省略 sudo。

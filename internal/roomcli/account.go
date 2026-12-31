@@ -250,6 +250,11 @@ func (p profile) codexArgs() []string {
 		search = `web_search="live"`
 	}
 	args = append(args, "-c", search)
+	if p.options.Image != nil {
+		args = append(args, "-c", "features.image_generation=true")
+	} else {
+		args = append(args, "-c", "features.image_generation=false")
+	}
 	if p.accountID != "" {
 		args = append(args, "-c", `cli_auth_credentials_store="file"`, "--forced-login-method", "chatgpt")
 	}

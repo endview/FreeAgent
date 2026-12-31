@@ -56,6 +56,17 @@ func (t *TaskService) withRoomReplies(ctx context.Context, client *mailbox.Clien
 	if v.State != "ready" {
 		return v, nil
 	}
+	if v.Owner == t.CoreID() {
+		for _, a := range v.Assistants {
+			var pin assistantPin
+			if metaRead(ctx, t.core.Store.db, profileKey(v.GroupID, a.ID), &pin) == nil && pin.GrantScope != "" {
+				if v.GrantScopes == nil {
+					v.GrantScopes = map[string]string{}
+				}
+				v.GrantScopes[a.ID] = pin.GrantScope
+			}
+		}
+	}
 	s, e := t.coordinationSettings(ctx)
 	if e != nil {
 		return v, e

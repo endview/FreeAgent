@@ -77,6 +77,10 @@ func (server *Server) channelsAPI(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	source := strings.TrimPrefix(path, "channels/")
+	if source == "weixin/login" {
+		server.weixinLogin(w, r)
+		return true
+	}
 	if source == "credentials" || source == "credentials/test" {
 		server.channelCredentials(w, r)
 		return true
@@ -96,7 +100,7 @@ func (server *Server) channelsAPI(w http.ResponseWriter, r *http.Request) bool {
 	if path == "channels" {
 		source = ""
 	}
-	if source != "" && source != "telegram" && source != "lark" && source != "qq" {
+	if source != "" && source != "telegram" && source != "lark" && source != "qq" && source != "weixin" {
 		http.NotFound(w, r)
 		return true
 	}

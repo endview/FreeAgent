@@ -24,7 +24,7 @@ func validChannelPart(value string) bool {
 }
 
 func (target ChannelTarget) validate() error {
-	if target.Source != SpaceSourceTelegram && target.Source != SpaceSourceLark && target.Source != SpaceSourceQQ ||
+	if target.Source != SpaceSourceTelegram && target.Source != SpaceSourceLark && target.Source != SpaceSourceQQ && target.Source != SpaceSourceWeixin ||
 		!validChannelPart(target.ApplicationID) || !validChannelPart(target.ChatID) {
 		return ErrInvalidSpace
 	}

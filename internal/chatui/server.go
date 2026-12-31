@@ -35,6 +35,7 @@ type Stream struct {
 
 // Server owns only transport state; TaskService owns execution and persistence.
 type Server struct {
+	wxScan          weixinScan
 	queueSignal     chan struct{}
 	queueDone       chan struct{}
 	queueMu         sync.Mutex

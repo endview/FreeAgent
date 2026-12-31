@@ -83,7 +83,7 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 		prefix = "group.web."
 	}
 	switch op {
-	case "get", "posts", "send", "configure", "pause", "materials", "material", "rename", "avatar", "assistants", "assistant.stop", "assistant.search", "defaults", "answer", "assistant.organize":
+	case "get", "posts", "send", "configure", "pause", "materials", "material", "rename", "avatar", "assistants", "assistant.stop", "assistant.search", "defaults", "answer", "image", "assistant.organize":
 	default:
 		return nil, ErrPermissionDenied
 	}
@@ -98,7 +98,7 @@ func (tasks *TaskService) GroupRoom(ctx context.Context, op string, q GroupRoomR
 	}
 	c := coord.Command{Action: prefix + op, Target: q.GroupID, Revision: q.Revision}
 	switch op {
-	case "answer":
+	case "answer", "image":
 		c.ID = q.RequestID
 		return readFullAnswer(ctx, client, c)
 	case "assistant.search":

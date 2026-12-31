@@ -45,7 +45,7 @@ func ReadBootstrap(path string) (channelwire.Bootstrap, error) {
 		return b, errors.New("channel: numeric loopback Core origin required")
 	}
 	ip := net.ParseIP(u.Hostname())
-	if !validPart(b.Connection.ID) || !validPart(b.CoreID) || !validPart(b.Generation) || !validPart(b.Connection.ApplicationID) || !strings.Contains("|telegram|lark|qq|", "|"+b.Connection.Source+"|") {
+	if !validPart(b.Connection.ID) || !validPart(b.CoreID) || !validPart(b.Generation) || !validPart(b.Connection.ApplicationID) || (b.Connection.Source != "telegram" && b.Connection.Source != "lark" && b.Connection.Source != "qq" && b.Connection.Source != "weixin") {
 		return b, errors.New("channel: invalid connection binding")
 	}
 	if b.Version != channelwire.Version {
@@ -138,6 +138,7 @@ func (c *Client) Activities(ctx context.Context) ([]channelwire.Activity, error)
 }
 
 type cursor struct {
+	Weixin      string `json:"weixin,omitempty"`
 	Cutover     string `json:"cutover,omitempty"`
 	DropState   string `json:"drop_state,omitempty"`
 	Version     int    `json:"version"`
@@ -266,6 +267,11 @@ func Run(ctx context.Context, bootstrap channelwire.Bootstrap, stateDir string) 
 			return err
 		}
 		return runLark(ctx, c, credential)
+	case "weixin":
+		if err := c.RegisterCapabilities(ctx); err != nil {
+			return err
+		}
+		return runWeixin(ctx, c, credential, filepath.Join(stateDir, bootstrap.Connection.ID+".weixin.cursor.json"))
 	case "qq":
 		if err := c.RegisterCapabilities(ctx); err != nil {
 			return err

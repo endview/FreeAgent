@@ -99,6 +99,20 @@ func TestRoomResearchHandoff(t *testing.T) {
 	if !strings.Contains(h, "codex:") || !strings.Contains(h, y) {
 		t.Fatal("Core context")
 	}
+	longReq := send("large", 0, "", false)
+	longReq.Action = "group.assistant.reply"
+	sentinel := rand.Text()
+	longReq.Answer = []byte(strings.Repeat("完整原文。", 6000) + sentinel)
+	call("A", longReq)
+	review := send("after", 1, "", false)
+	packet := call("A", review).(ReviewInput)
+	if !strings.Contains(packet.History, sentinel) || packet.Usage.Bytes <= 64<<10 || packet.Usage.Trimmed {
+		t.Fatal("received preview instead of full answer", packet.Usage)
+	}
+	third.Action = "group.assistant.check"
+	if strings.Contains(call("A", third).(ReviewInput).History, sentinel) {
+		t.Fatal("later post leaked into earlier snapshot")
+	}
 	tool := Command{Action: "group.tool.library", Target: s.groupRoomID(), ID: core.ID, Revision: g.Revision, MaterialID: v2.ID}
 	if !strings.Contains(call("B", tool).(RoomMaterial).Text, y) {
 		t.Fatal("Core lookup")

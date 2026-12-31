@@ -333,11 +333,17 @@ export function ManagementProvider({ children }: { children: ReactNode }) {
               {command ? names[command.action] : "会话管理"}
             </DialogTitle>
             <DialogDescription>
-              {command?.action === "rename" ? "修改会话名称，保留原有消息。" :
-               command?.action === "move" ? "移动后使用目标空间的权限。移入渠道可能公开对话内容。" :
-               command?.action === "trash" ? "移入回收站后保留 7 天。" :
-               command?.action === "purge" ? "永久删除后无法从回收站恢复。" :
-               command?.action === "restore" ? "恢复不会自动重启任务或发送消息。" : "确认具体内容后执行。"}
+              {command?.action === "rename"
+                ? "修改会话名称，保留原有消息。"
+                : command?.action === "move"
+                  ? "移动后使用目标空间的权限。移入渠道可能公开对话内容。"
+                  : command?.action === "trash"
+                    ? "移入回收站后保留 7 天。"
+                    : command?.action === "purge"
+                      ? "永久删除后无法从回收站恢复。"
+                      : command?.action === "restore"
+                        ? "恢复不会自动重启任务或发送消息。"
+                        : "确认具体内容后执行。"}
             </DialogDescription>
           </DialogHeader>
           {command && !result && (
@@ -1308,6 +1314,7 @@ export default function ManagementPage({
                     ["telegram", "Telegram"],
                     ["lark", "飞书"],
                     ["qq", "QQ"],
+                    ["weixin", "微信"],
                     ["unrecorded", "尚无请求"],
                   ]}
                   onChange={(v) => setEntry(v === "all" ? "" : v)}
@@ -1462,6 +1469,7 @@ export default function ManagementPage({
                           telegram: "Telegram",
                           lark: "飞书",
                           qq: "QQ",
+                          weixin: "微信",
                         } as Record<string, string>
                       )[chat.latest_entry] || "未记录入口")}
                   </span>

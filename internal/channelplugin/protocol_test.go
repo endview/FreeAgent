@@ -29,6 +29,20 @@ func TestBootstrapProtocolMismatchExplainsRequiredPair(t *testing.T) {
 	}
 }
 
+func TestInstantChannelBootstrap(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "bootstrap.json")
+	for _, source := range []string{"weixin", "qq", "qq|weixin", "unknown"} {
+		b := channelwire.Bootstrap{Version: channelwire.Version, CoreID: "core", Generation: "generation", Origin: "http://127.0.0.1:9090", Token: strings.Repeat("a", 64), Connection: channelwire.Connection{ID: "fixture", Source: source, ApplicationID: "bot@im.bot"}}
+		raw, _ := json.Marshal(b)
+		if err := os.WriteFile(p, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadBootstrap(p); (err == nil) != (source == "weixin" || source == "qq") {
+			t.Fatalf("%s: %v", source, err)
+		}
+	}
+}
+
 func TestChannelV4OnlyDeclaresImplementedActions(t *testing.T) {
 	for _, fixture := range []struct {
 		source                  string
@@ -38,6 +52,7 @@ func TestChannelV4OnlyDeclaresImplementedActions(t *testing.T) {
 		{"telegram", []string{"prepare_text", "text", "file", "download", "prepare_resource", "sticker_set", "sticker", "reaction"}, true, true, true},
 		{"lark", []string{"prepare_text", "text", "file", "download"}, true, false, false},
 		{"qq", []string{"prepare_text", "text"}, false, false, false},
+		{"weixin", []string{"prepare_text", "text"}, false, false, false},
 	} {
 		c := capabilities(channelwire.Connection{Source: fixture.source})
 		if c.Version != 4 || !slices.Equal(c.Actions, fixture.actions) || c.Buttons != fixture.buttons || c.Topics != fixture.topics || c.Typing != fixture.typing {

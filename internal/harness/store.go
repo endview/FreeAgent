@@ -30,7 +30,7 @@ var (
 )
 
 // StoreSchemaVersion is the format written by a new or fully upgraded Core.
-const StoreSchemaVersion = 3
+const StoreSchemaVersion = 4
 
 type Store struct {
 	coreID              string
@@ -104,6 +104,7 @@ const (
 	SpaceSourceTelegram = "telegram"
 	SpaceSourceLark     = "lark"
 	SpaceSourceQQ       = "qq"
+	SpaceSourceWeixin   = "weixin"
 )
 
 type Message struct {

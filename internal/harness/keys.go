@@ -34,6 +34,7 @@ const (
 	KeyProtocolTelegram         = "telegram"
 	KeyProtocolLark             = "lark"
 	KeyProtocolQQ               = "qq"
+	KeyProtocolWeixin           = "weixin"
 	KeyProtocolSearch           = "search"
 	KeyProtocolMailbox          = "mailbox"
 )
@@ -322,7 +323,7 @@ func NormalizeBaseURLForProtocol(raw, protocol string) (string, error) {
 	host := strings.TrimSuffix(strings.ToLower(parsed.Host), ":")
 	path := parsed.EscapedPath()
 	if IsChannelKeyProtocol(protocol) {
-		official := protocol == KeyProtocolTelegram && host == "api.telegram.org" || protocol == KeyProtocolLark && (host == "open.feishu.cn" || host == "open.larksuite.com") || protocol == KeyProtocolQQ && (host == "api.sgroup.qq.com" || host == "sandbox.api.sgroup.qq.com")
+		official := protocol == KeyProtocolTelegram && host == "api.telegram.org" || protocol == KeyProtocolLark && (host == "open.feishu.cn" || host == "open.larksuite.com") || protocol == KeyProtocolWeixin && validWeixinHost(host) || protocol == KeyProtocolQQ && (host == "api.sgroup.qq.com" || host == "sandbox.api.sgroup.qq.com")
 		if path != "" && path != "/" || !(scheme == "https" && official || scheme == "http" && loopbackHost(parsed.Hostname())) {
 			return "", errors.New("harness: channel key requires official HTTPS origin or loopback fixture")
 		}
@@ -369,8 +370,12 @@ func validKeyProtocol(protocol string) bool {
 	return protocol == KeyProtocolOpenAICompatible || protocol == KeyProtocolAnthropic || protocol == KeyProtocolSearch || protocol == KeyProtocolMailbox || IsChannelKeyProtocol(protocol)
 }
 
+func validWeixinHost(host string) bool {
+	return strings.HasPrefix(host, "ilink") && strings.HasSuffix(host, ".weixin.qq.com")
+}
+
 func IsChannelKeyProtocol(protocol string) bool {
-	return protocol == KeyProtocolTelegram || protocol == KeyProtocolLark || protocol == KeyProtocolQQ
+	return protocol == KeyProtocolTelegram || protocol == KeyProtocolLark || protocol == KeyProtocolQQ || protocol == KeyProtocolWeixin
 }
 
 func loopbackHost(host string) bool {
@@ -611,7 +616,7 @@ func NewChannelKeyStore(path string) *KeyStore {
 }
 func (store *KeyStore) accepts(protocol string) bool {
 	p := normalizeKeyProtocol(protocol)
-	channel := p == KeyProtocolTelegram || p == KeyProtocolLark || p == KeyProtocolQQ
+	channel := p == KeyProtocolTelegram || p == KeyProtocolLark || p == KeyProtocolQQ || p == KeyProtocolWeixin
 	return validKeyProtocol(p) && channel == store.channels
 }
 

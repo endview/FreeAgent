@@ -264,11 +264,12 @@ func (tasks *TaskService) workCoordination(ctx context.Context) error {
 }
 
 type roomBinding struct {
-	UsedTools []string `json:"used_tools,omitempty"`
-	Chat      string   `json:"chat"`
-	State     string   `json:"state"`
-	Text      string   `json:"text"`
-	Targets   []string `json:"targets"`
+	Usage     *coord.ContextUsage `json:"context_usage,omitempty"`
+	UsedTools []string            `json:"used_tools,omitempty"`
+	Chat      string              `json:"chat"`
+	State     string              `json:"state"`
+	Text      string              `json:"text"`
+	Targets   []string            `json:"targets"`
 }
 
 func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mailbox.Client, settings CoordinationSettings) error {
@@ -334,9 +335,10 @@ func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mai
 				continue
 			}
 			if binding.State == "" {
-				var previousText string
+				var packet coord.ContextPacket
 				if r.Group {
-					if e := client.Coordinate(ctx, coord.Command{Action: "group.context", Target: strings.TrimPrefix(room.ID, "group-room-"), ID: post.ID, Revision: room.Revision}, &previousText); e != nil {
+					budget := min(coord.MaxRoomContext, max(1, tasks.Config().MaxContextBytes/2-len(p.Text)))
+					if e := client.Coordinate(ctx, coord.Command{Action: "group.context", Target: strings.TrimPrefix(room.ID, "group-room-"), ID: post.ID, Revision: room.Revision, ContextBudget: budget}, &packet); e != nil {
 						return e
 					}
 				}
@@ -354,16 +356,8 @@ func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mai
 				}
 				var history strings.Builder
 				if r.Group {
-					budget := min(64<<10, max(0, tasks.Config().MaxContextBytes/2-len(p.Text)))
-					for len(previousText) > budget {
-						pos := strings.IndexByte(previousText, '\n')
-						if pos < 0 {
-							previousText = ""
-							break
-						}
-						previousText = previousText[pos+1:]
-					}
-					history.WriteString(previousText + "\n当前消息：" + p.Text)
+					binding.Usage = &packet.Usage
+					history.WriteString(packet.History + "\n当前消息：" + p.Text)
 				} else {
 					for _, previous := range posts[max(0, index-20) : index+1] {
 						var v coord.Post
@@ -449,6 +443,7 @@ func (tasks *TaskService) workCoordinationRooms(ctx context.Context, client *mai
 			}
 			var response json.RawMessage
 			reply := coord.Command{Action: "post.append", ID: "reply-" + contentHash([]byte(tasks.CoreID()+post.ID)), Target: room.ID, Parent: post.ID, Text: binding.Text, Targets: binding.Targets, Revision: p.RoomRevision, UsedTools: binding.UsedTools}
+			reply.Usage = binding.Usage
 			if r.Group && len(reply.Text) > 16<<10 {
 				reply.Answer = []byte(reply.Text)
 				reply.Text = ""

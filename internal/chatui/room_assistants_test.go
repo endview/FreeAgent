@@ -2,8 +2,13 @@ package chatui
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -44,6 +49,7 @@ func installReviewFixtures(t *testing.T) {
 		out.Close()
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("ANTHROPIC_API_KEY", "fixture-only-no-real-key")
 	t.Setenv("FREEAGENT_PRIVATE_TEST_DATA", "must-not-be-copied")
 }
@@ -142,6 +148,24 @@ func assistantFixture(kind string) int {
 				return 4
 			}
 			fmt.Println(`{"id":4,"result":{"turn":{"id":"turn"}}}`)
+			if strings.Contains(strings.Join(os.Args, " "), "features.image_generation=true") {
+				if !strings.Contains(lines.Text(), "生图验收") || !strings.Contains(strings.Join(os.Args, " "), `web_search="disabled"`) {
+					return 15
+				}
+				im := image.NewRGBA(image.Rect(0, 0, 512, 320))
+				for y := range 320 {
+					for x := range 512 {
+						im.SetRGBA(x, y, color.RGBA{uint8(x / 2), uint8(60 + y/2), 150, 255})
+					}
+				}
+				var buf bytes.Buffer
+				if png.Encode(&buf, im) != nil {
+					return 16
+				}
+				fmt.Printf(`{"method":"item/completed","params":{"threadId":"t","turnId":"turn","item":{"type":"imageGeneration","status":"completed","result":"%s"}}}`+"\n", base64.StdEncoding.EncodeToString(buf.Bytes()))
+				fmt.Println(`{"method":"turn/completed","params":{"threadId":"t","turn":{"id":"turn","status":"completed"}}}`)
+				continue
+			}
 			fmt.Println(`{"method":"item/completed","params":{"threadId":"t","turnId":"turn","item":{"type":"reasoning","text":"SHOULD_NOT_LEAK"}}}`)
 			answer := "Codex received case-42"
 			if strings.Contains(lines.Text(), "本条讨论消息：\\nnative-test") {

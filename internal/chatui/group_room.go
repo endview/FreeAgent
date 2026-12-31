@@ -225,7 +225,7 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 			q.NamesRevision, q.AvatarRevision = change.NamesRevision, change.AvatarRevision
 			q.GroupID, q.Revision, q.Assistants, q.Confirmed = change.GroupID, change.Revision, *change.Assistants, true
 		}
-	case "/api/group-room/assistant-organize", "/api/group-room/answer":
+	case "/api/group-room/assistant-organize", "/api/group-room/answer", "/api/group-room/image":
 		if r.Method != "POST" {
 			http.NotFound(w, r)
 			return true
@@ -242,6 +242,9 @@ func (s *Server) groupRoomAPI(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		op = "answer"
+		if path == "/api/group-room/image" {
+			op = "image"
+		}
 		q.GroupID, q.Revision, q.RequestID = request.Group, request.Revision, request.Post
 		if path == "/api/group-room/assistant-organize" {
 			op = "assistant.organize"

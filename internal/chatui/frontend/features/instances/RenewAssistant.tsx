@@ -35,10 +35,12 @@ const path = remote
 export function RenewAssistant({
   group,
   seat,
+  onRenewed,
   disabled = false,
 }: {
   group: RoomGroup;
   seat: string;
+  onRenewed?: () => Promise<void>;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -68,6 +70,7 @@ export function RenewAssistant({
         confirmation ? "PUT" : "POST",
       );
       if (confirmation) {
+        await onRenewed?.();
         setDone(true);
         setOpen(false);
       } else setPreview(data);
@@ -103,9 +106,7 @@ export function RenewAssistant({
         <DialogContent className="assistant-renew-dialog">
           <DialogHeader>
             <DialogTitle>重新授权 {a.name}</DialogTitle>
-            <DialogDescription>
-              成员设置不变，不会重发消息。
-            </DialogDescription>
+            <DialogDescription>成员设置不变，不会重发消息。</DialogDescription>
           </DialogHeader>
           {pending && (
             <p role="status" className="text-sm text-muted-foreground">

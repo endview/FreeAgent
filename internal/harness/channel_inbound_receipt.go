@@ -131,7 +131,7 @@ func (b *ChannelBridge) acceptInbound(ctx context.Context, c *channelConnection,
 			} else if !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-		} else if !errors.Is(err, sql.ErrNoRows) {
+		} else if !errors.Is(err, sql.ErrNoRows) && !(e.Target.Source != SpaceSourceTelegram && errors.Is(err, ErrSpaceNotFound)) {
 			return err
 		}
 		if _, err := b.tasks.core.Store.db.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES($1,$2) ON CONFLICT(key) DO NOTHING`, key, string(mustJSON(state))); err != nil {

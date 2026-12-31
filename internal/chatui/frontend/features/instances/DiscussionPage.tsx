@@ -27,6 +27,7 @@ import { Loading, Result, useResource } from "@/features/settings/shared";
 import "./discussion.css";
 
 export type RoomGroup = {
+  grant_scopes?: Record<string, string>;
   defaults?: {
     member: string;
     revision: number;

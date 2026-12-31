@@ -105,7 +105,7 @@ func runLark(parent context.Context, c *Client, key channelwire.Credential) (res
 
 func runQQ(parent context.Context, c *Client, key channelwire.Credential) (result error) {
 	host, _, err := net.SplitHostPort(c.Bootstrap.Connection.Listen)
-	if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
+	if c.Bootstrap.Connection.Listen != "" && (err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback()) {
 		return errors.New("channel: QQ requires an explicit numeric loopback listener")
 	}
 	api, err := channels.NewQQAPI(key.BaseURL, "", c.Bootstrap.Connection.ApplicationID, key.Secret, nil)
@@ -182,6 +182,21 @@ func runQQ(parent context.Context, c *Client, key channelwire.Credential) (resul
 		return c.Inbound(ctx, channelwire.Event{ID: e.Message, Target: channelwire.Target{Source: "qq", ApplicationID: e.App, ChatID: e.Chat}, Person: e.Person, Message: e.Message, Kind: e.Kind, Text: e.Text, Trigger: true})
 	}}
 	key.Secret = ""
+	if c.Bootstrap.Connection.Listen == "" {
+		delay := time.Second
+		for ctx.Err() == nil {
+			start := time.Now()
+			_ = api.Gateway(ctx, webhook.Handle)
+			if time.Since(start) > time.Minute {
+				delay = time.Second
+			}
+			if !wait(ctx, delay) {
+				break
+			}
+			delay = min(60*time.Second, delay*2)
+		}
+		return ctx.Err()
+	}
 	listener, err := net.Listen("tcp", c.Bootstrap.Connection.Listen)
 	if err != nil {
 		return errors.New("channel: QQ loopback port unavailable")

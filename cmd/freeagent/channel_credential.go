@@ -10,9 +10,9 @@ import (
 
 func runChannelCredential(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) < 3 {
-		return usageErr("channel <telegram|lark|qq> credential <list|add|delete> [flags]")
+		return usageErr("channel <telegram|lark|qq|weixin> credential <list|add|delete> [flags]")
 	}
-	if args[0] != "telegram" && args[0] != "lark" && args[0] != "qq" {
+	if args[0] != "telegram" && args[0] != "lark" && args[0] != "qq" && args[0] != "weixin" {
 		return usageErr("unsupported channel")
 	}
 	command := args[2]

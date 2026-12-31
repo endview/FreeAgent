@@ -24,10 +24,34 @@ const { chromium } = require("playwright");
       viewport: { width: 1280, height: 900 },
     });
     const page = await publicContext.newPage();
+    // Keep the test browser off the host clipboard.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: async text => { window.lastCopied = text; } },
+      });
+    });
     const errors = [];
     for (const p of [desk, page])
       p.on("pageerror", (e) => errors.push(e.message));
     const button = (p, name) => p.getByRole("button", { name, exact: true });
+    async function checkActionRows(messages) {
+      assert.equal(await button(messages,"更多操作").count(),0);
+      const groups = messages.getByRole("group",{name:"消息操作"});
+      assert(await groups.count() > 0);
+      assert(await groups.evaluateAll(rows=>rows.every(row=>{
+        const centers = [...row.children].map(child=>{
+          const {top,height} = child.getBoundingClientRect();
+          return height ? top + height / 2 : null;
+        }).filter(y=>y!==null);
+        return centers.length >= 2 && Math.max(...centers) - Math.min(...centers) <= 1
+          && row.scrollWidth <= row.clientWidth + 1;
+      })), "Message actions must stay on one line");
+    }
+    async function checkCopy(post, expected) {
+      await button(post,"复制原文").click();
+      await button(post,"已复制").waitFor({timeout:5000});
+      assert.equal(await page.evaluate(()=>window.lastCopied),expected);
+    }
     let unopenedRequests = 0;
     page.on("request", (r) => {
       if (new URL(r.url()).pathname.startsWith("/api/group-room"))
@@ -185,6 +209,9 @@ const { chromium } = require("playwright");
     await page.reload();
     await messages.getByText("已收到讨论室点名。").waitFor();
     assert.equal(await messages.getByText("请回复这个问题。").count(), 1);
+    assert.equal(await messages.locator(".room-byline button").count(), 0);
+    await checkCopy(messages.locator(".room-me").last(), "请回复这个问题。");
+    await checkCopy(messages.locator(".room-them").last(), "已收到讨论室点名。");
     await button(page,"成员设置").click();
     await button(page,"成员改名").click();
     const rename=page.getByRole("dialog");
@@ -209,6 +236,32 @@ const { chromium } = require("playwright");
     assert.equal(await page.getByPlaceholder("输入关键词，留空不联网").count(),0);
     await button(page.getByRole("dialog"),"确认发送").click();
     await messages.getByText("已联网搜索",{exact:true}).waitFor();
+    // An ordinary remembered grant cannot start a billable image turn.
+    await page.getByLabel("房间发言").fill("case-42 生图验收，帮我画一张色卡");
+    await page.locator(".room-send").click();
+    const imageConfirm=page.getByRole("dialog",{name:"确认生成图片"});
+    await button(imageConfirm,"确认生图").click({timeout:5000});
+    const imagePreview=button(messages,"查看原图");
+    await imagePreview.waitFor({timeout:15000});
+    await page.reload();
+    await imagePreview.waitFor({timeout:10000});
+    await imagePreview.click();
+    const enlarged=page.getByRole("dialog",{name:/生成的图片/});
+    await enlarged.getByRole("img").waitFor();
+    assert.equal(await enlarged.getByRole("img").evaluate(async img=>{await img.decode();return img.naturalWidth}),512);
+    await page.keyboard.press("Escape");
+    const imageFile=page.waitForEvent("download");
+    await messages.getByRole("link",{name:"下载原图"}).click();
+    assert.equal(fs.readFileSync(await (await imageFile).path()).subarray(1,4).toString(),"PNG");
+    if (shot) {
+      for(const width of [1440,375]){
+        await page.setViewportSize({width,height:900});
+        await imagePreview.scrollIntoViewIfNeeded();
+        assert(await page.locator(".room-scroll").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        await page.screenshot({path:path.join(shot,"room-image-"+width+".png")});
+      }
+      await page.setViewportSize({width:1440,height:960});
+    }
     await page.getByLabel("房间发言").fill("native-test case-42 继续查询并整理成文档");
     await page.getByLabel("生成文档名称").fill("搜索成果");
     await button(page,"请 1 位回复").click();
@@ -228,7 +281,8 @@ const { chromium } = require("playwright");
     await button(doc,"上一版").click();
     await doc.getByText("v1",{exact:true}).waitFor();
     await page.keyboard.press("Escape");
-    await messages.getByRole("button",{name:"保存为资料",exact:true}).last().click();
+    await checkActionRows(messages);
+    await button(messages.locator(".room-them").last(),"保存为资料").click();
     await doc.getByLabel("文档名称").fill("手动整理.md");
     await doc.getByLabel("文档正文").fill("可复核的资料");
     await button(doc,"保存到资料库").click();
@@ -406,6 +460,10 @@ const { chromium } = require("playwright");
     await button(page.getByRole("dialog"),"下载摘录").click();
     assert.match((await savedNotes).suggestedFilename(),/搜索摘录\.txt$/);
     await page.keyboard.press("Escape");
+    const longPost=messages.locator(".room-them").filter({has:button(page,"展开全文")});
+    await checkActionRows(messages);
+    await checkCopy(longPost,fullReply);
+    assert.equal(await messages.getByText("完整结束标记",{exact:true}).count(),0);
     await button(messages,"展开全文").click();
     await messages.getByText("完整结束标记",{exact:true}).waitFor({timeout:5000});
     const fullDownload=page.waitForEvent("download");

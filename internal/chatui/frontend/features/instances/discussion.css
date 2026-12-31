@@ -349,6 +349,15 @@
 .room-byline strong {
   font-weight: 600;
 }
+.room-context-info {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.room-context-info summary {
+  cursor: pointer;
+  width: fit-content;
+}
 .room-message-body {
   font-size: 15px;
   line-height: 1.6;
@@ -396,8 +405,20 @@
   flex: none;
 }
 .room-trace {
-  flex-wrap: wrap;
-  margin-top: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  margin-left: 8px;
+  border-left: 1px solid var(--border);
+  padding-left: 10px;
+}
+.room-trace small {
+  font-size: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.room-trace small:hover {
+  flex-shrink: 0;
 }
 .room-trace span {
   display: inline-flex;
@@ -554,18 +575,95 @@
   display: flex;
   margin: 0 auto 8px;
 }
+.room-turn:has(.room-image) {
+  flex: 1;
+}
+.room-image-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: min(100%, 440px);
+  max-height: 420px;
+  min-height: 64px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--secondary);
+  font-size: 13px;
+  color: var(--muted-foreground);
+  cursor: zoom-in;
+}
+.room-image-preview img {
+  width: 100%;
+  height: 100%;
+  max-height: 420px;
+  object-fit: contain;
+}
+.room-image-dialog[data-slot="dialog-content"] {
+  width: min(94vw, 1100px);
+  max-width: none;
+}
+.room-image-dialog img {
+  width: 100%;
+  max-height: 74dvh;
+  object-fit: contain;
+}
 .room-answer-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 2px;
+  white-space: nowrap;
   align-items: center;
-  font-size: 13px;
+  margin-top: 5px;
+  font-size: 12px;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
-.room-answer-actions button {
-  color: var(--primary);
-  min-height: 40px;
+.room-me .room-answer-actions {
+  justify-content: flex-end;
+  margin-right: -6px;
+}
+.room-them .room-answer-actions {
+  margin-left: -6px;
+}
+.room-answer-actions > :is(button, a) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: 50%;
+  color: inherit;
+}
+.room-answer-actions > .room-expand {
+  padding-inline: 7px;
+  border-radius: 6px;
+}
+.room-answer-actions
+  > :is(button, a):is(:hover, :focus-visible):not(:disabled) {
+  color: var(--foreground);
+  background: var(--secondary);
+}
+.room-answer-size {
+  margin-right: 4px;
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .room-answer-actions > :is(button, a) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (max-width: 640px) {
+  .room-answer-size,
+  .room-expand span {
+    display: none;
+  }
+  .room-trace {
+    margin-left: 2px;
+    padding-left: 6px;
+    scrollbar-width: none;
+  }
 }
 .room-sources-dialog {
   max-height: 86dvh;

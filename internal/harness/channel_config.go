@@ -24,7 +24,7 @@ func (config ChannelsConfig) validate() error {
 		if c.Source != SpaceSourceTelegram && (c.PlainText || c.DisableTyping || c.ReplyStickers || c.AutonomousReactions) {
 			return errors.New("harness: Telegram display options require a Telegram connection")
 		}
-		if !validCapabilityID(c.ID) || seen[c.ID] || c.Source != "telegram" && c.Source != "lark" && c.Source != "qq" || !validChannelPart(c.ApplicationID) || !validKeyID(c.Credential) {
+		if !validCapabilityID(c.ID) || seen[c.ID] || c.Source != "telegram" && c.Source != "lark" && c.Source != "qq" && c.Source != "weixin" || !validChannelPart(c.ApplicationID) || !validKeyID(c.Credential) {
 			return errors.New("harness: channel connection identity or credential is invalid")
 		}
 		if c.DropPendingBefore != "" {
@@ -41,7 +41,7 @@ func (config ChannelsConfig) validate() error {
 			return errors.New("harness: duplicate channel application binding")
 		}
 		apps[identity] = true
-		if c.Source == "qq" {
+		if c.Source == "qq" && c.Listen != "" {
 			host, port, err := net.SplitHostPort(c.Listen)
 			n, e := strconv.Atoi(port)
 			ip := net.ParseIP(host)

@@ -83,38 +83,43 @@ func UpgradeConversationStore(ctx context.Context, data, backup string) (returnE
 		return err
 	}
 	defer tx.Rollback()
-	// The ordinary 15s statement budget is for foreground work. Bound this
-	// offline rewrite separately and compare the exact bytes, not JSONB text.
-	if _, err = tx.ExecContext(ctx, `SET LOCAL statement_timeout='10min';
-		CREATE TEMP TABLE migration_evidence ON COMMIT DROP AS
-		SELECT 'r' AS kind,id,sha256(convert_to(config_json,'UTF8')) AS digest FROM fa.runs
-		UNION ALL SELECT 'a',id,sha256(convert_to(request_json,'UTF8')) FROM fa.attempts`); err != nil {
-		return err
-	}
-	// Schema metadata changes are authorized maintenance, not an unreviewed
-	// edit to user configuration. Preserve the existing control-journal baseline.
 	if _, err = tx.ExecContext(ctx, `ALTER TABLE fa.meta DISABLE TRIGGER z_maintenance_revision`); err != nil {
 		return err
 	}
-	if version == "1" {
-		if _, err = tx.ExecContext(ctx, conversationLifecycleSchema); err != nil {
+	if version != "3" {
+		// The ordinary 15s statement budget is for foreground work. Bound this
+		// offline rewrite separately and compare the exact bytes, not JSONB text.
+		if _, err = tx.ExecContext(ctx, `SET LOCAL statement_timeout='10min';
+		CREATE TEMP TABLE migration_evidence ON COMMIT DROP AS
+		SELECT 'r' AS kind,id,sha256(convert_to(config_json,'UTF8')) AS digest FROM fa.runs
+		UNION ALL SELECT 'a',id,sha256(convert_to(request_json,'UTF8')) FROM fa.attempts`); err != nil {
 			return err
 		}
-	}
-	if _, err = tx.ExecContext(ctx, evidenceStorageSchema); err != nil {
-		return err
-	}
-	var mismatch bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(
+		// Schema metadata changes are authorized maintenance, not an unreviewed
+		// edit to user configuration. Preserve the existing control-journal baseline.
+		if version == "1" {
+			if _, err = tx.ExecContext(ctx, conversationLifecycleSchema); err != nil {
+				return err
+			}
+		}
+		if _, err = tx.ExecContext(ctx, evidenceStorageSchema); err != nil {
+			return err
+		}
+		var mismatch bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(
 		SELECT 1 FROM migration_evidence old FULL JOIN (
 		 SELECT 'r' AS kind,id,sha256(convert_to(config_json,'UTF8')) AS digest FROM fa.runs
 		 UNION ALL SELECT 'a',id,sha256(convert_to(request_json,'UTF8')) FROM fa.attempts
 		) restored USING(kind,id) WHERE old.digest IS DISTINCT FROM restored.digest
 	)`).Scan(&mismatch); err != nil {
-		return err
+			return err
+		}
+		if mismatch {
+			return fmt.Errorf("%w: evidence migration mismatch", ErrStoreFormat)
+		}
 	}
-	if mismatch {
-		return fmt.Errorf("%w: evidence migration mismatch", ErrStoreFormat)
+	if _, err = tx.ExecContext(ctx, weixinSchema); err != nil {
+		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE fa.meta SET value=$1 WHERE key='schema/version'`, current); err != nil {
 		return err

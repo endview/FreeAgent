@@ -140,6 +140,7 @@ func (t *TaskService) RenewAssistant(ctx context.Context, clientID string, q Ass
 			return roomcli.ErrAccountBusy
 		}
 		pin.Version, pin.Fingerprint = s.Version, s.Fingerprint
+		pin.GrantScope = newID()
 		if e = metaWrite(ctx, tx, key, pin); e != nil {
 			return e
 		}
