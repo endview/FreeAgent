@@ -1,6 +1,8 @@
 import { useState } from "react";
 import {
   Copy,
+  Forward,
+  RotateCw,
   FileText,
   History,
   ChevronDown,
@@ -13,6 +15,7 @@ import { downloadAttachment } from "@/lib/api/download";
 import type { ChatMessage as ChatMessageData } from "@/lib/api/types";
 import { notify, report } from "@/lib/store/runtime";
 import { Message } from "./Message";
+import { MemberMark } from "../instances/Avatar";
 const fullMessages = new Map<string, string>();
 export function ChatMessage({
   message,
@@ -20,6 +23,7 @@ export function ChatMessage({
   model,
   run,
   onRestart,
+  onMember,
   onInspect,
   onArtifact,
 }: {
@@ -28,6 +32,7 @@ export function ChatMessage({
   model?: string;
   run: string;
   onRestart: (key: string, mode: string) => void;
+  onMember?: (message: ChatMessageData, repeat: boolean) => void;
   onInspect?: () => void;
   onArtifact?: OpenArtifact;
 }) {
@@ -58,6 +63,16 @@ export function ChatMessage({
   async function exportMarkdown() {
     setExporting(true);
     try {
+      if (message.member_reply) {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(
+          new Blob([await original()], { type: "text/markdown;charset=utf-8" }),
+        );
+        link.download = "reply-" + message.key + ".md";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        return;
+      }
       const ref = await api<import("@/lib/api/types").Attachment>(
         "attachments/reply",
         { conversation_id: chat, run_id: run, request_key: exportKey },
@@ -70,16 +85,26 @@ export function ChatMessage({
     }
   }
   const assistant = message.role !== "user";
+  const member = message.member_reply;
   return (
     <article className={assistant ? "assistant-message" : "user-message"}>
       {assistant && (
         <div className="assistant-label">
-          <div className="small-mark" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </div>
-          <strong>FreeAgent</strong>
+          {member ? (
+            <MemberMark
+              id={member.id}
+              name={member.name}
+              host={{ core_id: member.id, avatar_id: member.avatar }}
+            />
+          ) : (
+            <div className="small-mark" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </div>
+          )}
+          <strong>{member?.name || "FreeAgent"}</strong>
+          {member?.clipped && <small>上下文已裁剪</small>}
           <button
             className="turn-model"
             onClick={onInspect}
@@ -130,6 +155,24 @@ export function ChatMessage({
           >
             <FileText size={15} />
           </button>
+        )}
+        {member && onMember && member.status === "completed" && (
+          <>
+            <button
+              title="接力"
+              aria-label="接力"
+              onClick={() => onMember(message, false)}
+            >
+              <Forward size={15} />
+            </button>
+            <button
+              title="仅重新生成这份回答"
+              aria-label="仅重新生成这份回答"
+              onClick={() => onMember(message, true)}
+            >
+              <RotateCw size={15} />
+            </button>
+          </>
         )}
         <button onClick={copy} aria-label="复制原文" title="复制原文">
           <Copy size={15} />

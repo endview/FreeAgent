@@ -27,6 +27,10 @@ type Member = {
   avatar?: string;
   model?: string;
   directory?: string;
+  write?: boolean;
+  network?: boolean;
+  command?: boolean;
+  integrations?: boolean;
   revision?: number;
   disabled?: boolean;
   archived?: boolean;
@@ -48,7 +52,9 @@ const send = <T,>(body: Record<string, unknown>) =>
 export function MemberPanel({
   chat,
   openChat,
+  settings,
 }: {
+  settings?: boolean;
   chat: string;
   openChat: (id: string) => Promise<void>;
 }) {
@@ -64,6 +70,10 @@ export function MemberPanel({
     [prompt, write] = useState(""),
     [result, report] = useState<Review>();
   const [key, newKey] = useState("");
+  const [external, connect] = useState<string[]>([]);
+  const [search,setSearch]=useState(false)
+  const [expose, setExpose] = useState(false);
+  const [account, setAccount] = useState(false);
   async function act(job: () => Promise<void>) {
     setBusy(true);
     note("");
@@ -78,6 +88,7 @@ export function MemberPanel({
   async function load() {
     const data = await send<{
       roster: Roster;
+      external?: string[];
       current: string;
       latest: string;
     }>({
@@ -85,6 +96,7 @@ export function MemberPanel({
       conversation_id: chat,
     });
     set(data.roster);
+    connect(data.external || []);
     select(data.current);
     report(
       data.latest
@@ -123,14 +135,16 @@ export function MemberPanel({
     <>
       <button
         type="button"
-        aria-label="本 Core 成员"
-        title="本 Core 成员"
+        className={settings ? "settings-nav-item" : undefined}
+        aria-label="管理成员"
+        title="管理成员"
         onClick={() => {
           show(true);
           void act(load);
         }}
       >
-        <UsersRound size={18} />
+        <UsersRound size={16} />
+        管理成员
       </button>
       <Dialog
         open={open}
@@ -151,7 +165,7 @@ export function MemberPanel({
                   ? draft.id
                     ? "编辑成员"
                     : "新建成员"
-                  : "本 Core 成员"}
+                  : "成员"}
             </DialogTitle>
             <DialogDescription>
               当前对话 · {profile?.name || "默认助手"}
@@ -168,7 +182,7 @@ export function MemberPanel({
                     <span>
                       {draft.model || "继承 Core 默认模型"} ·{" "}
                       {draft.directory
-                        ? "只读 " + draft.directory
+                        ? "目录 " + draft.directory
                         : "不使用工具"}
                     </span>
                     <p>{draft.role}</p>
@@ -260,15 +274,50 @@ export function MemberPanel({
                 </select>
               </label>
               <label>
-                只读范围
+                工作区目录
                 <input
                   value={draft.directory || ""}
-                  placeholder="项目相对目录，留空禁用工具"
+                  placeholder="相对路径，. 表示整个工作区"
                   onChange={(e) =>
-                    edit({ ...draft, directory: e.target.value })
+                    edit({
+                      ...draft,
+                      directory: e.target.value,
+                      write: !!e.target.value && draft.write,
+                      command: e.target.value === "." && draft.command,
+                      integrations:
+                        e.target.value === "." && draft.integrations,
+                    })
                   }
                 />
               </label>
+              <div className="member-icons">
+                {(["write", "network", "command", "integrations"] as const).map(
+                  (k) => (
+                    <label key={k}>
+                      <input
+                        type="checkbox"
+                        checked={!!draft[k]}
+                        disabled={
+                          k === "write"
+                            ? !draft.directory
+                            : k !== "network" && draft.directory !== "."
+                        }
+                        onChange={(e) =>
+                          edit({ ...draft, [k]: e.target.checked })
+                        }
+                      />
+                      {
+                        {
+                          write: "文件写入 · 逐次确认",
+                          network: "联网检索",
+                          command: "工作区命令",
+                          integrations: "集成工具",
+                        }[k]
+                      }
+                    </label>
+                  ),
+                )}
+              </div>
               {draft.id && (
                 <div className="member-icons">
                   <label>
@@ -330,6 +379,71 @@ export function MemberPanel({
                   {list.enabled ? "关闭多 Agent 协作" : "开启多 Agent 协作"}
                 </Button>
               </div>
+              <details>
+                <summary>外部助手 · {external.length}</summary>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={account}
+                    onChange={(e) => setAccount(e.target.checked)}
+                  />{" "}
+                  使用 Web 已登录的订阅账号
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={expose}
+                    onChange={(e) => setExpose(e.target.checked)}
+                  />
+                  允许公网管理员点名
+                </label>
+                <label><input type="checkbox" checked={search} onChange={e=>setSearch(e.target.checked)}/>允许原生联网搜索</label>
+                {Object.entries({
+                  codex: "Codex CLI",
+                  claude: "Claude Code",
+                  agy: "Antigravity",
+                }).map(([id, name]) => {
+                  const enabled = external.includes(id);
+                  return (
+                    <div key={id} className="member-line">
+                      <strong>{name}</strong>
+                      <Button
+                        disabled={busy}
+                        variant="outline"
+                        onClick={() =>
+                          void act(async () => {
+                            const cmd = {
+                              action: "cli",
+                              prompt: expose ? "public" : "local",
+                              revision: list.revision,
+                              targets: [id],
+                              member: { model: account ? "login" : "",network:search },
+                              enabled: !enabled,
+                            };
+                            const { digest } = await send<{ digest: string }>(
+                              cmd,
+                            );
+                            if (
+                              !window.confirm(
+                                enabled
+                                  ? "撤销 " + name + " 的主对话授权？"
+                                  : "允许本机对话点名 " +
+                                      name +
+                                      "？每次发送前仍须确认内容。",
+                              )
+                            )
+                              return;
+                            await send({ ...cmd, digest });
+                            await load();
+                          })
+                        }
+                      >
+                        {enabled ? "撤销授权" : "验证并授权"}
+                      </Button>
+                    </div>
+                  );
+                })}
+              </details>
               {current === "default" && <PeerModels chat={chat} />}
               {list.members.map((m) => (
                 <div className="member-line" key={m.id}>

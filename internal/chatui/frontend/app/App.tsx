@@ -18,7 +18,6 @@ import {
   Menu,
   X,
   RefreshCw,
-  Boxes,
   MessagesSquare,
   HardDrive,
   SquarePen,
@@ -422,14 +421,7 @@ function WorkspaceApp() {
           讨论室
           <ChevronRight className="nav-settings-chevron" size={15} />
         </button>
-        <button
-          className={`nav-settings ${view === "cores" ? "active" : ""}`}
-          aria-current={view === "cores" ? "page" : undefined}
-          onClick={() => route("cores", "instances")}
-        >
-          <Boxes size={17} />多 Core
-          <ChevronRight className="nav-settings-chevron" size={15} />
-        </button>
+
       </div>
       <div className="space-heading">
         <Folder size={15} />
@@ -716,6 +708,8 @@ function WorkspaceApp() {
               initialSelected={managementSelected}
               onOpenChat={(id) => void openChat(id).catch(report)}
               onCoreRequests={() => route("cores", "requests")}
+              onCluster={()=>route("cores","instances")}
+              openMemberChat={openChat}
               onReturnChat={() => void openChat(state.selected).catch(report)}
               preferences={{
                 theme,

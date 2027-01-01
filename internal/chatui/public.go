@@ -191,7 +191,7 @@ func publicRoute(path, method string) (string, bool) {
 	}
 	if len(parts) == 3 && parts[0] == "chats" {
 		switch parts[2] {
-		case "submit", "stop", "continue", "preview", "confirm", "end", "pin", "model", "permission", "capabilities", "title", "exclude-memory", "workflow":
+		case "mentions", "submit", "stop", "continue", "preview", "confirm", "end", "pin", "model", "permission", "capabilities", "title", "exclude-memory", "workflow":
 			return path, method == "POST"
 		case "memory", "raw", "activity":
 			return path, method == "GET"

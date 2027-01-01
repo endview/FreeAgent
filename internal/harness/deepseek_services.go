@@ -336,7 +336,7 @@ func (t *TaskService) DeepSeekService(ctx context.Context, in DeepSeekInput) ([]
 		in.Model = c.DefaultModel
 	}
 	model, ok := c.Models[in.Model]
-	if !ok || in.Action == "asr" && in.expectedProfile != "" && model.Key != in.expectedProfile || model.Provider != "openai-compatible" || model.Key == "" || !c.Providers[model.Key] || t.Keys() == nil {
+	if !ok || in.expectedProfile != "" && model.Key != in.expectedProfile || model.Provider != "openai-compatible" || model.Key == "" || !c.Providers[model.Key] || t.Keys() == nil {
 		return nil, ErrPermissionDenied
 	}
 	if in.Action == "document" && model.Model != "deepseek-flash" {

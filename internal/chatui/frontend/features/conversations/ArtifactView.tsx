@@ -19,6 +19,7 @@ import {
 import type { Attachment, ChatMessage, Turn } from "@/lib/api/types";
 import { report } from "@/lib/store/runtime";
 import { Message } from "../messages/Message";
+import { ReadAloud } from "./ReadAloud";
 
 export type Artifact = { chat: string; run: string } & (
   | { message: ChatMessage; file?: never }
@@ -74,11 +75,13 @@ async function readArtifact(item: Artifact, signal: AbortSignal) {
 
 export function ArtifactView({
   item,
+  speechModel,
   turn,
   onClose,
   onTrace,
 }: {
   item: Artifact;
+  speechModel?: string;
   turn?: Turn;
   onClose: () => void;
   onTrace: () => void;
@@ -139,6 +142,9 @@ export function ArtifactView({
         </button>
         <FileText size={16} />
         <strong title={title}>{title}</strong>
+        {speechModel && message?.role === "assistant" && value && (
+          <ReadAloud key={speechModel} model={speechModel} text={value} />
+        )}
         <button
           disabled={value === undefined}
           onClick={async () => {

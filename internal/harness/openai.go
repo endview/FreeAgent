@@ -100,7 +100,7 @@ func openAIRequestFrom(request ModelRequest, model string, caps ModelCapabilitie
 	}
 	for _, message := range providerImageMessages(request.Messages) {
 		next := openAIMessage{
-			Role: message.Role, Content: message.Content, Name: message.Name, Images: message.Images,
+			Role: message.Role, Content: message.Content, Name: message.Name, Images: message.Images, documentIDs: message.documentIDs,
 			ToolCallID: message.ToolCallID, ToolCalls: toOpenAIToolCalls(message.ToolCalls),
 		}
 		if saved := message.ChatContinuation; saved != nil && message.Role == "assistant" && saved.Source == chatContinuationSource(baseURL, profileID, model) {
@@ -138,6 +138,11 @@ func (client *OpenAICompatibleClient) Generate(ctx context.Context, request Mode
 	}
 	if err := validateModelRequest(config, request); err != nil {
 		return ModelResponse{}, &CallError{Certain: true, Category: "capability", Message: "model cannot accept the complete message/tool group"}
+	}
+	cleanup, err := prepareDeepSeekInputs(ctx, &request, client.baseURL, client.model, client.key, client.client)
+	defer cleanup()
+	if err != nil {
+		return ModelResponse{}, err
 	}
 	wire, err := openAIRequestFrom(request, client.model, client.caps, client.baseURL, client.key.ProfileID)
 	if err != nil {
@@ -760,6 +765,7 @@ type openAIUsage struct {
 }
 
 type openAIMessage struct {
+	documentIDs      []string
 	ExtraContent     json.RawMessage  `json:"extra_content,omitempty"`
 	ReasoningContent *string          `json:"reasoning_content,omitempty"`
 	Images           []ModelImage     `json:"-"`

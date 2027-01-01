@@ -14,15 +14,19 @@ const memberLink = "member/chat/"
 const defaultMember = "default"
 
 type MemberProfile struct {
-	ID        string `json:"id"`
-	Revision  uint64 `json:"revision"`
-	Name      string `json:"name"`
-	Avatar    string `json:"avatar,omitempty"`
-	Role      string `json:"role,omitempty"`
-	Model     string `json:"model,omitempty"`
-	Directory string `json:"directory,omitempty"`
-	Disabled  bool   `json:"disabled,omitempty"`
-	Archived  bool   `json:"archived,omitempty"`
+	Write        bool   `json:"write,omitempty"`
+	Command      bool   `json:"command,omitempty"`
+	Network      bool   `json:"network,omitempty"`
+	Integrations bool   `json:"integrations,omitempty"`
+	ID           string `json:"id"`
+	Revision     uint64 `json:"revision"`
+	Name         string `json:"name"`
+	Avatar       string `json:"avatar,omitempty"`
+	Role         string `json:"role,omitempty"`
+	Model        string `json:"model,omitempty"`
+	Directory    string `json:"directory,omitempty"`
+	Disabled     bool   `json:"disabled,omitempty"`
+	Archived     bool   `json:"archived,omitempty"`
 }
 type MemberRoster struct {
 	Revision uint64          `json:"revision"`
@@ -94,6 +98,9 @@ func (r *MemberRoster) apply(c MemberCommand, config Config) error {
 			}
 			p.Directory = dir
 		}
+		if p.Write && p.Directory == "" || (p.Command || p.Integrations) && p.Directory != "." {
+			return ErrPathNotAllowed
+		}
 		for _, other := range r.Members {
 			if !p.Archived && !other.Archived && other.ID != p.ID && strings.EqualFold(other.Name, p.Name) {
 				return ErrRequestKey
@@ -161,6 +168,8 @@ func (t *TaskService) MemberCommand(ctx context.Context, c MemberCommand) (any, 
 		return nil, err
 	}
 	switch c.Action {
+	case "cli":
+		return t.cliGrant(ctx, c)
 	case "room.post", "room.list":
 		return t.localRoom(ctx, c, r)
 	case "list":
@@ -178,7 +187,15 @@ func (t *TaskService) MemberCommand(ctx context.Context, c MemberCommand) (any, 
 				return nil, err
 			}
 		}
-		return map[string]any{"roster": r, "current": current, "core_id": t.CoreID(), "latest": latest}, nil
+		grants, e := mentionGrants(ctx, db)
+		if e != nil {
+			return nil, e
+		}
+		kinds := []string{}
+		for _, g := range grants {
+			kinds = append(kinds, g.Kind)
+		}
+		return map[string]any{"external": kinds, "roster": r, "current": current, "core_id": t.CoreID(), "latest": latest}, nil
 	case "save", "enable":
 		if c.Digest == "" {
 			if err := r.apply(c, t.Config()); err != nil {

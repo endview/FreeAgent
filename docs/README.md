@@ -1,8 +1,8 @@
 # FreeAgent 使用指南
 
-[返回首页](../README.md) · [下载便携包](https://github.com/endview/FreeAgent/releases/tag/v9.2.0-dev.17) · [本版变化](https://github.com/endview/FreeAgent/blob/v9.2.0-dev.17/docs/RELEASE_NOTES_V9_2_0_DEV_17.md) · [常见问题](#常见问题)
+[返回首页](../README.md) · [下载便携包](https://github.com/endview/FreeAgent/releases/tag/v9.2.0-dev.19) · [本版变化](https://github.com/endview/FreeAgent/blob/v9.2.0-dev.19/docs/RELEASE_NOTES_V9_2_0_DEV_19.md) · [常见问题](#常见问题)
 
-以下操作以 **v9.2.0-dev.17 开发预览版**为准。在解压目录执行 `./bin/freeagent --version`（Windows 用 `.\bin\freeagent.exe --version`）可核对实际版本。
+以下操作以 **v9.2.0-dev.19 开发预览版**为准。在解压目录执行 `./bin/freeagent --version`（Windows 用 `.\bin\freeagent.exe --version`）可核对实际版本。
 
 ## 从一个任务开始
 
@@ -16,6 +16,7 @@
 | --- | --- | --- |
 | 让助手读文件、生成结果 | 在对话里添加附件，或授权工作区内的路径 | [附件与导出](ATTACHMENTS.md) · [文件工具](CONFIGURATION.md#file-tools) |
 | 管理多轮对话 | 选择对话、整理空间、查看本轮详情 | [会话与回收站](CONVERSATION_MANAGEMENT.md) · [上下文](CONTEXT_MANAGEMENT.md) · [记忆](MEMORY.md) |
+| 在当前对话请人协作 | [输入 @ 选择成员、分工、接力或转入房间](MULTI_CORE_GUIDE.zh-CN.md#主对话协作) |
 | 请多个助手评审同一份资料 | 讨论室中点名。**整个房间都能看到消息与资料** | [开通讨论室与点名](MULTI_CORE_GUIDE.zh-CN.md#讨论室) |
 | 单独核对另一个 Core 的文件 | 在本地对话点「委派核对」，预览要发出的内容 | [三个 Core 实操](MULTI_CORE_GUIDE.zh-CN.md#三-core-实操) · [同机 CLI](MULTI_CORE_LOCAL.md) |
 | 从聊天软件或浏览器使用 | 渠道连接和公网登录分别配置 | [渠道](CHANNELS.md) · [投递授权](REPLY_DELIVERY.md) · [服务器部署](SERVER_DEPLOYMENT.md) · [公网 Web](PUBLIC_WEB.md) |

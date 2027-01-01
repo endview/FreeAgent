@@ -62,6 +62,7 @@ func (p AttachmentPolicy) validate() error {
 }
 
 type AttachmentRef struct {
+	InputModel  string `json:"input_model,omitempty"`
 	Unavailable bool   `json:"unavailable,omitempty"`
 	ID          string `json:"id"`
 	SHA256      string `json:"sha256"`
@@ -314,6 +315,16 @@ func (tasks *TaskService) createAttachment(ctx context.Context, chat, name strin
 		return AttachmentRef{}, errors.New("harness: attachment exceeds the file or storage limit")
 	}
 	ref, err := detectAttachment(file, name, size, p, source == "upload")
+	if model, ok := ctx.Value(deepSeekUploadKey{}).(string); ok && model != "" && source == "upload" && p.Text {
+		if err == nil && strings.HasPrefix(ref.MIME, "image/") && !tasks.Config().Models[model].Capabilities.Vision.Enabled {
+			// A non-vision selection can use text extraction on a validated image.
+			ref.InputModel = model
+		} else if err != nil {
+			if media := deepSeekMedia(file, name, size); media != "" {
+				ref, err = AttachmentRef{Name: attachmentName(name), Bytes: size, MIME: media, InputModel: model}, nil
+			}
+		}
+	}
 	if err != nil {
 		return AttachmentRef{}, err
 	}
@@ -339,7 +350,7 @@ func (tasks *TaskService) createAttachment(ctx context.Context, chat, name strin
 		err := store.db.QueryRowContext(ctx, `SELECT value FROM fa.meta WHERE key LIKE 'attachment/%' AND (document #>> '{conversation}')=$1 AND (document #>> '{principal}')=$2 AND (document #>> '{request}')=$3 AND (document #>> '{ref,source}')='upload' LIMIT 1`, chat, attachmentIdentity(ctx), request).Scan(&existing)
 		if err == nil {
 			var previous attachmentRecord
-			if json.Unmarshal([]byte(existing), &previous) != nil || previous.Deleted || previous.Ref.SHA256 != ref.SHA256 || previous.Ref.Name != ref.Name || previous.Ref.Bytes != ref.Bytes {
+			if json.Unmarshal([]byte(existing), &previous) != nil || previous.Deleted || previous.Ref.SHA256 != ref.SHA256 || previous.Ref.Name != ref.Name || previous.Ref.Bytes != ref.Bytes || previous.Ref.InputModel != ref.InputModel {
 				return AttachmentRef{}, ErrRequestKey
 			}
 			if _, err := readAttachmentBlob(store.dataDir, previous.Ref); err != nil {

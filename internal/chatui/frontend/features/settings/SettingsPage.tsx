@@ -28,6 +28,9 @@ import AdvancedSettings from "./AdvancedSettings";
 import DeliverySettings from "./DeliverySettings";
 import ManagementPage from "@/features/conversations/Management";
 import { settingsGroups as groups } from "./navigation";
+import { MemberPanel } from "../conversations/MemberPanel";
+import { remote } from "@/lib/api/client";
+import { Boxes } from "lucide-react";
 import type { ViewPreferences } from "@/lib/platform";
 const scopeLabels: Record<string, string> = {
   general: "当前客户端",
@@ -68,6 +71,7 @@ export default function SettingsPage({
   initialSelected,
   onOpenChat,
   onCoreRequests,
+  onCluster,openMemberChat,
   onReturnChat,
 }: {
   section: string;
@@ -80,6 +84,8 @@ export default function SettingsPage({
   initialSelected: string;
   onOpenChat: (id: string) => void;
   onCoreRequests: () => void;
+  onCluster:()=>void;
+  openMemberChat:(id:string)=>Promise<void>;
   onReturnChat: () => void;
 }) {
   // The old spaces URL remains a direct link to its existing settings form.
@@ -228,7 +234,9 @@ export default function SettingsPage({
               </section>
             );
           })}
-          {!visibleGroups.length && (
+          {!remote && "管理成员".includes(query.trim()) && <div className="settings-group-items"><MemberPanel chat="" openChat={openMemberChat} settings/></div>}
+          {"集群 多 Core 协作邮箱 配对".toLowerCase().includes(query.trim().toLowerCase()) && <button type="button" className="settings-nav-item" onClick={onCluster}><Boxes size={17}/><span>集群</span></button>}
+          {!visibleGroups.length && !"管理成员 集群 多 Core 协作邮箱 配对".toLowerCase().includes(query.trim().toLowerCase()) && (
             <p className="form-hint">没有匹配的设置。</p>
           )}
         </div>

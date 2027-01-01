@@ -95,6 +95,11 @@ func (client *ResponsesClient) Generate(ctx context.Context, request ModelReques
 		search = *request.WebSearch
 	}
 	search = search && !request.DenyOperations && (request.Purpose == "" || request.Purpose == "chat")
+	cleanup, err := prepareDeepSeekInputs(ctx, &request, client.baseURL, client.model, client.key, client.client)
+	defer cleanup()
+	if err != nil {
+		return ModelResponse{}, err
+	}
 	wire, err := responsesRequestForEndpoint(request, client.model, client.caps, search, client.baseURL)
 	if err != nil {
 		return ModelResponse{}, err
@@ -322,8 +327,11 @@ func responsesInputFromMessages(messages []ModelMessage) (string, []json.RawMess
 		switch message.Role {
 		case "system", "user", "assistant":
 			item := map[string]any{"type": "message", "role": message.Role, "content": message.Content}
-			if len(message.Images) != 0 {
+			if len(message.Images) != 0 || len(message.documentIDs) != 0 {
 				blocks := []map[string]any{{"type": "input_text", "text": message.Content}}
+				for _, id := range message.documentIDs {
+					blocks = append(blocks, map[string]any{"type": "input_file", "file_id": id})
+				}
 				for _, im := range message.Images {
 					blocks = append(blocks, map[string]any{"type": "input_image", "image_url": imageDataURL(im)})
 				}

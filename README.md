@@ -7,7 +7,7 @@
 <p align="center"><strong>在一个对话里读文件、查资料、写报告。需要第二份意见时，让两位助手并行核对。</strong></p>
 
 <p align="center">
-  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.2.0-dev.17"><img src="docs/showcase/preview.svg" alt="FreeAgent v9.2.0-dev.17"></a>
+  <a href="https://github.com/endview/FreeAgent/releases/tag/v9.2.0-dev.19"><img src="docs/showcase/preview.svg" alt="FreeAgent v9.2.0-dev.19"></a>
   <a href="https://github.com/endview/FreeAgent/releases"><img src="docs/showcase/platforms.svg" alt="Windows x64, Linux x64"></a>
   <a href="LICENSE"><img src="docs/showcase/license.svg" alt="AGPL-3.0-only"></a>
 </p>
@@ -39,7 +39,7 @@
 
 受信本机入口。每位 Agent 都可以有自己的职责、模型和对话，使用同一个 Core 的运行服务。换助手不用重启，也不需要再部署一套数据库。
 
-在默认助手的本地普通对话中打开「本 Core 成员」，新建两位成员：代码工程师核对逻辑，测试工程师寻找遗漏的测试条件。手动开启「多 Agent 协作」后，选择两位成员，输入共同材料。
+在本机「设置 → 管理成员」新建代码工程师和测试工程师，开启「多 Agent 协作」。回到主对话输入 `@`，从菜单依次选中两位成员，再写共同任务。也可以在两个标签后分别写任务。
 
 <p align="center"><img src="docs/showcase/members.png" alt="本 Core 成员 · 界面节选，成员名为展示示例。"></p>
 <p align="center"><em>本 Core 成员 · 界面节选，成员名为展示示例。</em></p>
@@ -50,7 +50,7 @@
 已有测试：99 元收运费；101 元免运费。
 ```
 
-点「确认只读分工」。下面是核对方向示例，完成后可点「汇总结果」。
+核对输入框上方的分工再发送。下面是核对方向示例，完成后可点「汇总已有结果」。
 
 | 成员 | 核对重点 |
 | --- | --- |
@@ -66,7 +66,7 @@
 让代码工程师查逻辑，让测试工程师看测试
 ```
 
-自动识别限明确的双人只读句式。涉及文件时，先给成员设置允许读取的工作区子目录；留空时禁用文件工具。
+识别到明确的双人只读句式后，先生成可编辑草稿，确认发送才会执行。手打或粘贴的 `@姓名` 只是文字。涉及文件时先设置允许访问的工作区子目录，留空时禁用文件工具。
 
 </details>
 
@@ -100,7 +100,7 @@ Agent 是负责工作的助手，Core 是它们共用的运行环境。一个 Co
 <details>
 <summary>本 Core 讨论和跨 Core 委派的区别</summary>
 
-“本 Core 讨论”只邀请当前 Core 的成员。未设默认回复成员时，不点名只保存发言，房间回复不继承个人文件工具。跨 Core 委派需另行配对和开启接单，回执不自动触发模型。上述成员管理与自然语言委派不向公网或聊天渠道开放。
+本地房间未设默认回复成员时，不点名只保存发言，房间回复不继承个人文件工具。跨 Core 委派需另行配对和开启接单，回执不自动触发模型。本机授权管理在设置中；Web 点名不改变聊天渠道的权限。[主对话协作手册](docs/MULTI_CORE_GUIDE.zh-CN.md#主对话协作)
 
 </details>
 
@@ -108,7 +108,7 @@ Agent 是负责工作的助手，Core 是它们共用的运行环境。一个 Co
 
 ## 下载与升级
 
-[Windows x64](https://github.com/endview/FreeAgent/releases/download/v9.2.0-dev.17/FreeAgent-v9.2.0-dev.17-windows-amd64-portable.zip) · [Linux x64](https://github.com/endview/FreeAgent/releases/download/v9.2.0-dev.17/FreeAgent-v9.2.0-dev.17-linux-amd64-portable.tar.gz) · [查看源码](https://github.com/endview/FreeAgent/tree/v9.2.0-dev.17) · [发布记录](https://github.com/endview/FreeAgent/releases)
+[Windows x64](https://github.com/endview/FreeAgent/releases/download/v9.2.0-dev.19/FreeAgent-v9.2.0-dev.19-windows-amd64-portable.zip) · [Linux x64](https://github.com/endview/FreeAgent/releases/download/v9.2.0-dev.19/FreeAgent-v9.2.0-dev.19-linux-amd64-portable.tar.gz) · [查看源码](https://github.com/endview/FreeAgent/tree/v9.2.0-dev.19) · [发布记录](https://github.com/endview/FreeAgent/releases)
 
 便携包未签名，下载后请核对发布页的 `SHA256SUMS.txt`。
 

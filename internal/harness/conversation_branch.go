@@ -227,80 +227,11 @@ func (tasks *TaskService) BranchConversation(ctx context.Context, chat string, c
 	if _, err := tx.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES($1,$2)`, capabilityMetaPrefix+result.Conversation.ID, string(mustJSON(selection.normalize()))); err != nil {
 		return result, err
 	}
-	var root *os.Root
-	var published []string
-	defer func() {
-		if root != nil {
-			if returnErr != nil {
-				for _, id := range published {
-					_ = root.Chmod(id, 0600)
-					_ = root.Remove(id)
-				}
-			}
-			root.Close()
-		}
-	}()
-	cache := map[string]AttachmentRef{}
-	var used int64
-	var files int
-	if err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(CAST(((document #>> '{ref,bytes}')::bigint) AS INTEGER)),0),count(*) FROM fa.meta WHERE key LIKE 'attachment/%' AND coalesce(((document #>> '{deleted}')::boolean),false)=false`).Scan(&used, &files); err != nil {
+	copyRefs, cleanup, err := attachmentCopier(ctx, tx, store, config, chat, source.SpaceID, space.Source, result.Conversation.ID, command.RequestKey)
+	if err != nil {
 		return result, err
 	}
-	copyRefs := func(refs []AttachmentRef) ([]AttachmentRef, error) {
-		copied := make([]AttachmentRef, 0, len(refs))
-		for _, ref := range refs {
-			if saved, ok := cache[ref.ID]; ok {
-				copied = append(copied, saved)
-				continue
-			}
-			r, err := loadAttachment(ctx, tx, ref.ID)
-			if err != nil || r.Deleted || !r.Committed || r.Conversation != chat || r.Space != source.SpaceID || !sameAttachmentPayload(r.Ref, ref) || space.Source != SpaceSourceLocal && !ref.Public {
-				return nil, ErrAttachment
-			}
-			raw, err := readAttachmentBlob(store.dataDir, ref)
-			if err != nil {
-				return nil, err
-			}
-			used += int64(len(raw))
-			files++
-			if used > config.Attachments.effective().QuotaBytes || files > 10000 {
-				return nil, ErrAttachment
-			}
-			if root == nil {
-				root, err = attachmentRoot(store.dataDir, true)
-				if err != nil {
-					return nil, err
-				}
-			}
-			old := ref.ID
-			ref.ID = newID()
-			ref.Unavailable = false
-			file, err := root.OpenFile(ref.ID, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-			if err != nil {
-				return nil, err
-			}
-			published = append(published, ref.ID)
-			_, writeErr := file.Write(raw)
-			err = errors.Join(writeErr, file.Sync(), file.Chmod(0400), file.Close())
-			if err != nil {
-				return nil, err
-			}
-			r.Ref = ref
-			r.Conversation = result.Conversation.ID
-			r.Principal = attachmentIdentity(ctx)
-			r.Request = "branch:" + command.RequestKey
-			r.ExportSource = ""
-			r.ExportSelected = false
-			r.ExportKeepVersion = false
-			r.Created = nowText()
-			if _, err := tx.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES($1,$2)`, attachmentPrefix+ref.ID, string(mustJSON(r))); err != nil {
-				return nil, err
-			}
-			cache[old] = ref
-			copied = append(copied, ref)
-		}
-		return copied, nil
-	}
+	defer func() { cleanup(returnErr != nil) }()
 	for _, m := range messages {
 		m.ContextSource = nil
 		if m.Readback != nil {
@@ -340,4 +271,82 @@ func (tasks *TaskService) BranchConversation(ctx context.Context, chat string, c
 		return result, fmt.Errorf("branch commit unconfirmed; inspect the same request key before retrying: %w", err)
 	}
 	return result, nil
+}
+
+func attachmentCopier(ctx context.Context, tx *sql.Tx, store *Store, config Config, chat, sourceID, kind, target, key string) (func([]AttachmentRef) ([]AttachmentRef, error), func(bool), error) {
+	var root *os.Root
+	var published []string
+	cleanup := func(failed bool) {
+		if root != nil {
+			if failed {
+				for _, id := range published {
+					_ = root.Chmod(id, 0600)
+					_ = root.Remove(id)
+				}
+			}
+			root.Close()
+		}
+	}
+	cache := map[string]AttachmentRef{}
+	var used int64
+	var files int
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(sum(CAST(((document #>> '{ref,bytes}')::bigint) AS INTEGER)),0),count(*) FROM fa.meta WHERE key LIKE 'attachment/%' AND coalesce(((document #>> '{deleted}')::boolean),false)=false`).Scan(&used, &files); err != nil {
+		return nil, nil, err
+	}
+	copyRefs := func(refs []AttachmentRef) ([]AttachmentRef, error) {
+		copied := make([]AttachmentRef, 0, len(refs))
+		for _, ref := range refs {
+			if saved, ok := cache[ref.ID]; ok {
+				copied = append(copied, saved)
+				continue
+			}
+			r, err := loadAttachment(ctx, tx, ref.ID)
+			if err != nil || r.Deleted || !r.Committed || r.Conversation != chat || r.Space != sourceID || !sameAttachmentPayload(r.Ref, ref) || kind != SpaceSourceLocal && !ref.Public {
+				return nil, ErrAttachment
+			}
+			raw, err := readAttachmentBlob(store.dataDir, ref)
+			if err != nil {
+				return nil, err
+			}
+			used += int64(len(raw))
+			files++
+			if used > config.Attachments.effective().QuotaBytes || files > 10000 {
+				return nil, ErrAttachment
+			}
+			if root == nil {
+				root, err = attachmentRoot(store.dataDir, true)
+				if err != nil {
+					return nil, err
+				}
+			}
+			old := ref.ID
+			ref.ID = newID()
+			ref.Unavailable = false
+			file, err := root.OpenFile(ref.ID, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			if err != nil {
+				return nil, err
+			}
+			published = append(published, ref.ID)
+			_, writeErr := file.Write(raw)
+			err = errors.Join(writeErr, file.Sync(), file.Chmod(0400), file.Close())
+			if err != nil {
+				return nil, err
+			}
+			r.Ref = ref
+			r.Conversation = target
+			r.Principal = attachmentIdentity(ctx)
+			r.Request = "branch:" + key
+			r.ExportSource = ""
+			r.ExportSelected = false
+			r.ExportKeepVersion = false
+			r.Created = nowText()
+			if _, err := tx.ExecContext(ctx, `INSERT INTO fa.meta(key,value) VALUES($1,$2)`, attachmentPrefix+ref.ID, string(mustJSON(r))); err != nil {
+				return nil, err
+			}
+			cache[old] = ref
+			copied = append(copied, ref)
+		}
+		return copied, nil
+	}
+	return copyRefs, cleanup, nil
 }

@@ -106,17 +106,16 @@ func TestMemberAutoRouting(t *testing.T) {
 		r = changeMember(t, a, MemberCommand{Action: "save", Revision: r.Revision, Member: MemberProfile{Name: name, Role: name}})
 	}
 	prompt := "让 dd 查逻辑，让 verify 看测试"
-	if _, e = a.SubmitInteractive(ctx, chat.ID, "off", prompt, RunOptions{}); !errors.Is(e, ErrCollaborationDisabled) || n.Load() != 0 {
-		t.Fatal("off", e)
+	if got := namedClauses(prompt); got != [2]string{"dd", "verify"} {
+		t.Fatal(got)
+	}
+	if got := namedClauses("@dd 查逻辑，@verify 看测试"); got[0] != "" {
+		t.Fatal(got)
 	}
 	changeMember(t, a, MemberCommand{Action: "enable", Revision: r.Revision, Enabled: true})
-	if _, e = a.SubmitInteractive(ctx, chat.ID, "plain", "普通对话", RunOptions{}); e != nil || n.Load() != 1 {
-		t.Fatal("extra planner", e, n.Load())
-	}
-	for range 2 {
-		v, e := a.SubmitInteractive(ctx, chat.ID, "pair", prompt, RunOptions{})
-		if e != nil || v.Run.RequestKey != "pair" || n.Load() != 3 {
-			t.Fatal("parallel review", e, n.Load())
+	for i, text := range []string{"普通对话", prompt, "@dd 查逻辑，@verify 看测试"} {
+		if _, e = a.SubmitInteractive(ctx, chat.ID, newID(), text, RunOptions{}); e != nil || int(n.Load()) != i+1 {
+			t.Fatal("plain text dispatched a member", e, n.Load())
 		}
 	}
 }

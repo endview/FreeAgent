@@ -11,11 +11,19 @@ export function markProviderSecret(present: boolean) {
   pendingSecret = present;
 }
 export function allowProviderExit() {
-  return !pendingSecret || window.confirm("离开后未保存的 Provider 密钥会清空。继续离开？");
+  return (
+    !pendingSecret ||
+    window.confirm("离开后未保存的 Provider 密钥会清空。继续离开？")
+  );
 }
 export function hasPendingWork() {
-  return pendingSecret || [...forms.keys()].some(hasFormDraft) ||
-    [...messages.values()].some(text => text.trim()) || [...attachments.values()].some(files => files.length) || requests.size > 0;
+  return (
+    pendingSecret ||
+    [...forms.keys()].some(hasFormDraft) ||
+    [...messages.values()].some((text) => text.trim()) ||
+    [...attachments.values()].some((files) => files.length) ||
+    requests.size > 0
+  );
 }
 const formBaselines = new Map<string, string>();
 const guardedForms = new Set<string>();
@@ -46,6 +54,34 @@ function formsChanged() {
   }
   formListeners.forEach((listener) => listener());
 }
+export type MentionTag = {
+  start: number;
+  id: string;
+  name: string;
+  revision: number;
+  model: string;
+  excludeFiles?: boolean;
+ nativeSearch?:boolean;
+ canImage?:boolean;
+ image?:boolean;
+ redo?:string;
+  after?: string;
+  history?: string;
+};
+export type MentionQuote = { key: string; name: string; raw: string };
+const quotes = new Map<string, MentionQuote>();
+export function mentionQuote(chat: string) {
+  return quotes.get(chat);
+}
+export function saveMentionQuote(chat: string, q?: MentionQuote) {
+  if (q) quotes.set(chat, q);
+  else quotes.delete(chat);
+  schedule();
+}
+const tags = new Map<string, MentionTag[]>();
+export function mentionTags(chat: string) {
+  return tags.get(chat) || [];
+}
 const messages = new Map<string, string>();
 const requests = new Map<string, PendingSend>();
 const attachments = new Map<string, Attachment[]>();
@@ -54,7 +90,9 @@ export interface PendingSend {
   request_key: string;
   prompt: string;
   attachments: string[];
-  kind: "submit" | "queue";
+  kind: "submit" | "queue" | "mention";
+  mention?: Record<string, unknown>;
+  temporary?: boolean;
   permission: Permission;
   confirm_full_access: boolean;
   capabilities: CapabilitySelection;
@@ -69,6 +107,8 @@ function persist() {
   if (!scope || !storage) return;
   const text = JSON.stringify({
     messages: [...messages].slice(-100),
+    tags: [...tags].slice(-100),
+    quotes: [...quotes].slice(-100),
     requests: [...requests].slice(-100),
     attachments: [...attachments].slice(-100),
     branches: [...branches].slice(-100),
@@ -95,6 +135,8 @@ export function configureDrafts(
   guardedForms.clear();
   formsChanged();
   messages.clear();
+  tags.clear();
+  quotes.clear();
   requests.clear();
   attachments.clear();
   branches.clear();
@@ -122,6 +164,32 @@ export function configureDrafts(
         typeof pair[1] === "string"
       )
         messages.set(pair[0], pair[1]);
+    for (const [chat, q] of parsed.quotes || []) {
+      if (
+        typeof chat === "string" &&
+        typeof q?.key === "string" &&
+        typeof q.name === "string" &&
+        typeof q.raw === "string"
+      )
+        quotes.set(chat, q);
+    }
+    for (const [chat, list] of parsed.tags || []) {
+      const text = messages.get(chat);
+      if (
+        text &&
+        Array.isArray(list) &&
+        list.every(
+          (t) =>
+            typeof t?.id === "string" &&
+            typeof t.name === "string" &&
+            Number.isSafeInteger(t.revision) &&
+            Number.isSafeInteger(t.start) &&
+            t.start >= 0 &&
+            text.startsWith("@" + t.name, t.start),
+        )
+      )
+        tags.set(chat, list);
+    }
     for (const pair of (parsed.attachments || []).slice(-100))
       if (
         Array.isArray(pair) &&
@@ -149,7 +217,9 @@ export function configureDrafts(
         typeof value.request_key === "string" &&
         typeof value.prompt === "string" &&
         Array.isArray(value.attachments) &&
-        (value.kind === "submit" || value.kind === "queue")
+        (value.kind === "submit" ||
+          value.kind === "queue" ||
+          value.kind === "mention")
       )
         requests.set(pair[0], value);
     }
@@ -177,7 +247,13 @@ export function clearFormDraft(id: string) {
 export function messageDraft(chat: string) {
   return messages.get(chat) || "";
 }
-export function saveMessageDraft(chat: string, value: string) {
+export function saveMessageDraft(
+  chat: string,
+  value: string,
+  selected: MentionTag[] = [],
+) {
+  if (value && selected.length) tags.set(chat, selected);
+  else tags.delete(chat);
   if (value) messages.set(chat, value);
   else messages.delete(chat);
   schedule();
@@ -212,6 +288,8 @@ export function clearBranchRequest(chat: string) {
   persist();
 }
 export function clearConversationDraft(chat: string) {
+  quotes.delete(chat);
+  tags.delete(chat);
   messages.delete(chat);
   requests.delete(chat);
   attachments.delete(chat);
@@ -244,6 +322,8 @@ export function clearDrafts() {
   guardedForms.clear();
   formsChanged();
   messages.clear();
+  tags.clear();
+  quotes.clear();
   requests.clear();
   attachments.clear();
   branches.clear();

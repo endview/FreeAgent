@@ -510,7 +510,6 @@ a {
   align-items: center;
 }
 .capabilities-button span {
-  display: inline !important;
   font-size: 12px;
 }
 .capability-popover {

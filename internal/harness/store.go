@@ -70,16 +70,17 @@ type Store struct {
 }
 
 type Conversation struct {
-	Restricted bool   `json:"restricted,omitempty"`
-	ID         string `json:"id"`
-	Title      string `json:"title"`
-	Workspace  string `json:"workspace"`
-	SpaceID    string `json:"space_id"`
-	CreatedAt  string `json:"created_at"`
-	UpdatedAt  string `json:"updated_at"`
-	ModelID    string `json:"model_id,omitempty"`
-	Pinned     bool   `json:"pinned"`
-	PinnedAt   string `json:"pinned_at,omitempty"`
+	Discussion *LocalDiscussion `json:"discussion,omitempty"`
+	Restricted bool             `json:"restricted,omitempty"`
+	ID         string           `json:"id"`
+	Title      string           `json:"title"`
+	Workspace  string           `json:"workspace"`
+	SpaceID    string           `json:"space_id"`
+	CreatedAt  string           `json:"created_at"`
+	UpdatedAt  string           `json:"updated_at"`
+	ModelID    string           `json:"model_id,omitempty"`
+	Pinned     bool             `json:"pinned"`
+	PinnedAt   string           `json:"pinned_at,omitempty"`
 }
 
 // Space is the shared organizational boundary for local and external
@@ -273,10 +274,14 @@ func (store *Store) GetConversation(ctx context.Context, id string) (Conversatio
 		return Conversation{}, err
 	}
 	var result Conversation
+	var discussion string
 	err := store.db.QueryRowContext(ctx,
-		`SELECT c.id, c.title, c.workspace, c.space_id, c.created_at, c.updated_at, coalesce(pin.value,'')
+		`SELECT c.id, c.title, c.workspace, c.space_id, c.created_at, c.updated_at, coalesce(pin.value,''),coalesce((SELECT value FROM fa.meta WHERE key='chat/discussion/'||c.id),'')
 		 FROM fa.conversations c LEFT JOIN fa.meta pin ON pin.key='chat/pin/'||c.id WHERE c.id=$1`, id,
-	).Scan(&result.ID, &result.Title, &result.Workspace, &result.SpaceID, &result.CreatedAt, &result.UpdatedAt, &result.PinnedAt)
+	).Scan(&result.ID, &result.Title, &result.Workspace, &result.SpaceID, &result.CreatedAt, &result.UpdatedAt, &result.PinnedAt, &discussion)
+	if err == nil && discussion != "" && json.Unmarshal([]byte(discussion), &result.Discussion) != nil {
+		return Conversation{}, ErrStoreFormat
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = fmt.Errorf("harness: session %q not found; use sessions to choose one, or omit --session to create one", id)
 	}

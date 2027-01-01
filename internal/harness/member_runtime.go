@@ -44,7 +44,7 @@ func (s *Service) checkMember() error {
 		return err
 	}
 	now, err := r.byID(p.ID)
-	if err != nil || now.Archived || now.Disabled || now.Directory != p.Directory {
+	if err != nil || now.Archived || now.Disabled || now.Directory != p.Directory || s.childBudget != nil && (!r.Enabled || now != *p) {
 		return ErrPermissionRevoked
 	}
 	return nil

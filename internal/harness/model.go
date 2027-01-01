@@ -8,6 +8,11 @@ import (
 )
 
 type ModelMessage struct {
+	Mention     bool         `json:"mention,omitempty"`
+	MemberReply *MemberReply `json:"member_reply,omitempty"`
+	// Dispatch-only media. Never persist file bytes, provider handles or transcripts.
+	mediaInputs []DeepSeekInput
+	documentIDs []string
 	// Generation metadata is presentation provenance, never model input authority.
 	ModelID          string            `json:",omitempty"`
 	ModelName        string            `json:",omitempty"`

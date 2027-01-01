@@ -41,39 +41,42 @@ type Event struct {
 }
 
 type Service struct {
+	discussion           *LocalDiscussion
 	member               *MemberProfile
 	selectedReference    bool
 	mailboxDelivery      *mailboxDelivery
 	controlProposalScope func(context.Context, Run, string, json.RawMessage) error
 	requestReferences    func(context.Context, Run) ([]ModelMessage, error)
 
-	extensionTrigger *ExtensionTrigger
-	analysisOnly     bool
-	roomTurn         *roomSourceTurn
-	roomWork         *roomWorkClient
-	analysisSource   json.RawMessage
-	reasoning        *ReasoningSelection
-	inputRequestID   string
-	retryWait        func(context.Context, time.Duration) error
-	verificationMode bool
-	childBudget      *ChildBudget
-	continuationOf   string
-	remoteEntry      *PublicEntry
-	approvalBinding  string
-	inputAttachments []AttachmentRef
-	commands         *commandSupervisor
-	Store            *Store
-	Model            ModelClient
-	ModelFor         ModelFactory
-	Tools            ToolRunner
-	toolManager      *ToolRuntimeManager
-	toolView         *RuntimeToolView
-	toolPolicy       ToolPolicy
-	Config           Config
-	Approve          ApprovalFunc
-	Emit             EventFunc
-	Refresh          func() (Config, error)
-	liveConfig       func() Config
+	extensionTrigger   *ExtensionTrigger
+	analysisOnly       bool
+	roomTurn           *roomSourceTurn
+	roomWork           *roomWorkClient
+	analysisSource     json.RawMessage
+	reasoning          *ReasoningSelection
+	inputRequestID     string
+	retryWait          func(context.Context, time.Duration) error
+	verificationMode   bool
+	childBudget        *ChildBudget
+	continuationOf     string
+	remoteEntry        *PublicEntry
+	approvalBinding    string
+	inputAttachments   []AttachmentRef
+	mentionAttachments []AttachmentRef
+	mentionParentChat  string
+	commands           *commandSupervisor
+	Store              *Store
+	Model              ModelClient
+	ModelFor           ModelFactory
+	Tools              ToolRunner
+	toolManager        *ToolRuntimeManager
+	toolView           *RuntimeToolView
+	toolPolicy         ToolPolicy
+	Config             Config
+	Approve            ApprovalFunc
+	Emit               EventFunc
+	Refresh            func() (Config, error)
+	liveConfig         func() Config
 	// Keys supplies the base URL recorded in each keyed model binding.
 	Keys *KeyStore
 	// A composition may hold the store's exclusive execution lease while
@@ -1405,6 +1408,9 @@ func (service *Service) executeToolWithContext(ctx, parent context.Context, run 
 	if service.roomWork != nil {
 		service.roomWork.approval(call, &prepared)
 	}
+	if service.member != nil && service.childBudget != nil && prepared.Effect == EffectModify {
+		prepared.userConfirmation = true
+	}
 	if service.needsApproval(prepared) || extensionAsk {
 		if service.mailboxDelivery != nil {
 			return service.Store.saveTool(ctx, run, attempt, call, ToolResult{IsError: true, Content: "未执行：该读取需要审批"})
@@ -1463,6 +1469,16 @@ func (service *Service) executeToolWithContext(ctx, parent context.Context, run 
 	}
 	if service.roomWork != nil {
 		if err := service.roomWork.authorize(ctx); err != nil {
+			return err
+		}
+	}
+	if prepared.Effect == EffectModify && prepared.executeTransaction == nil && workspaceAction(call.Name) {
+		release, err := service.workspaceWriter(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
+		if err = service.checkConfig(run); err != nil {
 			return err
 		}
 	}

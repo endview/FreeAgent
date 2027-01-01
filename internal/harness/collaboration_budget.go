@@ -357,6 +357,18 @@ func recoverCollaborationLeases(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	for _, record := range records {
+		// A mention coordinator has no model call to resume. Recover the replies
+		// atomically, including the crash window before the acceptance callback.
+		if record.Plan.MentionDigest != "" {
+			parent, e := scanRun(tx.QueryRowContext(ctx, `SELECT `+runColumns+` FROM fa.runs WHERE id=$1 AND status IN ('stopped','running','waiting_confirmation','abandoned') AND NOT EXISTS (SELECT 1 FROM fa.messages WHERE run_id=$1 AND body_json ? 'member_reply')`, record.ParentID))
+			if e == nil {
+				if _, e = finishMentionsTx(ctx, tx, parent, true); e != nil {
+					return e
+				}
+			} else if !errors.Is(e, sql.ErrNoRows) {
+				return e
+			}
+		}
 		if err := saveCollaboration(ctx, tx, record); err != nil {
 			return err
 		}

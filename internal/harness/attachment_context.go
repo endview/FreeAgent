@@ -73,12 +73,38 @@ func (service *Service) prepareAttachmentRequest(ctx context.Context, run Run, m
 			return request, err
 		}
 	}
+	// Only the original child instruction receives the exact parent grants.
+	sharedIndex := -1
+	if service.mentionParentChat != "" && len(service.mentionAttachments) > 0 && service.childBudget != nil && service.member != nil {
+		for i, m := range request.Messages {
+			if m.Role == "user" && m.Content == run.Prompt {
+				sharedIndex = i
+				request.Messages[i].Attachments = service.mentionAttachments
+				for _, ref := range service.mentionAttachments {
+					current[ref.ID] = true
+				}
+				break
+			}
+		}
+		if sharedIndex < 0 {
+			return request, ErrAttachment
+		}
+	}
 	count, total := 0, 0
 	// Pick newest images first. Older images retain a visible textual reference
 	// and emit an omission event; current input is rejected instead of truncated.
 	for i := len(request.Messages) - 1; i >= 0; i-- {
 		message := &request.Messages[i]
 		message.Images = nil
+		message.mediaInputs = nil
+		if message.Mention {
+			message.Attachments = nil
+			continue
+		}
+		owner := run.ConversationID
+		if i == sharedIndex {
+			owner = service.mentionParentChat
+		}
 		if len(message.Attachments) == 0 {
 			continue
 		}
@@ -95,13 +121,13 @@ func (service *Service) prepareAttachmentRequest(ctx context.Context, run Run, m
 				fmt.Fprintf(&text, "\n[Attachment %s was explicitly deleted and is unavailable.]\n", ref.Name)
 				continue
 			}
-			if err != nil || r.Deleted || !sameAttachmentPayload(r.Ref, ref) || ref.Public && !r.Ref.Public || r.Conversation != run.ConversationID || !r.Committed {
+			if err != nil || r.Deleted || !sameAttachmentPayload(r.Ref, ref) || ref.Public && !r.Ref.Public || r.Conversation != owner || !r.Committed {
 				return request, ErrAttachment
 			}
 			if preview && r.Request != run.ID {
 				return request, ErrAttachment
 			}
-			conversation, err := service.Store.GetConversation(ctx, run.ConversationID)
+			conversation, err := service.Store.GetConversation(ctx, owner)
 			if err != nil || conversation.SpaceID != r.Space {
 				return request, ErrAttachment
 			}
@@ -111,6 +137,27 @@ func (service *Service) prepareAttachmentRequest(ctx context.Context, run Run, m
 			}
 			fmt.Fprintf(&text, "\n[%s: %s; %s; SHA-256 %s]\n", label, ref.Name, ref.MIME, ref.SHA256)
 			if message.Role != "user" && !preview {
+				continue
+			}
+			if ref.InputModel != "" {
+				if !current[ref.ID] || request.Purpose != "" && request.Purpose != "chat" {
+					text.WriteString("[Prior attachment reference only; contents not resent.]\n")
+					continue
+				}
+				if ref.InputModel != request.ModelID || !deepSeekModel(model) || !service.attachmentPolicy().Text {
+					return request, fmt.Errorf("%w: 附件 %s 需要原 DeepSeek 模型，请重新选择模型或移除附件", ErrModelCapability, ref.Name)
+				}
+				raw, err := readAttachmentBlob(service.Store.dataDir, ref)
+				if err != nil {
+					return request, err
+				}
+				action := "document"
+				if strings.HasPrefix(ref.MIME, "audio/") {
+					action = "asr"
+				} else if strings.HasPrefix(ref.MIME, "image/") {
+					action = "ocr"
+				}
+				message.mediaInputs = append(message.mediaInputs, DeepSeekInput{Model: ref.InputModel, expectedProfile: model.Key, Action: action, Name: ref.Name, Data: raw})
 				continue
 			}
 			if strings.HasPrefix(ref.MIME, "text/plain") {
@@ -235,10 +282,13 @@ func checkVisionWire(raw []byte, caps ModelCapabilities) error {
 
 func (m openAIMessage) MarshalJSON() ([]byte, error) {
 	type plain openAIMessage
-	if len(m.Images) == 0 {
+	if len(m.Images) == 0 && len(m.documentIDs) == 0 {
 		return json.Marshal(plain(m))
 	}
 	blocks := []map[string]any{{"type": "text", "text": m.Content}}
+	for _, id := range m.documentIDs {
+		blocks = append(blocks, map[string]any{"type": "file", "file": map[string]string{"file_id": id}})
+	}
 	for _, im := range m.Images {
 		blocks = append(blocks, map[string]any{"type": "image_url", "image_url": map[string]string{"url": imageDataURL(im)}})
 	}

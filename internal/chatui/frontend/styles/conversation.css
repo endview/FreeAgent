@@ -205,6 +205,8 @@
 .composer-tools .choice > span:first-child,.scope-choice .choice > span:first-child {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .composer-tools .choice > span:last-child {flex:none}
 .composer-tools .capabilities-button {position:relative;white-space:nowrap;font-size:13px;border-radius:5px}
+.conversation-workbench .attachment-drafts > span > :is(svg, small, button) {flex:none}
+.conversation-workbench .attachment-drafts > span > small {color:var(--muted-foreground)}
 .composer-tools > button:not(.send-button):hover {color:var(--primary);background:var(--accent)}
 .override-dot {position:absolute;top:2px;right:1px;width:6px;height:6px;background:var(--primary);border-radius:50%}
 .conversation-workbench .composer-tools .send-button{width:36px;height:36px;border-radius:7px}
@@ -732,6 +734,10 @@
   }
   .conversation-workbench .composer-tools > button {
     min-height: 44px;
+  }
+  .conversation-workbench .composer-tools > button:not(.choice) {
+    flex: none;
+    justify-content: center;
   }
   .conversation-workbench .composer-tools .send-button {
     min-height: 44px;

@@ -133,9 +133,9 @@ export async function login(
   setCSRF(info.csrf || "");
   return info;
 }
-export async function upload(chat: string, file: File): Promise<unknown> {
+export async function upload(chat: string, file: File, inputModel?: string): Promise<unknown> {
   const response = await fetch(
-    `/api/attachments?conversation_id=${encodeURIComponent(chat)}&name=${encodeURIComponent(file.name)}&request_key=${crypto.randomUUID()}`,
+    `/api/attachments?conversation_id=${encodeURIComponent(chat)}&name=${encodeURIComponent(file.name)}&request_key=${crypto.randomUUID()}${inputModel ? `&input_model=${encodeURIComponent(inputModel)}` : ""}`,
     {
       method: "POST",
       headers: headers({ "Content-Type": "application/octet-stream" }, true),

@@ -175,9 +175,6 @@ func (tasks *TaskService) QueueForeground(ctx context.Context, chat, key, prompt
 	if options.Memory != nil || options.Collaboration != nil && options.Collaboration.Mode != "off" || isExplicitContinuation(prompt) {
 		return PendingInput{}, ErrActiveRun
 	}
-	if names := namedClauses(prompt); names[0] != "" && names[1] != "" && options.Capabilities == nil && options.ModelID == "" {
-		return PendingInput{}, ErrActiveRun
-	}
 	command := InputCommand{Action: "queue", RequestKey: key, Prompt: prompt, ModelID: options.ModelID, Attachments: options.Attachments, Reasoning: options.Reasoning, Capabilities: options.Capabilities, capacity: true}
 	return tasks.acceptInput(ctx, chat, command, options)
 }

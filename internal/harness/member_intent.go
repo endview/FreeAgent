@@ -2,14 +2,13 @@ package harness
 
 import (
 	"context"
-	"errors"
 	"regexp"
 	"strings"
 )
 
 // A conservative fast path: two explicit, independent read-only assignments.
 // No extra classifier or planner call on ordinary messages.
-var memberClause = regexp.MustCompile(`^(?:请)?(?:让\s*\x40?|\x40)([\p{L}\p{N}_-]{1,48}?)\s*(?:只读)?(核对|审查|评审|检查|分析|查找|查|看|找)([\p{L}\p{N}._/ -]{1,120})$`)
+var memberClause = regexp.MustCompile(`^(?:请)?让\s*([\p{L}\p{N}_-]{1,48}?)\s*(?:只读)?(核对|审查|评审|检查|分析|查找|查|看|找)([\p{L}\p{N}._/ -]{1,120})$`)
 var splitClauses = regexp.MustCompile(`[，,；;。\n]`)
 
 func namedClauses(prompt string) [2]string {
@@ -45,51 +44,31 @@ func namedClauses(prompt string) [2]string {
 	return names
 }
 
-func (t *TaskService) SubmitInteractive(ctx context.Context, chat, key, prompt string, options RunOptions) (RunResult, error) {
+func (t *TaskService) suggestMentions(ctx context.Context, chat, prompt string, r MemberRoster, core *Service) (any, error) {
 	names := namedClauses(prompt)
-	_, public := PublicEntryFrom(ctx)
-	if names[0] == "" || public || chat == "" || options.channel != nil || options.analysisOnly || options.inputKey != "" || options.roomTurn != nil || len(options.Attachments) > 0 || options.ModelID != "" || options.Memory != nil || options.Capabilities != nil {
-		return t.SubmitWithOptions(ctx, chat, key, prompt, options)
+	if names[0] == "" || !r.Enabled {
+		return nil, nil
 	}
-	r, err := roster(ctx, t.core.Store.db)
+	d, err := t.mentionDirectory(ctx, chat, r, core)
 	if err != nil {
-		return RunResult{}, err
+		return nil, err
 	}
-	targets := make([]string, 2)
-	for i, name := range names {
-		for _, p := range r.Members {
-			if !p.Archived && strings.EqualFold(p.Name, name) {
-				targets[i] = p.ID
+	var matches []mentionEntry
+	for _, name := range names {
+		for _, m := range d.Members {
+			if !m.External && m.Reason == "" && strings.EqualFold(name, m.Name) {
+				matches = append(matches, m)
 			}
 		}
 	}
-	if targets[0] == "" && targets[1] == "" {
-		return t.SubmitWithOptions(ctx, chat, key, prompt, options)
+	if len(matches) != 2 {
+		return nil, nil
 	}
-	if targets[0] == "" || targets[1] == "" {
-		return RunResult{}, errors.New("请核对第二位成员的名称，未派发任务")
-	}
-	if !r.Enabled {
-		return RunResult{}, ErrCollaborationDisabled
-	}
-	perm, e := t.SelectedPermission(ctx, chat)
-	perm.Mode = t.Config().effectiveSpaceMode(perm.Mode)
-	if e != nil || perm.Mode == PermissionNone || options.Permission != "" && options.Permission != perm.Mode {
-		return RunResult{}, ErrPermissionDenied
-	}
-	var parent Run
-	_, err = t.memberReview(ctx, MemberCommand{Action: "review", Conversation: chat, Request: key, Targets: targets, Prompt: prompt, Revision: r.Revision, accepted: func(run Run) {
-		parent = run
-		if options.Accepted != nil {
-			options.Accepted(run)
-		}
-	}}, r)
-	if parent.ID == "" {
-		return RunResult{}, err
-	}
-	saved, e := t.core.Store.GetRun(ctx, parent.ID)
-	if e != nil {
-		return RunResult{Run: parent}, e
-	}
-	return RunResult{Run: saved, Answer: saved.Output}, err
+	parts := splitClauses.Split(strings.TrimSpace(prompt), -1)
+	return map[string]any{"members": matches, "revision": r.Revision, "tasks": []string{strings.TrimSpace(strings.SplitN(parts[0], names[0], 2)[1]), strings.TrimSpace(strings.SplitN(parts[1], names[1], 2)[1])}}, nil
+}
+
+func (t *TaskService) SubmitInteractive(ctx context.Context, chat, key, prompt string, options RunOptions) (RunResult, error) {
+	// Only structured, confirmed tags may start a collaboration.
+	return t.SubmitWithOptions(ctx, chat, key, prompt, options)
 }

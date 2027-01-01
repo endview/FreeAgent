@@ -86,8 +86,10 @@ import { DeliveryPanel } from "./DeliveryPanel";
 import { UnresolvedPanel } from "./UnresolvedPanel";
 import { SourceAnalysis } from "./SourceAnalysis";
 import { MailboxPanel } from "./MailboxPanel";
-import { DeepSeekTools } from "./DeepSeekTools";
+import { RoomEditor } from "../instances/LocalDiscussions";
 import { MemberPanel } from "./MemberPanel";
+import { useMentions,MentionProgress,suggestMentions } from "./Mentions";
+import { mentionQuote, saveMentionQuote, mentionTags,type MentionTag } from "@/lib/drafts";
 import { StickerPanel } from "./StickerPanel";
 import { Capabilities } from "./Capabilities";
 import { SlashCommands, type SlashEntry } from "./SlashCommands";
@@ -265,6 +267,7 @@ const TurnView = memo(function TurnView({
   onRefresh,
   streams,
   onRestart,
+  onMember,
   onContext,
   onInspect,
   onChain,
@@ -275,6 +278,7 @@ const TurnView = memo(function TurnView({
   onRefresh: () => void;
   streams: Stream[];
   onRestart: (message: string, mode: string) => void;
+  onMember:(message:Turn["messages"][number],repeat:boolean)=>void;
   onContext: () => void;
   onInspect: () => void;
   onChain: () => void;
@@ -329,8 +333,10 @@ const TurnView = memo(function TurnView({
           onArtifact={onArtifact}
           run={turn.key}
           onRestart={onRestart}
+          onMember={onMember}
         />
       ))}
+      {turn.mention && <MentionProgress chat={chat} turn={turn} refresh={onRefresh}/>}
       {turn.activity.length > 0 && (
         <div className="tool-group">
           <button
@@ -601,6 +607,33 @@ export default function ConversationPage({
   const [following, setFollowing] = useState(true);
   const reader = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const mentions=useMentions(state.selected,draft,textarea,changeDraft);
+  const [temporary,setTemporary]=useState(false);
+  const [,refreshTags]=useState(0);
+  const [quote,setQuote]=useState(mentionQuote(state.selected))
+  const memberAction=useCallback(async(message:Turn["messages"][number],repeat:boolean)=>{
+    const source=message.member_reply
+    if(!source)return
+    const chat=state.selected
+    if(messageDraft(chat).trim()){notify("请先发送或清空当前草稿");return}
+    if(!repeat){
+      const selected={key:message.key,name:source.name,raw:message.raw.slice(0,180)}
+      saveMentionQuote(chat,selected)
+      setQuote(selected)
+      changeDraft("@")
+      mentions.trigger(0,1)
+      requestAnimationFrame(()=>textarea.current?.focus())
+      return
+    }
+    try{
+      const data=await api<{revision:number;members:{name:string;model:string;id:string;reason?:string}[]}>("chats/"+chat+"/mentions",{action:"directory"})
+      if(current().selected!==chat || messageDraft(chat).trim())return
+      const member=data.members.find(m=>m.id===source.id)
+      if(!member||member.reason)throw new Error(member?.reason||"原成员已不可用")
+      changeDraft("@"+member.name+" "+source.task,[{...member,start:0,revision:data.revision,redo:message.key}])
+      textarea.current?.focus()
+    }catch(e){report(e)}
+  },[state.selected,mentions.trigger])
   const fileInput = useRef<HTMLInputElement>(null);
   const [delegateChat, setDelegateChat] = useState("");
   const canDelegate = !remote && state.environment?.mailbox_paired &&
@@ -669,6 +702,8 @@ export default function ConversationPage({
     setContextOpen(false);
     setCapabilities({});
     setTurnSettings(undefined);
+    setQuote(mentionQuote(state.selected));
+    setTemporary(false);
     setModel(state.snapshot?.view.model_id || "");
     setModelDirty(false);
   }, [state.selected]);
@@ -680,6 +715,7 @@ export default function ConversationPage({
       earlyDraft.current = null;
     }
     setDraft(messageDraft(state.selected));
+    setQuote(mentionQuote(state.selected));
     setAttachments(attachmentDraft(state.selected));
   }, [state.selected, state.environment?.environment]);
   useEffect(() => {
@@ -733,11 +769,11 @@ export default function ConversationPage({
     observer.observe(content);
     return () => observer.disconnect();
   }, [following, state.selected]);
-  function changeDraft(value: string) {
+  function changeDraft(value: string,tags:MentionTag[]=[]) {
     if (!state.environment)
       earlyDraft.current = { chat: state.selected, text: value };
     setDraft(value);
-    saveMessageDraft(state.selected, value);
+    saveMessageDraft(state.selected, value,tags);
   }
   async function ensureChat(prompt: string): Promise<string> {
     if (!state.ready || (state.selected && !state.snapshot))
@@ -749,7 +785,7 @@ export default function ConversationPage({
         "附件对话",
       space_id: draftSpace,
     });
-    saveMessageDraft(chat.id, messageDraft(""));
+    saveMessageDraft(chat.id, messageDraft(""),mentionTags(""));
     await loadNavigation();
     await onOpenChat(chat.id);
     return chat.id;
@@ -896,7 +932,11 @@ export default function ConversationPage({
     }
   }
   async function send() {
-    const prompt = draft.trim();
+    const prompt = draft.trim() || attachmentPrompt;
+    if (mismatchedMedia) {
+      report(new Error("附件与当前模型不匹配，请切回原 DeepSeek 模型或移除附件。"));
+      return;
+    }
     if (
       !prompt ||
       (!runBusy && modelOptions.length === 0) ||
@@ -937,7 +977,7 @@ export default function ConversationPage({
       const existing = pendingSend(chat);
       if (existing) {
         let found = false;
-        if (existing.kind === "submit")
+        if (existing.kind !== "queue")
           found = (
             await api<{ found: boolean }>(
               `conversations/${encodeURIComponent(chat)}/requests/${encodeURIComponent(existing.request_key)}/status`,
@@ -964,11 +1004,47 @@ export default function ConversationPage({
             "上一条发送结果尚未核对，请恢复原文后用同一个请求键重试。",
           );
       }
+      let tagged=mentions.tags.length>0;
+      const room=state.snapshot?.view.conversation.discussion
+      let plan=mentions.plan
+      if(room && !tagged && !existing){
+        if(runBusy)throw new Error("请等待当前发言结束")
+        if(!room.default){
+          if(attachments.length)throw new Error("带附件时请点名接收成员")
+          await api("chats/"+chat+"/mentions",{action:"room.note",request_key:crypto.randomUUID(),prompt})
+          changeDraft("");await refresh();return
+        }
+        const directory=await api<{revision:number;members:{id:string;name:string;reason?:string}[]}>("chats/"+chat+"/mentions",{action:"directory"})
+        const member=directory.members.find(m=>m.id===room.default)
+        if(!member||member.reason)throw new Error(member?.reason||"默认成员不可用")
+        plan={parts:[{id:member.id,text:"@"+member.name},{text:" "+prompt}],background:"",revision:directory.revision,preview:[{id:member.id,text:prompt}]}
+        tagged=true
+      }
+      if(!existing && !tagged && !attachments.length && !runBusy && /^请?让/.test(prompt)){
+        const suggestion=await suggestMentions(chat,prompt)
+        if(suggestion && current().selected===chat && messageDraft(chat).trim()===prompt){
+          changeDraft(suggestion.text,suggestion.tags);
+          notify("已拟好分工，确认后发送");
+          return
+        }
+      }
+      if(tagged && runBusy)throw new Error("当前对话仍在执行，点名草稿已保留。");
+      const recipients=room?.default&&!mentions.tags.length&&attachments.length?[room.default]:attachments.length?mentions.tags.filter(t=>!t.id.startsWith("cli_") && !t.excludeFiles).map(t=>t.id):[]
+      if(tagged && attachments.length && !recipients.length)throw new Error("请选择接收附件的内置成员，或移除附件。");
+      if(tagged && mentions.tags.length>6)throw new Error("每轮最多分配 6 位成员。");
+      if(tagged && mentions.plan.preview.some(p=>!p.text))throw new Error("请补充每位成员的任务。");
+      if(tagged && mentions.tags.some(t=>t.revision!==mentions.plan.revision))throw new Error("成员列表已变化，请重新选择。");
+      if(quote && !tagged)throw new Error("请先选择接力成员，或取消引用。")
+      if(quote && mentions.tags.some(t=>t.id.startsWith("cli_")))throw new Error("此引用仅限内置成员。")
+      const external=mentions.tags.filter(t=>t.id.startsWith("cli_"))
+      if(!existing && external.length && !window.confirm("发送以下内容给外部助手，不发送文件或其他分工。\n"+external.map(t=>t.name+(t.image?"（生图）":t.nativeSearch?"（允许原生搜索）":"")+(t.history?"（含已授权文字历史）":"（仅本次）")+"："+[mentions.plan.background,mentions.plan.preview.find(p=>p.id===t.id)?.text].filter(Boolean).join("\n")).join("\n")))return
       const command: PendingSend = existing || {
-        request_key: crypto.randomUUID(),
+        request_key: (tagged?"mention-":"")+crypto.randomUUID(),
         prompt,
+        temporary,
+        ...(tagged?{mention:{...plan,images:external.filter(t=>t.image).map(t=>t.id),redo:mentions.tags.length===1?mentions.tags[0].redo:undefined,history:Object.fromEntries(external.filter(t=>t.history).map(t=>[t.id,t.history])),after:Object.fromEntries(mentions.tags.filter(t=>t.after).map(t=>[t.id,t.after])),attachments:attachments.map(a=>a.id),recipients,reference:quote?.key,external:external.map(t=>t.id)}}:{}),
         attachments: attachments.map((ref) => ref.id),
-        kind: runBusy ? "queue" : "submit",
+        kind: tagged?"mention":runBusy ? "queue" : "submit",
         permission,
         confirm_full_access: false,
         capabilities: {
@@ -1003,8 +1079,10 @@ export default function ConversationPage({
   }
   async function submitCommand(chat: string, command: PendingSend) {
     savePendingSend(chat, command);
-    const { kind, model: chosenModel, ...body } = command;
-    if (kind === "queue") {
+    const { kind, model: chosenModel,mention,temporary:once, ...body } = command;
+    if(kind==="mention"){
+      await api("chats/"+chat+"/mentions",{...mention,action:"send",request_key:body.request_key.slice(8),model:chosenModel})
+    }else if (kind === "queue") {
       if (
         chosenModel === "auto" ||
         (!chosenModel && current().snapshot?.view.model_id === "auto")
@@ -1028,8 +1106,8 @@ export default function ConversationPage({
         },
       });
     } else {
-      if (chosenModel) await api(`chats/${chat}/model`, { model: chosenModel });
-      const receipt=await api<{queued?:boolean}>(`chats/${chat}/submit`, body);
+      if (chosenModel && !once) await api(`chats/${chat}/model`, { model: chosenModel });
+      const receipt=await api<{queued?:boolean}>(`chats/${chat}/submit`, once && chosenModel?{...body,model_id:chosenModel}:body);
       if(receipt.queued) notify("已排队，正在等待空闲执行位");
     }
     consumeSentDraft(chat, command);
@@ -1037,6 +1115,9 @@ export default function ConversationPage({
       setDraft(messageDraft(chat));
       setAttachments(attachmentDraft(chat));
       setModelDirty(false);
+      setTemporary(false);
+      saveMentionQuote(chat);
+      setQuote(undefined);
       if (!messageDraft(chat)) {
         setReasoning("inherit");
         setTurnSettings(undefined);
@@ -1085,7 +1166,7 @@ export default function ConversationPage({
     try {
       const chat = await ensureChat(draft || "附件对话");
       for (const file of selectedFiles) {
-        const ref = (await upload(chat, file)) as Attachment;
+        const ref = (await upload(chat, file, deepSeek ? nextModel : undefined)) as Attachment;
         const values = [...attachmentDraft(chat), ref];
         saveAttachmentDraft(chat, values);
         if (current().selected === chat) setAttachments(values);
@@ -1294,6 +1375,7 @@ export default function ConversationPage({
       ]),
     ).values(),
   ];
+  const localDiscussion=state.snapshot?.view.conversation.discussion
   const inspected =
     turns.find((turn) => turn.key === inspectedRun) || turns.at(-1);
   const chain = turns.find((turn) => turn.key === chainRun);
@@ -1329,7 +1411,16 @@ export default function ConversationPage({
     state.environment?.default_model ||
     modelOptions[0]?.[0] ||
     "";
+  const deepSeek = state.environment?.models?.[nextModel]?.deepseek_tools;
+  const media = attachments.filter((ref) => ref.input_model);
+  const mismatchedMedia = media.some((ref) => !deepSeek || ref.input_model !== nextModel);
+  const audioOnly = media.length > 0 && attachments.every((ref) => ref.mime?.startsWith("audio/"));
+  const attachmentPrompt = !deepSeek || !attachments.length ? ""
+    : audioOnly ? "请转写这段语音，保留原文。"
+    : media.length ? "请阅读附件并总结要点。" : "请分析这些附件。";
   const workspace = state.environment?.workspace;
+  const artifactModel = artifact?.message?.model_id ||
+    turns.find((turn) => turn.key === artifact?.run)?.model_id;
   const workspaceName = workspace?.split(/[\\/]/).pop() || "工作区";
   return (
     <>
@@ -1389,6 +1480,8 @@ export default function ConversationPage({
               artifact.message?.key,
             ])}
             item={artifact}
+            speechModel={artifactModel && state.environment?.models?.[artifactModel]?.deepseek_tools
+              ? artifactModel : undefined}
             turn={turns.find((t) => t.key === artifact.run)}
             onClose={closeArtifact}
             onTrace={() => openChain(artifact.run)}
@@ -1487,6 +1580,7 @@ export default function ConversationPage({
                     streams={byRun.get(turn.key) || emptyStreams}
                     onRefresh={onRefresh}
                     onRestart={restart}
+                    onMember={memberAction}
                     onContext={() => setContextOpen(true)}
                     onInspect={() => inspect(turn.key)}
                     onArtifact={showArtifact}
@@ -1650,6 +1744,10 @@ export default function ConversationPage({
                         <span key={ref.id}>
                           <FileText size={14} />
                           {ref.name}
+                          {ref.input_model && !mismatchedMedia && (
+                            <small>{ref.mime?.startsWith("audio/") ? "语音转写" :
+                              !ref.mime?.startsWith("image/") && state.environment?.models[nextModel]?.model === "deepseek-flash" ? "图文解析" : "文字识别"}</small>
+                          )}
                           <button
                             aria-label={`移除 ${ref.name}`}
                             onClick={() => {
@@ -1666,7 +1764,20 @@ export default function ConversationPage({
                       ))}
                     </div>
                   )}
+                  {localDiscussion && <div className="local-room-line">
+                    <RoomEditor chat={state.selected} current={localDiscussion} openChat={async()=>{await refresh()}}/>
+                    <span>{localDiscussion.members.length} 人 · {localDiscussion.default?"默认成员回复":"仅点名回复"}</span>
+                  </div>}
+                  {quote && <div className="mention-plan"><div><strong>{quote.name}</strong><span>{quote.raw}</span><button type="button" onClick={()=>{setQuote(undefined);saveMentionQuote(state.selected)}}>取消引用</button></div></div>}
+                  {attachments.length>0 && mentions.tags.length>0 && <div className="mention-plan"><div>接收附件{mentions.tags.filter(t=>!t.id.startsWith("cli_")).map(t=><label key={t.id}><input type="checkbox" checked={!t.excludeFiles} onChange={e=>{
+                        changeDraft(draft,mentions.tags.map(tag=>tag===t?{...tag,excludeFiles:!e.target.checked}:tag))
+                        refreshTags(v=>v+1)
+                      }}/>{t.name}</label>)}</div></div>}
+                  {mentions.preview}
+                  {mentions.open && <div className="mention-anchor">{mentions.menu}{state.selected&&!localDiscussion&&<RoomEditor chat={state.selected} turns={turns} current={state.snapshot?.view.conversation.discussion} openChat={onOpenChat}/>}{!remote && <MemberPanel key={state.selected} chat={state.selected} openChat={onOpenChat} />}</div>}
                   <textarea
+                    aria-controls={mentions.open?"mention-options":undefined}
+                    aria-activedescendant={mentions.open && mentions.active?"member-"+mentions.active:undefined}
                     aria-label="消息"
                     ref={textarea}
                     rows={2}
@@ -1674,10 +1785,12 @@ export default function ConversationPage({
                     placeholder={
                       runBusy
                         ? "补充消息，先加入队列，也可转为引导…"
-                        : "说说接下来要做什么…"
+                        : attachmentPrompt || (localDiscussion?"发言或 @成员…":"说说接下来要做什么…")
                     }
-                    onChange={(event) => changeDraft(event.target.value)}
+                    {...mentions.events}
+                    onClick={mentions.close}
                     onKeyDown={(event) => {
+                      if(mentions.key(event))return;
                       if (
                         event.key === "Enter" &&
                         !event.shiftKey &&
@@ -1708,12 +1821,7 @@ export default function ConversationPage({
                     >
                       <Paperclip size={18} />
                     </button>
-                    {state.environment?.models?.[nextModel]?.deepseek_tools && (
-                      <DeepSeekTools key={JSON.stringify([state.selected, nextModel])} model={nextModel}
-                        flash={state.environment.models[nextModel].model === "deepseek-flash"} draft={draft}
-                        insert={(value) => changeDraft([draft, value].filter(Boolean).join("\n\n"))} />
-                    )}
-                    {!remote && <MemberPanel key={state.selected} chat={state.selected} openChat={onOpenChat} />}
+
                     {canDelegate && (
                       <button type="button" title="委派核对" aria-label="委派核对"
                         disabled={mutating} onClick={()=>setDelegateChat(state.selected)}>
@@ -1737,6 +1845,7 @@ export default function ConversationPage({
                         }}
                       />
                     )}
+                    {modelDirty && !mentions.tags.length && <button type="button" className="temporary-model" aria-pressed={temporary} onClick={()=>setTemporary(!temporary)}>仅本轮</button>}
                     <Capabilities
                       reasoningControl={
                         <ReasoningChoice
@@ -1790,7 +1899,7 @@ export default function ConversationPage({
                           title="加入队列"
                           className="send-button"
                           disabled={
-                            !draft.trim() ||
+                            (!draft.trim() && !attachmentPrompt) ||
                             mutating ||
                             !state.ready ||
                             (Boolean(state.selected) && !state.snapshot)
@@ -1820,7 +1929,7 @@ export default function ConversationPage({
                         }
                         className="send-button"
                         disabled={
-                          !draft.trim() ||
+                          (!draft.trim() && !attachmentPrompt) ||
                           mutating ||
                           !modelOptions.length ||
                           !state.ready ||
@@ -1888,7 +1997,11 @@ export default function ConversationPage({
                       <ArrowUpRight size={12} />
                     </button>
                   )}
-                  {attachments.length > 0 && !draft.trim() && (
+                  {mismatchedMedia ? (
+                    <span className="inline-warning">附件与当前模型不匹配</span>
+                  ) : media.length ? (
+                    <span>发送后由 DeepSeek 处理{!media.some((ref) => ref.mime?.startsWith("application/")) || state.environment?.models[nextModel]?.model !== "deepseek-flash" ? "" : " · 文档用后请求删除"}</span>
+                  ) : attachments.length > 0 && !draft.trim() && !deepSeek && (
                     <span>请补充你希望如何处理附件。</span>
                   )}
                   {(!state.ready || (state.selected && !state.snapshot)) && (

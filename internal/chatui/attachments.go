@@ -116,7 +116,16 @@ func (server *Server) attachmentsAPI(w http.ResponseWriter, r *http.Request) boo
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit+1)
 		defer r.Body.Close()
-		ref, err := server.tasks.UploadAttachmentRequest(r.Context(), chat, r.URL.Query().Get("name"), r.URL.Query().Get("request_key"), r.Body)
+		ctx := r.Context()
+		if model := r.URL.Query().Get("input_model"); model != "" {
+			var err error
+			ctx, err = server.tasks.DeepSeekUpload(ctx, model)
+			if err != nil {
+				server.writeError(w, 400, "attachment_model", "请核对当前 DeepSeek 模型和连接。")
+				return true
+			}
+		}
+		ref, err := server.tasks.UploadAttachmentRequest(ctx, chat, r.URL.Query().Get("name"), r.URL.Query().Get("request_key"), r.Body)
 		if err != nil {
 			server.writeError(w, http.StatusBadRequest, "attachment_input", err.Error())
 		} else {

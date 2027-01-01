@@ -557,6 +557,10 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		http.NotFound(writer, request)
 		return
 	}
+	if chat == "new" && parts[1] == "mentions" {
+		server.mentions(writer, request, "")
+		return
+	}
 	// Resolve workspace and Chat existence before every mutation.
 	if _, err := server.tasks.Chat(request.Context(), chat, ""); err != nil {
 		server.fail(writer, err)
@@ -717,8 +721,11 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		server.start(writer, chat, func(ctx context.Context) (harness.RunResult, error) {
 			return server.tasks.RunWorkflow(ctx, chat, body.RequestKey, body.Extension, body.Workflow, input)
 		})
+	case "mentions":
+		server.mentions(writer, request, chat)
 	case "submit":
 		var body struct {
+			ModelID           string                       `json:"model_id,omitempty"`
 			Reasoning         *harness.ReasoningSelection  `json:"reasoning,omitempty"`
 			Prompt            string                       `json:"prompt"`
 			RequestKey        string                       `json:"request_key"`
@@ -752,12 +759,13 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 				}
 			}
 		}
-		server.submitWithReceipt(writer, request, chat, body.RequestKey, body.Prompt, harness.RunOptions{Permission: body.Permission, ConfirmFullAccess: body.ConfirmFullAccess, Capabilities: body.Capabilities, Attachments: body.Attachments, Reasoning: body.Reasoning}, func(ctx context.Context, accepted func(harness.Run)) (harness.RunResult, error) {
+		server.submitWithReceipt(writer, request, chat, body.RequestKey, body.Prompt, harness.RunOptions{ModelID: body.ModelID, Permission: body.Permission, ConfirmFullAccess: body.ConfirmFullAccess, Capabilities: body.Capabilities, Attachments: body.Attachments, Reasoning: body.Reasoning}, func(ctx context.Context, accepted func(harness.Run)) (harness.RunResult, error) {
 			// Explicit member reviews do not enable the legacy planning model.
 			off := harness.DefaultCollaborationSettings()
 			off.Mode = "off"
 			return server.tasks.SubmitInteractive(ctx, chat, body.RequestKey, body.Prompt, harness.RunOptions{
 				Accepted:      accepted,
+				ModelID:       body.ModelID,
 				Collaboration: &off, Permission: body.Permission, ConfirmFullAccess: body.ConfirmFullAccess,
 				Capabilities: body.Capabilities, Attachments: body.Attachments, Reasoning: body.Reasoning,
 			})

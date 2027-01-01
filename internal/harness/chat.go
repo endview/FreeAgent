@@ -25,6 +25,7 @@ type ChatView struct {
 }
 
 type ChatTurn struct {
+	Mention         bool                  `json:"mention,omitempty"`
 	Trigger         *ExtensionTrigger     `json:"trigger,omitempty"`
 	Analysis        *SourceAnalysisOrigin `json:"analysis,omitempty"`
 	MessagesEarlier bool                  `json:"messages_has_earlier,omitempty"`
@@ -59,6 +60,7 @@ type ChatTurn struct {
 }
 
 type ChatMessage struct {
+	MemberReply *MemberReply    `json:"member_reply,omitempty"`
 	ModelID     string          `json:"model_id,omitempty"`
 	ModelName   string          `json:"model_name,omitempty"`
 	Attachments []AttachmentRef `json:"attachments,omitempty"`
@@ -225,6 +227,7 @@ func (tasks *TaskService) Chat(ctx context.Context, conversationID, before strin
 		runs = runs[:32]
 	}
 	slices.Reverse(runs)
+	var authors *MemberRoster
 	for _, run := range runs {
 		attempts, earlier, err := listChatAttempts(ctx, tx, run.ID)
 		if err != nil {
@@ -299,8 +302,11 @@ func (tasks *TaskService) Chat(ctx context.Context, conversationID, before strin
 				return ChatView{}, ErrStoreFormat
 			}
 			if message.Role == "user" || message.Role == "assistant" && message.Content != "" {
+				if message.Mention {
+					turn.Mention = true
+				}
 				text, truncated := chatText(message.Content)
-				turn.Messages = append(turn.Messages, ChatMessage{ModelID: message.ModelID, ModelName: message.ModelName, Key: strconv.FormatInt(id, 10), Role: message.Role, Raw: text, Truncated: truncated, Attachments: message.Attachments})
+				turn.Messages = append(turn.Messages, ChatMessage{MemberReply: message.MemberReply, ModelID: message.ModelID, ModelName: message.ModelName, Key: strconv.FormatInt(id, 10), Role: message.Role, Raw: text, Truncated: truncated, Attachments: message.Attachments})
 			}
 			if message.Role == "tool" {
 				turn.Attachments = append(turn.Attachments, message.Attachments...)
@@ -314,6 +320,26 @@ func (tasks *TaskService) Chat(ctx context.Context, conversationID, before strin
 			turn.MessagesEarlier = true
 		}
 		slices.Reverse(turn.Messages)
+		for _, item := range turn.Messages {
+			a := item.MemberReply
+			if a == nil {
+				continue
+			}
+			if authors == nil {
+				r, e := mentionRoster(ctx, tx)
+				if e != nil {
+					return ChatView{}, e
+				}
+				authors = &r
+			}
+			p, e := authors.byID(a.ID)
+			if e != nil || p.Archived {
+				a.Name = "已删除的成员（" + a.Name + "）"
+			} else {
+				a.Name = p.Name
+				a.Avatar = p.Avatar
+			}
+		}
 		slices.Reverse(turn.Attachments)
 		projectRefs := func(refs []AttachmentRef) {
 			for i := range refs {

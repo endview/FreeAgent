@@ -15,7 +15,9 @@ import (
 // Collaboration is an optional, local composition over the same task service.
 // Execution happens only inside Continue; it has no worker or background loop.
 type Collaboration struct {
+	pending      map[string]*mentionDecision
 	tasks        *TaskService
+	organizer    bool // parent conversation held without consuming an execution slot
 	mu           sync.Mutex
 	eventMu      sync.Mutex
 	active       map[string]context.CancelFunc
@@ -164,7 +166,7 @@ func insertCollaborationRun(ctx context.Context, tx *sql.Tx, workspace, title, r
 	return run, err
 }
 
-func insertPlannedRun(ctx context.Context, tx *sql.Tx, conversationID, request, prompt, snapshot string) (Run, error) {
+func insertPlannedRun(ctx context.Context, tx *sql.Tx, conversationID, request, prompt, snapshot string, mention ...*CollaborationPlan) (Run, error) {
 	run := Run{ID: newID(), ConversationID: conversationID, RequestKey: request, Prompt: prompt, ConfigJSON: snapshot, Status: "stopped", CreatedAt: nowText(), UpdatedAt: nowText()}
 	_, err := tx.ExecContext(ctx, `INSERT INTO fa.run_rows(`+runColumns+`) VALUES($1,$2,$3,$4,$5,'stopped','explicit collaboration continuation required',0,0,'',$6,$7,'')`,
 		run.ID, conversationID, request, prompt, snapshot, run.CreatedAt, run.UpdatedAt)
@@ -181,7 +183,17 @@ func insertPlannedRun(ctx context.Context, tx *sql.Tx, conversationID, request, 
 		}
 		return run, nil
 	}
-	return run, insertMessage(ctx, tx, run, ModelMessage{Role: "user", Content: prompt, Public: channelOriginFromJSON(snapshot) != nil})
+	input := ModelMessage{Role: "user", Content: prompt, Public: channelOriginFromJSON(snapshot) != nil}
+	if len(mention) > 0 && mention[0].MentionDigest != "" {
+		input.Mention = true
+		input.Attachments = mention[0].MentionFiles
+		if len(input.Attachments) > 0 {
+			if err = bindAttachments(ctx, tx, conversationID, run.ID, input.Attachments); err != nil {
+				return Run{}, err
+			}
+		}
+	}
+	return run, insertMessage(ctx, tx, run, input)
 }
 
 // Create records the entire authorized plan and its bounded child runs in one
@@ -196,6 +208,12 @@ func (collab *Collaboration) create(ctx context.Context, conversationID, request
 	}
 	if ctx == nil {
 		return "", errors.New("harness: context is required")
+	}
+	if (plan.MentionDigest != "") != collab.organizer || collab.organizer && !named || !collab.organizer && (len(plan.MentionFiles) > 0 || len(plan.FileRecipients) > 0) {
+		return "", ErrPermissionDenied
+	}
+	if collab.organizer {
+		core.ownsLease = true
 	}
 	if core.permission == nil {
 		if conversationID != "" {
@@ -227,7 +245,16 @@ func (collab *Collaboration) create(ctx context.Context, conversationID, request
 			return "", ErrPermissionDenied
 		}
 	}
-	if err := plan.validate(core); err != nil {
+	assignmentCore := core
+	if collab.organizer {
+		filtered := core.runCopy()
+		filtered.Tools, err = core.mentionTools(ctx, conversationID, "", mentionIntegrations(plan))
+		if err != nil {
+			return "", err
+		}
+		assignmentCore = &filtered
+	}
+	if err := plan.validate(assignmentCore); err != nil {
 		return "", err
 	}
 	if requestKey == "" {
@@ -303,7 +330,7 @@ func (collab *Collaboration) create(ctx context.Context, conversationID, request
 		if unfinished > 0 {
 			return "", ErrActiveRun
 		}
-		parent, err = insertPlannedRun(ctx, tx, conversationID, requestKey, plan.Objective, snapshot)
+		parent, err = insertPlannedRun(ctx, tx, conversationID, requestKey, plan.Objective, snapshot, &plan)
 	} else {
 		parent, err = insertCollaborationRun(ctx, tx, core.Config.Workspace, "Collaboration: "+plan.Objective[:min(len(plan.Objective), 60)], requestKey, plan.Objective, snapshot)
 	}
@@ -315,7 +342,7 @@ func (collab *Collaboration) create(ctx context.Context, conversationID, request
 		Revision: 1, InitialPlan: string(rawPlan)}
 	for _, spec := range plan.Children {
 		role := plan.Roles[spec.Role]
-		snapshot, prompt, err := assignmentSnapshot(core, spec, role, parent.ID, "")
+		snapshot, prompt, err := assignmentSnapshot(assignmentCore, spec, role, parent.ID, "")
 		if err != nil {
 			return "", err
 		}
@@ -443,6 +470,9 @@ func (collab *Collaboration) Control(ctx context.Context, parentID, childName, a
 		core, err := collab.core()
 		if err != nil {
 			return err
+		}
+		if collab.organizer {
+			return nil
 		}
 		if release, err := core.acquireParent(ctx, parentID); err == nil {
 			defer release()
@@ -590,6 +620,9 @@ func (collab *Collaboration) Continue(ctx context.Context, parentID string) (rep
 	record, err := loadCollaboration(parentCtx, core.Store.db, parentID)
 	if err != nil {
 		return report, err
+	}
+	if record.Plan.MentionDigest != "" {
+		return report, ErrControlledRun
 	}
 	parent, err := core.Store.GetRun(parentCtx, parentID)
 	if err != nil {

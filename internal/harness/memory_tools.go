@@ -65,6 +65,7 @@ func (service *Service) runtimeTools(runID, attemptID string) (result ToolRunner
 			base = runtime.Acquire().ForCapabilities(*service.capabilities)
 		}
 	}
+	base = service.deepSeekChat(base, runID)
 	base = attachmentExportTools{base: base, service: service, runID: runID}
 	base = commandInvocationTools{base: base, inv: commandInvocation{service, runID, attemptID}}
 	base = service.extensionToolRunner(base, runID)

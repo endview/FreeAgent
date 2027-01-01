@@ -29,6 +29,7 @@ type executionGate struct {
 	modelActive    int
 	providerActive map[string]int
 	modelQueue     []*modelWaiter
+	memberQueue    []*memberWaiter
 }
 
 func (gate *executionGate) TryLock() bool {
@@ -82,6 +83,7 @@ func (tasks *TaskService) ReserveForeground(ctx context.Context, chat string) (c
 		g.mu.Lock()
 		if g.reserved[chat] == r {
 			delete(g.reserved, chat)
+			g.wakeMembers()
 		}
 		g.mu.Unlock()
 	}, nil
@@ -108,7 +110,9 @@ func (gate *executionGate) acquireReserved(chat string, execution bool, lease *r
 	}
 	gate.chats[chat] = execution
 	var once sync.Once
-	return func() { once.Do(func() { gate.mu.Lock(); delete(gate.chats, chat); gate.mu.Unlock() }) }, nil
+	return func() {
+		once.Do(func() { gate.mu.Lock(); delete(gate.chats, chat); gate.wakeMembers(); gate.mu.Unlock() })
+	}, nil
 }
 
 func (service *Service) acquireConversation(chat string) (func(), error) {

@@ -1,6 +1,8 @@
 export type Permission = "none" | "ask" | "workspace" | "full";
 export type SpacePermission = Permission | "inherit";
+export type LocalDiscussion={id:string;title:string;members:string[];default?:string;revision:number}
 export interface Conversation {
+  discussion?:LocalDiscussion;
   restricted?: boolean;
   id: string;
   title: string;
@@ -22,6 +24,7 @@ export interface Space {
   multi_conversation_enabled?: boolean;
 }
 export interface Attachment {
+  input_model?: string;
   id: string;
   name: string;
   mime: string;
@@ -29,7 +32,12 @@ export interface Attachment {
   bytes: number;
   source?: string;
 }
+export interface MemberReply {
+  approval?:{id:string;tool:string;preview:string};
+ id:string; name:string; avatar?:string; model:string; status:string; task:string; elapsed_ms?:number; context_bytes?:number; clipped?:boolean;
+}
 export interface ChatMessage {
+  member_reply?: MemberReply;
   model_id?: string;
   model_name?: string;
   key: string;
@@ -101,6 +109,7 @@ export interface Confirmation {
   [key: string]: unknown;
 }
 export interface Turn {
+  mention?: boolean;
   model_name?: string;
   reasoning?: ReasoningSelection;
   permission?: { mode: Permission; source?: string };

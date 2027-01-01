@@ -77,13 +77,18 @@ type ChildSpec struct {
 }
 
 type CollaborationPlan struct {
-	Objective  string                 `json:"objective"`
-	Budget     ParentBudget           `json:"budget"`
-	Roles      map[string]RoleProfile `json:"roles"`
-	Children   []ChildSpec            `json:"children"`
-	Parallel   bool                   `json:"parallel,omitempty"`
-	MaxReplans int                    `json:"max_replans,omitempty"`
-	Synthesis  bool                   `json:"synthesis,omitempty"`
+	ImageMembers   []string               `json:"image_members,omitempty"`
+	HistoryGrants  map[string]string      `json:"mention_history_grants,omitempty"`
+	MentionFiles   []AttachmentRef        `json:"mention_files,omitempty"`
+	FileRecipients []string               `json:"file_recipients,omitempty"`
+	MentionDigest  string                 `json:"mention_digest,omitempty"`
+	Objective      string                 `json:"objective"`
+	Budget         ParentBudget           `json:"budget"`
+	Roles          map[string]RoleProfile `json:"roles"`
+	Children       []ChildSpec            `json:"children"`
+	Parallel       bool                   `json:"parallel,omitempty"`
+	MaxReplans     int                    `json:"max_replans,omitempty"`
+	Synthesis      bool                   `json:"synthesis,omitempty"`
 }
 
 func DecodeCollaborationPlan(reader io.Reader) (CollaborationPlan, error) {

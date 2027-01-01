@@ -591,6 +591,7 @@ export default function DiscussionPage({
             {value.reply_enabled === false && (
               <ReplyToggle group={value} refresh={refresh} />
             )}
+            <LocalDiscussions openChat={openChat}/>
             {!remote && <LocalRoom />}
             <RoomAssistants group={value} refresh={refresh} />
             {enrollment?.access.enabled && (
@@ -647,7 +648,8 @@ export default function DiscussionPage({
           <div className="room-start-symbol">
             <MessagesSquare aria-hidden="true" />
           </div>
-          {!remote && <LocalRoom />}
+          <LocalDiscussions openChat={openChat}/>
+            {!remote && <LocalRoom />}
           {value.state !== "unavailable" && (
             <>
               <h2>添加第一位讨论成员</h2>
@@ -775,4 +777,5 @@ export default function DiscussionPage({
     </section>
   );
 }
+import { LocalDiscussions } from "./LocalDiscussions";
 import { LocalRoom } from "./LocalRoom";

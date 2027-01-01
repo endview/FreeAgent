@@ -20,6 +20,12 @@ if (!root) throw Error("Run through scripts/test-frontend.py");
   });
   page.setDefaultTimeout(6500);
   const button = (name) => page.getByRole("button", { name, exact: true });
+  async function openMembers(){
+    const input=page.getByRole("textbox",{name:"消息",exact:true})
+    await input.fill("")
+    await input.press("@")
+    await button("管理成员").click()
+  }
   const panel = page.locator(".member-panel");
   try {
     await page.goto(origin + "/#key=" + key);
@@ -27,12 +33,13 @@ if (!root) throw Error("Run through scripts/test-frontend.py");
       .getByRole("textbox", { name: "消息", exact: true })
       .fill("review fixture");
     await button("发送消息").click();
-    await button("本 Core 成员").click();
+    await page.locator(".assistant-message").first().waitFor();
+    await openMembers();
     for (const name of ["dd", "verify"]) {
       await button("新建成员").click();
       await page.getByLabel("成员名称").fill(name);
       await page.getByLabel("职责与指令").fill(name + " review");
-      if (evidence) await page.getByLabel("只读范围").fill(".");
+      if (evidence) await page.getByLabel("工作区目录").fill(".");
       await button("预览变更").click();
       await button("确认保存").click();
       await button("编辑 " + name).waitFor();
@@ -50,13 +57,13 @@ if (!root) throw Error("Run through scripts/test-frontend.py");
     if (await panel.evaluate((n) => n.scrollWidth > n.clientWidth))
       throw Error("overflow");
     await page.reload();
-    await button("本 Core 成员").click();
+    await openMembers();
     await panel.getByRole("region", { name: "核对结果" }).waitFor();
     if(evidence) for(const name of ["logic.txt","tests.txt"])
       await panel.getByText(name,{exact:true}).waitFor();
     await button("汇总结果").click();
     await panel.waitFor({ state: "hidden" });
-    await button("本 Core 成员").click();
+    await openMembers();
     await button("与 dd 新建对话").click();
     await panel.waitFor({ state: "hidden" });
     await page.setViewportSize({ width: 1440, height: 960 });
@@ -72,6 +79,7 @@ if (!root) throw Error("Run through scripts/test-frontend.py");
     await button("本 Core 讨论").click();
     await panel.getByText("dd", { exact: true }).waitFor();
   } catch (e) {
+    await page.screenshot({path:path.join(root,"member-failure.png")});
     console.error(
       (await panel.innerText({ timeout: 500 }).catch(() => "")).slice(0, 260),
     );
@@ -80,6 +88,6 @@ if (!root) throw Error("Run through scripts/test-frontend.py");
     await browser.close();
   }
 })().catch((e) => {
-  console.error(e.message.split("\n")[0]);
+  console.error(e.message.split("\n").slice(0,9).join("\n"));
   process.exitCode = 1;
 });

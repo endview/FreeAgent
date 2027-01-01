@@ -1,0 +1,104 @@
+.local-discussions,
+.local-discussions summary,
+.local-discussions button,
+.local-discussion-form label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.local-discussions {
+  flex-wrap: wrap;
+  position: relative;
+}
+.local-discussions summary {
+  cursor: pointer;
+  font-size: 14px;
+  min-height: 40px;
+}
+.local-discussions details > div {
+  position: absolute;
+  inset: 100% 0 auto auto;
+  max-height: 40dvh;
+  overflow: auto;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  z-index: 20;
+  width: min(300px, 80vw);
+}
+.local-discussions details button {
+  padding: 8px;
+  width: 100%;
+  min-height: 44px;
+}
+.local-discussions button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  text-align: left;
+}
+.local-discussions button:hover {
+  background: var(--accent);
+}
+.local-discussion-dialog {
+  width: min(540px, calc(100vw - 24px));
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+}
+.local-discussion-form {
+  min-height: 0;
+  overflow: auto;
+  font-size: 14px;
+}
+.local-discussion-form fieldset {
+  margin: 16px 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.local-discussion-form label {
+  padding: 8px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.local-discussion-form small {
+  margin-left: auto;
+  color: var(--muted-foreground);
+}
+.local-discussion-form input:not([type="checkbox"]),
+.local-discussion-form select,
+.mention-plan select {
+  padding: 6px;
+  background: var(--muted);
+  border-radius: 4px;
+  min-width: 0;
+  flex: 1;
+  color: var(--foreground);
+}
+.mention-plan select {
+  max-width: 25%;
+}
+.mention-plan > div:has(.member-approval) {
+  flex-wrap: wrap;
+}
+.member-approval {
+  flex-basis: 100%;
+  background: var(--muted);
+  padding: 8px;
+}
+.member-approval pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 100px;
+  overflow: auto;
+}
+.member-approval button {
+  display: inline-flex;
+  margin: 4px;
+}
+
+.local-room-line {display:flex;align-items:center;gap:8px;color:var(--muted-foreground);font-size:12px;border-bottom:1px solid var(--border);padding:4px 0}
+.local-room-line button {font-weight:600;color:var(--primary);padding-inline:4px}
+.room-target{display:inline-block;vertical-align:bottom;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

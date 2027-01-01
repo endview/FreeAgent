@@ -1,0 +1,64 @@
+const {chromium}=require("playwright");
+const assert=require("node:assert/strict");
+const path=require("node:path");
+const fs=require("node:fs");
+
+(async()=>{
+ const origin=process.env.FREEAGENT_PUBLIC_SEARCH_ORIGIN;
+ const dir=process.env.FREEAGENT_PUBLIC_SEARCH_ARTIFACTS;
+ assert(dir&&origin);
+ fs.mkdirSync(dir,{recursive:true});
+ const browser=await chromium.launch({headless:true,channel:process.env.FREEAGENT_BROWSER_CHANNEL||"chrome"});
+ const page=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width:1400,height:900}});
+ const errors=[];
+ let calls=0;
+ page.setDefaultTimeout(9000);
+ page.on("pageerror",e=>errors.push(e.message));
+ page.on("response",r=>{if(r.status()>=400&&r.url().includes("/api/"))console.log(new URL(r.url()).pathname,r.status())});
+ page.on("request",r=>{if(r.url().endsWith("/mentions"))calls++});
+ const input=page.getByRole("textbox",{name:"消息",exact:true});
+ const button=name=>page.getByRole("button",{name,exact:true});
+ const shot=name=>page.screenshot({path:path.join(dir,name+".png")});
+ try{
+  await page.goto(origin+"/?chat="+process.env.FREEAGENT_TEST_SPACE_CHAT);
+  await page.getByLabel("管理员密码",{exact:true}).fill("public fixture only password");
+  await button("进入工作台").click();
+  await page.getByRole("combobox",{name:"当前权限"}).filter({hasText:"修改前确认"}).waitFor();
+  await input.fill("本轮仅普通对话");
+  await button("发送消息").click();
+  await page.locator(".assistant-message").first().waitFor();
+  assert.equal(calls,0);
+  await input.press("@");
+  await page.getByRole("option",{name:/架构师/}).click();
+  await page.keyboard.insertText("评估性能 ");
+  await input.press("@");
+  await page.getByRole("option",{name:/评审员/}).click();
+  await page.keyboard.insertText("复核风险");
+  const select=page.getByLabel("评审员 的执行顺序");
+  await select.selectOption({index:1});
+  await shot("desktop");
+  await page.setViewportSize({width:375,height:812});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await shot("mobile");
+  await button("发送消息").click();
+  await button("汇总已有结果").waitFor();
+  await page.reload();
+  await button("汇总已有结果").waitFor();
+  await input.press("@");
+  await button("转为讨论室").click();
+  const dialog=page.getByRole("dialog");
+  await dialog.getByLabel("房间名称").fill("项目评审");
+  await dialog.getByRole("checkbox").first().check();
+  await dialog.getByRole("checkbox").last().check();
+  await shot("transfer");
+  await button("确认并转入").click();
+  await dialog.waitFor({state:"hidden"});
+  await page.waitForURL(url=>url.searchParams.get("chat")!==process.env.FREEAGENT_TEST_SPACE_CHAT);
+  await input.fill("仅记录，不需要回复");
+  await button("发送消息").click();
+  await page.locator(".user-message").filter({hasText:"仅记录，不需要回复"}).waitFor();
+  assert.equal(await page.locator(".assistant-message").count(),1);
+  assert.deepEqual(errors,[]);
+  await shot("room");
+ }catch(e){await shot("failure");throw e}finally{await browser.close()}
+})().catch(e=>{console.error(e.message);process.exitCode=1})
