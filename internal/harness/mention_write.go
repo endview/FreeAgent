@@ -12,7 +12,7 @@ import (
 // is held while a human is reviewing a proposal.
 var workspaceWriters sync.Map
 
-func (s *Service) workspaceWriter(ctx context.Context) (func(), error) {
+func (s *Service) workspaceWriter(ctx context.Context, tool string) (func(), error) {
 	root, err := filepath.EvalSymlinks(s.Config.Workspace)
 	if err != nil {
 		return nil, err
@@ -28,7 +28,10 @@ func (s *Service) workspaceWriter(ctx context.Context) (func(), error) {
 		return nil, ctx.Err()
 	}
 	release := func() { <-slot }
-	if s.commands != nil && s.commands.hasActive() {
+	// The command supervisor admits compatible services and returns a
+	// recorded rejection for overlapping commands. Other writers must wait
+	// for the owned processes to exit before changing their workspace.
+	if tool != "command_run" && s.commands != nil && s.commands.hasActive() {
 		release()
 		return nil, ErrActiveRun
 	}
