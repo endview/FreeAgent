@@ -223,6 +223,7 @@ func (tools *CommandTools) Prepare(ctx context.Context, call ToolCall) (Prepared
 		items = append(items, ApprovalItem{Kind: "command_unknown", Target: record.ID, Hash: commandReviewHash(record)})
 	}
 	return PreparedTool{Effect: EffectModify, Preview: preview, userConfirmation: len(unknown) > 0, workspaceFile: autoInSandbox, ruleAllowed: decision == CommandRuleAllow, commandDecision: decision, Items: items, ExecuteRecorded: execute,
+		supervisedCommand: hasOwner && inv.service.commands != nil,
 		Execute: func(ctx context.Context) (ToolResult, error) {
 			return execute(ctx, func(ToolResult) error { return nil })
 		},

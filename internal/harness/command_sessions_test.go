@@ -132,6 +132,21 @@ func TestBackgroundStopAndGlobalCommandExclusion(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	// A scoped member can prepare the same tool without the ordinary Owner
+	// wrapper. It must not skip the active-process check based on name alone.
+	unowned, err := tasks.core.Tools.Prepare(t.Context(), helperCall(t, "ok"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unowned.release != nil {
+		defer unowned.release()
+	}
+	if release, err := tasks.core.workspaceWriter(t.Context(), unowned.supervisedCommand); err != ErrActiveRun {
+		if release != nil {
+			release()
+		}
+		t.Fatalf("unsupervised writer was not blocked: %v", err)
+	}
 	second, err := tasks.NewConversation(t.Context(), "competing")
 	if err != nil {
 		t.Fatal(err)

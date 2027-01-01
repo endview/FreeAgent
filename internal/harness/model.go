@@ -237,6 +237,7 @@ type ApprovalItem struct {
 }
 
 type PreparedTool struct {
+	supervisedCommand bool
 	handoffBusiness   bool
 	exportSource      string
 	exportKeepVersion bool

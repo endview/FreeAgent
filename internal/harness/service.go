@@ -1473,7 +1473,7 @@ func (service *Service) executeToolWithContext(ctx, parent context.Context, run 
 		}
 	}
 	if prepared.Effect == EffectModify && prepared.executeTransaction == nil && workspaceAction(call.Name) {
-		release, err := service.workspaceWriter(ctx, call.Name)
+		release, err := service.workspaceWriter(ctx, prepared.supervisedCommand)
 		if err != nil {
 			return err
 		}
